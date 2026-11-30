@@ -1,6 +1,53 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Argument keys come from the harness; keep the recorded spelling and values.
+
+export interface ModelCallRow {
+  provider?: string | null;
+  model?: string | null;
+  model_kind?: string | null;
+  question_ids?: string | null;
+  classifier_answers?: string | null;
+  stop_reason?: string | null;
+  total_tokens?: number | null;
+  cost_usd?: number | null;
+  output_count?: number | null;
+  start_not_recorded?: number | null;
+}
+
+function formatProbability(value: unknown): string | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? `p=${value.toFixed(2)}` : undefined;
+}
+
+/** One-line summary of a codemode classifier/image-model call: identity,
+ * answers with their probabilities, usage, and cost. Answers are present
+ * only when content capture was on; identity and usage are metadata. */
+export function modelCallDescription(row: ModelCallRow): string | undefined {
+  const identity = [row.provider, row.model].filter(part => typeof part === 'string' && part.length > 0).join('/');
+  const kind = row.model_kind === 'classifier' ? 'classifier' : row.model_kind === 'image' ? 'image model' : undefined;
+  const parts: string[] = [];
+  if (identity) parts.push(identity);
+  else if (kind) parts.push(kind);
+  let answers: Record<string, {type?: string; choice?: string; probability?: number; score?: number; confidence?: number}> = {};
+  try { answers = row.classifier_answers ? JSON.parse(row.classifier_answers) : {}; } catch { answers = {}; }
+  const summaries = Object.entries(answers).map(([id, answer]) => {
+    if (answer.type === 'bool') {
+      const probability = formatProbability(answer.probability);
+      return probability === undefined ? `${id}: ?` : `${id}: ${answer.probability! >= 0.5 ? 'true' : 'false'} (${probability})`;
+    }
+    if (answer.type === 'choice') return `${id}: ${answer.choice ?? '?'}${answer.confidence !== undefined ? ` (${formatProbability(answer.confidence)})` : ''}`;
+    if (answer.type === 'score') return `${id}: score ${answer.score ?? '?'}${answer.confidence !== undefined ? ` (${formatProbability(answer.confidence)})` : ''}`;
+    return id;
+  });
+  if (summaries.length > 0) parts.push(summaries.join('; '));
+  else if (typeof row.question_ids === 'string' && row.question_ids.length > 0) parts.push(`questions: ${row.question_ids}`);
+  if (typeof row.output_count === 'number') parts.push(`${row.output_count} image${row.output_count === 1 ? '' : 's'}`);
+  if (typeof row.total_tokens === 'number') parts.push(`${row.total_tokens} tokens`);
+  if (typeof row.cost_usd === 'number' && row.cost_usd > 0) parts.push(`$${row.cost_usd.toFixed(6)}`);
+  if (typeof row.stop_reason === 'string' && row.stop_reason.length > 0 && row.stop_reason !== 'stop') parts.push(row.stop_reason);
+  if (row.start_not_recorded) parts.push('start not recorded');
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
 export function toolDescription(intent: string | undefined, argumentsJson: string | undefined,
                                 script?: {language?: string; lineCount?: number; truncated?: boolean}): string | undefined {
   if (intent?.trim()) return intent.trim();

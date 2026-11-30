@@ -99,7 +99,13 @@ scripts; exhausted lanes increment **Lane overflows** and produce a UI warning.
 Pi 1.0.0's `models.classify` and `models.generateImages` bypass tool hooks.
 Their streamed lifecycle snapshots provide separate `model-call` spans linked
 to the script. These intervals can include queue time, so they do not contribute
-to model-response speed or busy metrics. Tool-reported model usage contributes
+to model-response speed or busy metrics. A call first seen completed — common
+for fast classifier calls such as a single GPT-6 Luna `classify()` — is recorded
+as a zero-length span with `start_not_recorded`; its duration is unknown, but
+its answers, usage, and cost are recorded. With content capture on, classifier
+spans also record question definitions and per-question answers (choice/score
+with probabilities and confidence); with it off, only model identity, counts,
+usage, and cost remain. Tool-reported model usage contributes
 once to session token counters, without assigning aggregate usage to individual
 model calls. Older Pi versions without these snapshots cannot expose those spans.
 Script source is included with tool arguments by default. Set

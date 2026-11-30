@@ -27,7 +27,7 @@ import {
 } from './overview_queries';
 import {OverviewLoader, type OverviewTab} from './overview_loader';
 import {ContextView, contextSummary} from './context_view';
-import {toolDescription} from './tool_description';
+import {modelCallDescription, toolDescription} from './tool_description';
 import {modelDisplayName} from './model_display';
 import {deltaText, type DeltaKind, type DeltaMode} from './baseline';
 import {TurnsView} from './turns_view';
@@ -127,6 +127,20 @@ function sessionLabels(row: Row): string[] {
 }
 function invocationDescription(row: Row): m.Children {
   const intent = typeof row.intent === 'string' ? row.intent : undefined;
+  if (row.kind === 'model-call') {
+    const description = modelCallDescription({
+      provider: typeof row.provider === 'string' ? row.provider : null,
+      model: typeof row.model === 'string' ? row.model : null,
+      model_kind: typeof row.model_kind === 'string' ? row.model_kind : null,
+      question_ids: typeof row.question_ids === 'string' ? row.question_ids : null,
+      classifier_answers: typeof row.classifier_answers === 'string' ? row.classifier_answers : null,
+      stop_reason: typeof row.stop_reason === 'string' ? row.stop_reason : null,
+      total_tokens: typeof row.total_tokens === 'number' ? row.total_tokens : null,
+      cost_usd: typeof row.cost_usd === 'number' ? row.cost_usd : null,
+      start_not_recorded: typeof row.start_not_recorded === 'number' ? row.start_not_recorded : null,
+    });
+    return description === undefined ? m('span.ap-description-missing', 'Not recorded') : description;
+  }
   const isScript = row.kind === 'script';
   const description = toolDescription(intent, typeof row.arguments === 'string' ? row.arguments : undefined,
     isScript ? {
@@ -746,7 +760,7 @@ export class Overview implements m.ClassComponent<Attrs> {
             this.section('scripts', rows => this.section('script_calls', children => [
               this.scriptTable(rows, children, trace),
               children.some(child => child.kind === 'model-call') && m('p.ap-muted',
-                'Model-call intervals may include queue time; they are excluded from model-response speed and busy metrics.'),
+                'Model-call intervals may include queue time; they are excluded from model-response speed and busy metrics. Calls first seen completed have no recorded start: their duration is not recorded, but the classifier answers, usage, and cost are.'),
             ], true))),
           this.card('Slow and incomplete calls', 'Up to 100 calls. Unfinished durations are not recorded; partial calls show only the observed interval.',
             this.section('slow', rows => this.table(rows, [['tool', 'Tool'], ['description', 'Description'],

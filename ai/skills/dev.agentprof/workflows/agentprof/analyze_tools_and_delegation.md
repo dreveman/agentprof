@@ -49,7 +49,13 @@ default. Separate actual execution from hook/dispatch timing. An incomplete call
 has no measured completed duration. Scripts enclose their nested work: do not add
 script duration and descendant tool durations as elapsed time. `model-call`
 containers may include queueing and wrapper lifecycle work; they are not native
-model-response durations.
+model-response durations. Use `dev_agentprof_model_calls` (and
+`dev_agentprof_classifier_summary`) for codemode classifier/image-model calls:
+`provider`/`model`, `model_kind`, question and image counts, `stop_reason`,
+per-call usage and cost, and — when content capture was on — question
+definitions and per-question answers. A call with `start_not_recorded` was first
+seen completed: do not report a duration for it; its answers and usage are
+still recorded observations.
 
 ## 2. Inspect delegation without inventing dependencies
 
