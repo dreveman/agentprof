@@ -49,7 +49,22 @@ SELECT
     EXTRACT_ARG(s.arg_set_id, 'debug.args_truncated'),
     EXTRACT_ARG(p.arg_set_id, 'debug.truncated'),
     0
-  ) AS args_truncated
+  ) AS args_truncated,
+  EXTRACT_ARG(s.arg_set_id, 'debug.provider') AS provider,
+  EXTRACT_ARG(s.arg_set_id, 'debug.model') AS model,
+  EXTRACT_ARG(s.arg_set_id, 'debug.model_kind') AS model_kind,
+  EXTRACT_ARG(s.arg_set_id, 'debug.question_count') AS question_count,
+  EXTRACT_ARG(s.arg_set_id, 'debug.image_count') AS image_count,
+  EXTRACT_ARG(s.arg_set_id, 'debug.start_not_recorded') AS start_not_recorded,
+  EXTRACT_ARG(s.arg_set_id, 'debug.stop_reason') AS stop_reason,
+  EXTRACT_ARG(s.arg_set_id, 'debug.input_tokens') AS input_tokens,
+  EXTRACT_ARG(s.arg_set_id, 'debug.output_tokens') AS output_tokens,
+  EXTRACT_ARG(s.arg_set_id, 'debug.total_tokens') AS total_tokens,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cost_usd') AS cost_usd,
+  EXTRACT_ARG(s.arg_set_id, 'debug.reported_duration_ms') AS reported_duration_ms,
+  EXTRACT_ARG(s.arg_set_id, 'debug.question_ids') AS question_ids,
+  EXTRACT_ARG(s.arg_set_id, 'debug.classifier_questions') AS classifier_questions,
+  EXTRACT_ARG(s.arg_set_id, 'debug.classifier_answers') AS classifier_answers
 FROM dev_agentprof_slices AS s
 LEFT JOIN _dev_agentprof_tool_preflights AS pf
   ON pf.capture_id = s.capture_id
@@ -209,6 +224,76 @@ GROUP BY
 ORDER BY
   p.ts;
 
+-- Scripted non-LLM model calls (classifiers and image models) invoked from
+-- codemode. Durations are NULL when the start was never observed; the slice
+-- then records only that the call completed, its outcome, and its usage.
+-- Question definitions and answers are present only when content capture
+-- was on; model identity, counts, usage, and cost are metadata and remain.
+CREATE PERFETTO VIEW dev_agentprof_model_calls AS
+SELECT
+  id,
+  capture_id,
+  ts,
+  CASE WHEN start_not_recorded THEN NULL WHEN dur >= 0 THEN dur / 1e6 END AS duration_ms,
+  reported_duration_ms,
+  name,
+  provider,
+  model,
+  model_kind,
+  parent_call_id,
+  question_count,
+  image_count,
+  question_ids,
+  classifier_questions,
+  classifier_answers,
+  stop_reason,
+  input_tokens,
+  output_tokens,
+  total_tokens,
+  cost_usd,
+  is_error,
+  incomplete,
+  start_not_recorded
+FROM dev_agentprof_tool_calls
+WHERE
+  kind = 'model-call'
+ORDER BY
+  ts;
+
+-- Per-model classifier/image-call summary for analysis workflows.
+CREATE PERFETTO VIEW dev_agentprof_classifier_summary AS
+SELECT
+  capture_id,
+  provider,
+  model,
+  model_kind,
+  COUNT(*) AS calls,
+  SUM(is_error = 1) AS errors,
+  SUM(incomplete) AS incomplete,
+  SUM(start_not_recorded) AS start_not_recorded,
+  SUM(input_tokens) AS input_tokens,
+  SUM(output_tokens) AS output_tokens,
+  SUM(total_tokens) AS total_tokens,
+  SUM(cost_usd) AS cost_usd,
+  SUM(
+    CASE
+      WHEN NOT start_not_recorded
+      AND NOT incomplete
+      AND dur >= 0 THEN dur
+    END
+  )
+  / 1e6 AS observed_work_ms
+FROM dev_agentprof_tool_calls
+WHERE
+  kind = 'model-call'
+GROUP BY
+  capture_id,
+  provider,
+  model,
+  model_kind
+ORDER BY
+  calls DESC;
+
 -- Nested calls executed within agent-written scripts.
 CREATE PERFETTO VIEW dev_agentprof_script_calls AS
 SELECT
@@ -218,14 +303,29 @@ SELECT
   t.name AS tool,
   c.depth,
   t.kind,
-  CASE WHEN t.dur >= 0 THEN t.dur / 1e6 END AS duration_ms,
+  CASE WHEN t.start_not_recorded THEN NULL WHEN t.dur >= 0 THEN t.dur / 1e6 END AS duration_ms,
   t.is_error,
   t.incomplete,
   t.intent,
   t.arguments,
   t.args_truncated,
   t.language,
-  t.line_count
+  t.line_count,
+  t.provider,
+  t.model,
+  t.model_kind,
+  t.question_count,
+  t.image_count,
+  t.question_ids,
+  t.classifier_questions,
+  t.classifier_answers,
+  t.stop_reason,
+  t.input_tokens,
+  t.output_tokens,
+  t.total_tokens,
+  t.cost_usd,
+  t.reported_duration_ms,
+  t.start_not_recorded
 FROM dev_agentprof_script_children AS c
 JOIN dev_agentprof_tool_call_details AS t
   ON t.id = c.id

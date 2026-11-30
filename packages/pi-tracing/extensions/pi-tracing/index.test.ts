@@ -311,8 +311,14 @@ hookTest('codemode hooks link parallel children, preserve errors, and record mod
           await snapshot([{...modelCall, status: 'ok', durationMs: 1}]);
           await snapshot([{...modelCall, status: 'ok', durationMs: 1}]);
           await emit('tool_result', {...script, isError: false, usage: {input: 10, output: 3}});
+          // A classifier call first seen completed (no running snapshot) is
+          // recorded without a fabricated start, with identity and usage.
+          const completedOnly = {id: 'script/models.classify/2', name: 'models.classify',
+            args: 'fixture/classifier', status: 'ok',
+            result: {stopReason: 'stop', answers: {approved: {type: 'bool', probability: 1}},
+              usage: {input: 7, output: 0, totalTokens: 7, cost: {total: 0.001}}}};
           await emit('tool_execution_end', {...script, isError: false,
-            result: {details: {calls: [{...modelCall, status: 'ok', durationMs: 1}]}}});
+            result: {details: {calls: [{...modelCall, status: 'ok', durationMs: 1}, completedOnly]}}});
           const interrupted = {...script, toolCallId: 'interrupted'};
           await start(interrupted);
           await emit('tool_execution_update', {...interrupted, partialResult: {details: {
@@ -341,7 +347,14 @@ hookTest('codemode hooks link parallel children, preserve errors, and record mod
           AND EXTRACT_ARG(arg_set_id, 'debug.line_count') IS NULL) = 2
         AND NOT EXISTS (SELECT 1 FROM args WHERE key GLOB 'debug.args.*')
         AND (SELECT COUNT(*) FROM calls WHERE name = 'read' AND EXTRACT_ARG(arg_set_id, 'debug.is_error') = 1) = 1
-        AND (SELECT COUNT(*) FROM calls WHERE name = 'models.classify' AND parent_call_id = 'script') = 1
+        AND (SELECT COUNT(*) FROM calls WHERE name = 'models.classify' AND parent_call_id = 'script') = 2
+        AND EXISTS (SELECT 1 FROM calls WHERE name = 'models.classify' AND parent_call_id = 'script'
+          AND EXTRACT_ARG(arg_set_id, 'debug.start_not_recorded') = 1
+          AND EXTRACT_ARG(arg_set_id, 'debug.provider') = 'fixture'
+          AND EXTRACT_ARG(arg_set_id, 'debug.model') = 'classifier'
+          AND EXTRACT_ARG(arg_set_id, 'debug.total_tokens') = 7
+          AND EXTRACT_ARG(arg_set_id, 'debug.cost_usd') = 0.001
+          AND EXTRACT_ARG(arg_set_id, 'debug.classifier_answers') IS NULL)
         AND (SELECT COUNT(*) FROM calls WHERE name = 'models.classify' AND parent_call_id = 'interrupted'
           AND EXTRACT_ARG(arg_set_id, 'debug.incomplete') = 1) = 1
         AND (SELECT COUNT(*) FROM flow f JOIN calls a ON a.id = f.slice_out JOIN calls b ON b.id = f.slice_in
@@ -349,7 +362,7 @@ hookTest('codemode hooks link parallel children, preserve errors, and record mod
         AND (SELECT COUNT(*) FROM flow f JOIN calls a ON a.id = f.slice_out JOIN calls b ON b.id = f.slice_in
           WHERE a.name = 'tool-preflight' AND b.name = 'read' AND b.parent_call_id = 'script') = 12
         AND (SELECT COUNT(*) FROM flow f JOIN calls a ON a.id = f.slice_out JOIN calls b ON b.id = f.slice_in
-          WHERE a.call_id = 'script' AND b.name = 'models.classify') = 1
+          WHERE a.call_id = 'script' AND b.name = 'models.classify') = 2
         AND (SELECT MAX(value) FROM samples WHERE name = 'Input tokens') = 15
         AND (SELECT MAX(value) FROM samples WHERE name = 'Output tokens') = 5
         AND (SELECT MAX(value) FROM samples WHERE name = 'Lane overflows') = 0

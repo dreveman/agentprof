@@ -146,10 +146,31 @@ instead of tool hooks. Observed running/completed transitions produce
 `kind = model-call` spans with `timing = codemode-lifecycle`, model identity when
 available, and a flow from the script. They may include queue time and do not
 contribute to response speed or model-busy calculations. A completion without an
-observed running snapshot does not fabricate a start. Unfinished observed calls
-are marked incomplete. Snapshot tracking is bounded to 4,096 model calls per
-script. Pi's tool-reported usage adds once to session counters; per-call token
-usage is not inferred from the script's aggregate.
+observed running snapshot is recorded as a zero-length slice with
+`start_not_recorded = true`: no start is fabricated, its duration is unknown
+(and NULL in `dev_agentprof_model_calls`), but the outcome, model identity,
+and usage are real observations. Fast classifier calls — for example a single
+GPT-6 Luna `classify()` that finishes between snapshots — are otherwise
+invisible. Unfinished observed calls are marked incomplete. Snapshot tracking
+is bounded to 4,096 model calls per script. Pi's tool-reported usage adds once
+to session counters; per-call token usage is not inferred from the script's aggregate.
+
+Model-call spans carry `model_kind` (`classifier` or `image`), `provider`, and
+`model` when the snapshot identifies them, in string (`provider/model`), object,
+or result-embedded form. When content capture is on, classifier spans also
+carry the question count and IDs, bounded question definitions
+(`classifier_questions`), the number of judged images (`image_count`), and the
+answer summary (`classifier_answers`: per-question type, choice/score, and
+probability/confidence). Those content annotations are absent when content
+capture is off; identity, counts, usage, and cost remain. On completion, spans
+record `stop_reason`, `error_message` when the call failed, per-call usage
+(`input_tokens`, `output_tokens`, `total_tokens`, `cost_usd`), the provider
+`response_id`, and a snapshot-reported duration (`reported_duration_ms`) when
+Pi supplies one — distinct from the observed slice interval. Image-model spans
+record `output_count` instead of answers. The `dev.agentprof.tools` module
+exposes these as `dev_agentprof_model_calls` and the per-model
+`dev_agentprof_classifier_summary`; the Overview **Scripted tool use** table
+shows the identity, answers, usage, and cost for each model call.
 
 Assistant-message spans carry TTFT, usage, streaming statistics, and stop reason on
 their END. The overview reads their actual interval; older summary instants remain
@@ -316,7 +337,10 @@ data, not recorder metadata. Readers accept older camelCase workflow fields.
 | `peak_context_tokens` | Highest observed context estimate in one profile, including Pi's pre-compaction estimate |
 | `context_window_tokens` | Active model's maximum context capacity from Pi model metadata; recorded on the profile and each configuration change when known |
 | `tokens_before`, `tokens_after` | Compaction estimates; `tokens_after` is absent when Pi reports unknown |
-| `provider`, `model`, `stop_reason` | Bounded metadata from the model context or assistant message |
+| `provider`, `model`, `stop_reason` | Bounded metadata from the model context or assistant message; on `model-call` spans, the classifier/image model identity and its completion reason |
+| `model_kind`, `question_count`, `image_count`, `start_not_recorded` | `model-call` only: `classifier` or `image`, number of questions / judged or input images, and whether the start was never observed (duration unknown) |
+| `classifier_questions`, `classifier_answers` | `model-call` classifier spans, content capture on only: bounded question definitions and per-question answer summaries (choice/score/probability/confidence) as JSON strings |
+| `input_tokens`, `output_tokens`, `total_tokens`, `cost_usd`, `reported_duration_ms`, `response_id`, `output_count` | `model-call` only, when Pi's snapshot reports them: per-call usage and cost, snapshot-reported duration, provider response ID, and generated-image count |
 | `duration_ns` | Message start to message end, in nanoseconds |
 | `first_content_ns` | Message start to first nonempty content delta; absent when none was observed |
 | `updates`, `bytes` | Number and UTF-8 byte size of nonempty deltas |

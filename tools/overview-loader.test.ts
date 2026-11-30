@@ -80,7 +80,10 @@ test('Overview shows unfinished tools and scripts without inventing durations', 
     db.exec(`CREATE TABLE dev_agentprof_tool_call_details (
       id INTEGER PRIMARY KEY, capture_id INTEGER, name TEXT, ts INTEGER, dur INTEGER, incomplete INTEGER,
       is_error INTEGER, intent TEXT, arguments TEXT, args_truncated INTEGER,
-      kind TEXT, language TEXT, line_count INTEGER);
+      kind TEXT, language TEXT, line_count INTEGER, provider TEXT, model TEXT, model_kind TEXT,
+      question_count INTEGER, image_count INTEGER, question_ids TEXT, classifier_questions TEXT,
+      classifier_answers TEXT, stop_reason TEXT, input_tokens INTEGER, output_tokens INTEGER,
+      total_tokens INTEGER, cost_usd REAL, reported_duration_ms REAL, start_not_recorded INTEGER);
       CREATE TABLE dev_agentprof_script_children (script_id INTEGER, id INTEGER, depth INTEGER);`);
     const toolsModule = readFileSync(resolve(import.meta.dir, '../stdlib/dev/agentprof/tools.sql'), 'utf8');
     const viewsSql = toolsModule.slice(toolsModule.indexOf('CREATE PERFETTO VIEW dev_agentprof_scripts'))
@@ -96,6 +99,12 @@ test('Overview shows unfinished tools and scripts without inventing durations', 
       insert.run(103, 'unfinished-child', 103, -1, 1, 'tool-execution');
       insert.run(104, 'completed-script', 104, 5_000_000, 0, 'script');
       db.exec('INSERT INTO dev_agentprof_script_children VALUES (102,103,1),(102,100,1)');
+      db.prepare(`INSERT INTO dev_agentprof_tool_call_details
+        (id, capture_id, name, ts, dur, incomplete, kind, provider, model, model_kind,
+         classifier_answers, total_tokens, start_not_recorded)
+        VALUES (105, 1, 'models.classify', 105, 0, 0, 'model-call', 'openai', 'gpt-6-luna',
+          'classifier', '{"approved":{"type":"bool","probability":1}}', 284, 1)`).run();
+      db.exec('INSERT INTO dev_agentprof_script_children VALUES (104,105,1)');
     })();
     const slow = db.query(OVERVIEW_SELECTS.slow).all() as {id: number; duration_ms: number | null; incomplete: number}[];
     expect(slow).toHaveLength(100);
@@ -108,9 +117,11 @@ test('Overview shows unfinished tools and scripts without inventing durations', 
     const scripts = db.query(OVERVIEW_SELECTS.scripts).all() as {id: number; duration_ms: number | null; calls: number}[];
     expect(scripts.find(row => row.id === 102)).toMatchObject({duration_ms: null, calls: 2});
     expect(scripts.find(row => row.id === 104)?.duration_ms).toBe(5);
-    const calls = db.query(OVERVIEW_SELECTS.script_calls).all() as {id: number; duration_ms: number | null}[];
+    const calls = db.query(OVERVIEW_SELECTS.script_calls).all() as {id: number; duration_ms: number | null; provider?: string; classifier_answers?: string}[];
     expect(calls.find(row => row.id === 103)?.duration_ms).toBeNull();
     expect(calls.find(row => row.id === 100)?.duration_ms).toBe(100);
+    expect(calls.find(row => row.id === 105)).toMatchObject({duration_ms: null, provider: 'openai',
+      classifier_answers: '{"approved":{"type":"bool","probability":1}}'});
   } finally {db.close();}
 });
 
