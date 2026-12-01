@@ -916,6 +916,11 @@ try {
   await page.reload();
   await overview().waitFor({timeout: 60000});
   await page.locator('.ap-session-summary .ap-session-label').first().waitFor();
+  // The label can appear in a transient render while the reloaded trace is
+  // still settling; wait for the session rows themselves before counting.
+  await page.waitForFunction(
+    () => document.querySelectorAll('.ap-session-summary tbody tr').length === 2,
+    undefined, {timeout: 60000});
   assert.equal(await page.locator('.ap-session-summary tbody tr').count(), 2);
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Tools', {exact: true}).click();
   await page.getByRole('heading', {name: 'Scripted tool use', exact: true}).waitFor();
