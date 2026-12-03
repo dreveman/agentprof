@@ -22,6 +22,12 @@ import { basename, dirname, join } from "node:path";
 
 import {Recording} from "./recording.ts";
 import {captureContentsEnabled} from '../../../agent-tracing/content.ts';
+import {
+  companionSystemTracePath,
+  startSystemTrace,
+  systemTraceEnabled,
+  type SystemTraceSession,
+} from '../../../agent-tracing/system-trace.ts';
 
 import type { CategoryId, TracingConfig } from "./config.ts";
 import { SCHEMA_VERSION, TRACE_VERSION, reportedTokenUsage, tokenCount, runConfigurationAnnotations, type RunConfiguration } from "./annotations.ts";
@@ -73,6 +79,9 @@ export interface TraceManifest {
   children: ChildLaunchRecord[];
   /** Public recording path when this process contributed a private spool. */
   recordingPath?: string;
+  /** Companion system trace (.system.pftrace) recorded alongside this capture, when supported. */
+  systemTracePath?: string;
+  systemTraceWarning?: string;
   incompleteProcesses?: boolean;
 }
 
@@ -414,6 +423,8 @@ export class Recorder {
   private seqId = 0;
   private readonly clockId = CLOCK_BOOTTIME;
   private bootOffsetNs = 0n;
+  private systemTraceSession: SystemTraceSession | null = null;
+  private systemTraceWarning?: string;
   private partPath: string | null = null;
   private ownerPath: string | null = null;
   private fileHandle: FileHandle | null = null;
@@ -608,6 +619,16 @@ export class Recorder {
         ? await Recording.join(this.inheritedRecording)
         : this.collectChildren ? await Recording.create(this.outDir, base, outputPath, initialBootOffset) : null;
       this.bootOffsetNs = this.recording?.bootOffsetNs ?? initialBootOffset;
+      this.systemTraceSession = null;
+      this.systemTraceWarning = undefined;
+      if (this.inheritedRecording === undefined && systemTraceEnabled()) {
+        const sys = await startSystemTrace({
+          machineId: this.machineId,
+          targetPid: this.identity.pid,
+        });
+        if (sys.started && sys.session) this.systemTraceSession = sys.session;
+        if (sys.warning) this.systemTraceWarning = sys.warning;
+      }
       this.partPath = join(this.recording?.directory ?? this.outDir, `${base}.pftrace.part`);
       this.ownerPath = `${this.partPath}.owner.json`;
       this.fileHandle = await open(this.partPath, "wx", 0o600);
@@ -735,6 +756,11 @@ export class Recorder {
       return { started: false, message: `could not start capture: ${error instanceof Error ? error.message : String(error)}` };
     } finally {
       if (!succeeded) {
+        if (this.systemTraceSession !== null) {
+          const session = this.systemTraceSession;
+          this.systemTraceSession = null;
+          await session.abort().catch(() => {});
+        }
         await this.recording?.close().catch(() => {});
         this.stopSampler();
         this.flushPending();
@@ -764,10 +790,40 @@ export class Recorder {
       }
       if (this.state !== "RECORDING") return null;
       const recording = this.recording;
+      const sysSession = this.systemTraceSession;
+      const sysStartWarning = this.systemTraceWarning;
+      this.systemTraceSession = null;
+      this.systemTraceWarning = undefined;
       if (recording?.owner) await recording.close();
       const manifest = await this.finalize(reason, deadlineAt);
-      if (manifest === null || recording === null) return manifest;
+      const stopCompanion = async (targetPath: string | undefined) => {
+        if (sysSession === null) {
+          if (manifest && sysStartWarning) manifest.systemTraceWarning = sysStartWarning;
+          return;
+        }
+        if (!targetPath) {
+          await sysSession.abort().catch(() => {});
+          return;
+        }
+        const sysResult = await sysSession.stop({
+          outputPath: companionSystemTracePath(targetPath),
+          timeoutMs: Math.max(1500, Math.min(6000, deadlineAt - Date.now())),
+        });
+        if (manifest) {
+          if (sysResult.saved && sysResult.path) manifest.systemTracePath = sysResult.path;
+          const warn = sysResult.warning ?? sysStartWarning;
+          if (warn) manifest.systemTraceWarning = warn;
+        }
+      };
+      if (manifest === null || recording === null) {
+        await stopCompanion(manifest?.path);
+        if (manifest?.systemTracePath || manifest?.systemTraceWarning) {
+          await writeManifest(manifest).catch(() => {});
+        }
+        return manifest;
+      }
       if (!recording.owner) {
+        await stopCompanion(undefined);
         manifest.recordingPath = recording.output;
         return manifest;
       }
@@ -786,11 +842,13 @@ export class Recorder {
         manifest.tStartNs = merged.startNs;
         manifest.tEndNs = merged.endNs;
         manifest.incompleteProcesses = merged.incomplete;
+        await stopCompanion(manifest.path);
         if (!(await completesBy(Promise.all([writeManifest(manifest), fsyncDirectory(dirname(manifest.path))]), deadlineAt))) {
           manifest.error = "recording published; metadata durability deadline exceeded";
         }
         void this.enforceRetention();
       } catch (error) {
+        await stopCompanion(undefined);
         manifest.shutdownTruncated = true;
         const message = error instanceof Error ? error.message : String(error);
         manifest.error = `${manifest.error ? manifest.error + "; " : ""}recording assembly: ${message}; process spools retained in ${recording.directory}`;

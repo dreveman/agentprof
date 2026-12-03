@@ -19,6 +19,7 @@ PATCHES = ROOT / "third_party/patches/perfetto"
 SKILL_WORKFLOWS = ROOT / "ai/skills/dev.agentprof/workflows"
 STDLIB = ROOT / "stdlib"
 OUT = CHECKOUT / "out/agentprof"
+NATIVE_OUT = CHECKOUT / "out/agentprof-native"
 
 
 def overlay_files():
@@ -139,7 +140,7 @@ def setup():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["setup", "capture", "build-ui", "dev-server", "check-ui", "check-skills-format", "smoke-ui"])
+    parser.add_argument("command", choices=["setup", "capture", "build-ui", "build-tracebox", "dev-server", "check-ui", "check-skills-format", "smoke-ui"])
     parser.add_argument("--skip-deps", action="store_true")
     parser.add_argument("--existing-server", action="store_true",
                         help="smoke-ui: test a server already running on port 10000")
@@ -175,6 +176,17 @@ def main():
             *(["--existing-server"] if args.existing_server else []), cwd=ROOT)
         run("node", ROOT / "tools/check-ui.mjs",
             *(["--existing-server"] if args.existing_server else []), cwd=ROOT)
+        return
+    if args.command == "build-tracebox":
+        if platform.system() != "Linux":
+            sys.exit("tracebox system tracing is currently supported on Linux only.")
+        if not args.skip_deps:
+            run(sys.executable, "tools/install-build-deps")
+        if not (NATIVE_OUT / "build.ninja").is_file():
+            run(sys.executable, "tools/gn", "gen",
+                "--args=is_debug=false skip_buildtools_check=true", NATIVE_OUT)
+        run(sys.executable, "tools/ninja", "-C", NATIVE_OUT, "tracebox")
+        print(f"tracebox ready: {NATIVE_OUT / 'tracebox'}")
         return
     if not args.skip_deps:
         run(sys.executable, "tools/install-build-deps", "--ui")

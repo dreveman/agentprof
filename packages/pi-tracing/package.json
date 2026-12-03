@@ -13,7 +13,7 @@
   ],
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "bun test extensions/pi-tracing/*.test.ts"
+    "test": "AGENTPROF_SYSTEM_TRACE=0 bun test extensions/pi-tracing/*.test.ts"
   },
   "pi": {
     "extensions": [
