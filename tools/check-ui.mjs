@@ -738,6 +738,7 @@ try {
   await page.locator('.ap-baseline-hint').waitFor();
   await page.getByRole('button', {name: 'Set as baseline'}).click();
   await page.locator('.ap-baseline-bar').waitFor();
+  assert.equal(await page.locator('.ap-baseline-bar__swatch').count(), 1);
   assert.ok((await page.locator('.ap-baseline-bar').textContent()).includes('Baseline profile:'));
   await selectProfileByName(/classic/);
   await comparison.getByText('model-1', {exact: true}).waitFor();
@@ -746,6 +747,8 @@ try {
   assert.deepEqual(await comparison.locator('tbody tr').first().locator('.ap-model-name').allTextContents(), ['model-1', 'model-2']);
   assert.ok((await page.locator('.ap-baseline-bar').textContent()).includes('Comparing against baseline:'));
   assert.ok(await comparison.locator('.ap-delta').count() > 0, 'Summary row shows deltas versus baseline profile');
+  assert.ok(await comparison.locator('.ap-delta--better, .ap-delta--worse').count() > 0,
+    'Directional metrics show green/red delta tones');
   assert.ok(await page.getByText(/not evidence that one run was better/).count() >= 1);
   // Check Sessions tab on classic profile: shows 1 profile row + sortable headers + expanded details with deltas.
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Sessions', {exact: true}).click();
@@ -966,6 +969,24 @@ try {
     undefined, {timeout: 60000});
   assert.equal(await page.locator('.ap-session-summary tbody tr').count(), 1);
   assert.equal(await page.locator('.ap-profile-count').textContent(), '2 profiles');
+  // Pin Pi as baseline and switch to Claude Code to verify color-coded deltas and parallel comparison bars.
+  await page.getByRole('button', {name: 'Set as baseline'}).click();
+  await page.locator('.ap-baseline-bar__swatch').waitFor();
+  await page.locator('#agentprof-profile').click();
+  await page.getByRole('menuitemradio', {name: /Profile 2/}).click();
+  await page.locator('.ap-compare-bars-stack').first().waitFor({timeout: 60000});
+  await page.locator('.ap-work-cell .ap-cellbar__fill--baseline').first().waitFor({timeout: 60000});
+  assert.ok(await page.locator('.ap-delta--better').count() > 0, 'Better metrics show green deltas');
+  assert.ok(await page.locator('.ap-delta--worse').count() > 0, 'Worse metrics show red deltas');
+  assert.ok(await page.locator('.ap-cellbar__fill--baseline').count() >= 6,
+    'Headline, session, and tool share cells render parallel baseline bars');
+  assert.equal(await page.locator('.ap-compare-bars-stack').count(), 2,
+    'Activity split and context composition render parallel current/baseline bars');
+  await page.getByRole('button', {name: 'Clear baseline'}).click();
+  await page.locator('.ap-baseline-bar').waitFor({state: 'detached'});
+  await page.locator('#agentprof-profile').click();
+  await page.getByRole('menuitemradio', {name: /Profile 1/}).click();
+  await page.locator('.ap-session-summary .ap-session-label').first().waitFor();
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Tools', {exact: true}).click();
   await page.getByRole('heading', {name: 'Scripted tool use', exact: true}).waitFor();
   await page.locator('.ap-script-row').first().waitFor();

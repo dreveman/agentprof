@@ -39,7 +39,13 @@ import {
 import {ContextView, contextSummary} from './context_view';
 import {modelCallDescription, toolDescription} from './tool_description';
 import {modelDisplayName} from './model_display';
-import {deltaText, type DeltaKind, type DeltaMode} from './baseline';
+import {
+  deltaInfo,
+  type DeltaInfo,
+  type DeltaKind,
+  type DeltaMode,
+  type MetricPolarity,
+} from './baseline';
 import {TurnsView} from './turns_view';
 import './overview.scss';
 
@@ -149,16 +155,101 @@ function headlineMetric(label: string, v: string, explanation: string, detail?: 
   return m(Card, {className: 'ap-headline-metric', title: explanation},
     m('.ap-headline-label', label), m('strong', v), detail);
 }
-function shareBar(fraction: SqlValue | undefined, title?: string, stacked = false): m.Children {
+function shareBar(
+  fraction: SqlValue | undefined,
+  title?: string,
+  stacked = false,
+  baselineFraction?: number,
+): m.Children {
   if (fraction === null || fraction === undefined) return 'Not recorded';
   const share = Number(fraction);
+  const clamped = Math.min(100, Math.max(0, share * 100));
+  const hasBase = baselineFraction !== undefined && Number.isFinite(baselineFraction);
+  const clampedBase = hasBase ? Math.min(100, Math.max(0, baselineFraction * 100)) : undefined;
   const percentage = m('span.ap-cellbar__pct', `${(share * 100).toFixed(1)}%`);
-  const track = m('.ap-cellbar__track', m('.ap-cellbar__fill', {
-      style: `width:${Math.min(100, Math.max(0, share * 100)).toFixed(1)}%`,
-    }));
+  const curTrack = m('.ap-cellbar__track', m('.ap-cellbar__fill', {
+    style: `width:${clamped.toFixed(1)}%`,
+  }));
+  const baseTrack = clampedBase !== undefined
+    ? m('.ap-cellbar__track', m('.ap-cellbar__fill.ap-cellbar__fill--baseline', {
+      style: `width:${clampedBase.toFixed(1)}%`,
+    }))
+    : undefined;
+  const fullTitle = hasBase
+    ? [title, `Baseline: ${(baselineFraction * 100).toFixed(1)}%`].filter(Boolean).join(' · ')
+    : title;
+  const ariaLabel = hasBase
+    ? `${(share * 100).toFixed(1)}% (baseline ${(baselineFraction * 100).toFixed(1)}%)`
+    : `${(share * 100).toFixed(1)}%`;
+  const tracks = baseTrack !== undefined
+    ? (stacked ? [curTrack, baseTrack] : m('.ap-cellbar__tracks', curTrack, baseTrack))
+    : curTrack;
   return m(stacked ? '.ap-cellbar.ap-cellbar--stacked' : '.ap-cellbar',
-    {title, role: 'img', 'aria-label': `${(share * 100).toFixed(1)}%`},
-    stacked ? [percentage, track] : [track, percentage]);
+    {title: fullTitle, role: 'img', 'aria-label': ariaLabel},
+    stacked ? [percentage, tracks] : [tracks, percentage]);
+}
+
+function parallelBarPair(
+  current: number,
+  baseline: number,
+  maxValue?: number,
+  title?: string,
+  label?: string,
+): m.Children {
+  if (!Number.isFinite(current) || !Number.isFinite(baseline)) return undefined;
+  const scale = Math.max(maxValue ?? 0, current, baseline);
+  if (!(scale > 0)) return undefined;
+  const curPct = Math.min(100, Math.max(0, current / scale * 100));
+  const basePct = Math.min(100, Math.max(0, baseline / scale * 100));
+  return m('.ap-cellbar.ap-cellbar--stacked.ap-compare-bars', {
+    title,
+    role: 'img',
+    'aria-label': title ?? `${curPct.toFixed(0)}% vs baseline ${basePct.toFixed(0)}%`,
+  },
+    label !== undefined && m('span.ap-cellbar__pct', label),
+    m('.ap-cellbar__track', m('.ap-cellbar__fill', {style: `width:${curPct.toFixed(1)}%`})),
+    m('.ap-cellbar__track', m('.ap-cellbar__fill.ap-cellbar__fill--baseline', {style: `width:${basePct.toFixed(1)}%`})),
+  );
+}
+
+function renderDelta(
+  info: DeltaInfo | undefined,
+  baselineTitle?: string,
+  suffix = ' vs base',
+): m.Children {
+  if (info === undefined) return undefined;
+  const toneClass =
+    info.tone === 'better' ? 'ap-delta--better' :
+    info.tone === 'worse' ? 'ap-delta--worse' : undefined;
+  return m('span.ap-delta', {
+    className: toneClass,
+    title: baselineTitle,
+    'aria-label': `difference versus baseline: ${info.text}`,
+  }, `${info.text}${suffix}`);
+}
+
+function numericOrUndefined(v: SqlValue | undefined): number | undefined {
+  if (v === null || v === undefined) return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function baselineBusyShare(row?: Row): number | undefined {
+  if (!row) return undefined;
+  const busy = numericOrUndefined(row.model_busy_ms);
+  const dur = numericOrUndefined(row.duration_ms);
+  if (busy === undefined || dur === undefined || !(dur > 0)) return undefined;
+  return busy / dur;
+}
+
+function baselineContextShare(row: Row, baselineRow?: Row): number | undefined {
+  if (!baselineRow) return undefined;
+  const share = numericOrUndefined(baselineRow.context_share);
+  if (share === undefined) return undefined;
+  const curWindow = number(row.context_window_tokens);
+  const baseWindow = number(baselineRow.context_window_tokens);
+  if (!(curWindow > 0) || curWindow !== baseWindow) return undefined;
+  return share;
 }
 function rateMarker(rate: SqlValue | undefined, fastest: number | undefined): m.Children {
   if (rate === null || rate === undefined) return 'Not recorded';
@@ -275,6 +366,28 @@ const DELTA_KINDS: Record<string, DeltaKind> = {
   tokens_per_s: 'rate', context_share: 'share', duration_ms: 'duration',
   model_busy_ms: 'duration', turns: 'count', responses: 'count', tools: 'count',
   subagents: 'count', peak_model_responses: 'count', incomplete: 'count',
+  first_content_ms: 'duration', work_ms: 'duration', longest_ms: 'duration',
+  calls: 'count', errors: 'count',
+};
+const DELTA_POLARITIES: Record<string, MetricPolarity> = {
+  tokens_per_s: 'higher_is_better',
+  duration_ms: 'lower_is_better',
+  first_content_ms: 'lower_is_better',
+  model_busy_ms: 'lower_is_better',
+  peak_context: 'lower_is_better',
+  context_share: 'lower_is_better',
+  input_tokens: 'lower_is_better',
+  output_tokens: 'lower_is_better',
+  work_ms: 'lower_is_better',
+  longest_ms: 'lower_is_better',
+  errors: 'lower_is_better',
+  incomplete: 'lower_is_better',
+  turns: 'neutral',
+  responses: 'neutral',
+  tools: 'neutral',
+  calls: 'neutral',
+  subagents: 'neutral',
+  peak_model_responses: 'neutral',
 };
 
 function sessionFact(label: string, contents: m.Children, title?: string): m.Children {
@@ -414,14 +527,7 @@ export class Overview implements m.ClassComponent<Attrs> {
     return rows;
   }
 
-  private selectProfile(profileId: number | undefined): void {
-    if (this.selectedProfileId !== profileId) {
-      this.expandedSessions.clear();
-      this.expandedScripts.clear();
-      this.tableSorts.clear();
-      this.showAllTables.clear();
-    }
-    this.selectedProfileId = profileId;
+  private ensureProfileCache(profileId: number | undefined): {loader: OverviewLoader<Row>; data: Partial<Record<Section, State>>} {
     const cacheKey: number | 'all' = profileId ?? 'all';
     let entry = this.profileCaches.get(cacheKey);
     if (entry === undefined) {
@@ -437,6 +543,29 @@ export class Overview implements m.ClassComponent<Attrs> {
       entry = {loader, data};
       this.profileCaches.set(cacheKey, entry);
     }
+    return entry;
+  }
+
+  private baselineCacheData(): Partial<Record<Section, State>> | undefined {
+    if (this.baselineCaptureId === undefined || this.baselineCaptureId === this.selectedProfileId) {
+      return undefined;
+    }
+    const entry = this.ensureProfileCache(this.baselineCaptureId);
+    if (this.tab === 'Summary' || this.tab === 'Turns' || this.tab === 'Tools') {
+      entry.loader.open(this.tab);
+    }
+    return entry.data;
+  }
+
+  private selectProfile(profileId: number | undefined): void {
+    if (this.selectedProfileId !== profileId) {
+      this.expandedSessions.clear();
+      this.expandedScripts.clear();
+      this.tableSorts.clear();
+      this.showAllTables.clear();
+    }
+    this.selectedProfileId = profileId;
+    const entry = this.ensureProfileCache(profileId);
     this.loader = entry.loader;
     this.data = entry.data;
     this.loader.open(this.tab);
@@ -470,7 +599,9 @@ export class Overview implements m.ClassComponent<Attrs> {
   }
 
   private isBaseline(row: Row): boolean {
-    return this.baselineCaptureId !== undefined && number(row.capture_id) === this.baselineCaptureId;
+    return this.baselineCaptureId !== undefined &&
+      row.capture_id !== null && row.capture_id !== undefined &&
+      number(row.capture_id) === this.baselineCaptureId;
   }
 
   /** Look up the pinned baseline profile from the trace's profile list (so
@@ -495,12 +626,13 @@ export class Overview implements m.ClassComponent<Attrs> {
         title: 'Context windows differ between these sessions, so context share is not compared; peak context tokens are.',
       }, 'different windows');
     }
-    const text = deltaText(row[key], baselineRow[key], kind, this.deltaMode);
-    if (text === undefined) return undefined;
-    return m('span.ap-delta', {
-      title: `Baseline value: ${value(baselineRow[key])}`,
-      'aria-label': `difference versus baseline: ${text}`,
-    }, `${text} vs base`);
+    const polarity = DELTA_POLARITIES[key] ?? 'neutral';
+    const info = deltaInfo(row[key], baselineRow[key], kind, this.deltaMode, polarity);
+    const baselineTitle = kind === 'duration' ? `Baseline value: ${duration(baselineRow[key])}`
+      : kind === 'share' ? `Baseline value: ${(number(baselineRow[key]) * 100).toFixed(1)}%`
+      : kind === 'tokens' ? `Baseline value: ${tokens(baselineRow[key])}`
+      : `Baseline value: ${value(baselineRow[key])}`;
+    return renderDelta(info, baselineTitle);
   }
 
   private differsBadge(row: Row, baselineRow?: Row): m.Children {
@@ -518,8 +650,8 @@ export class Overview implements m.ClassComponent<Attrs> {
     const viewingBaseline = this.selectedProfileId !== undefined && this.selectedProfileId === this.baselineCaptureId;
     const modes: [DeltaMode, string][] = [['both', '± + %'], ['percent', '%'], ['off', 'Off']];
     return m('.ap-baseline-bar', {role: 'status'},
-      m(Icon, {icon: 'bookmark'}),
       m('span.ap-baseline-bar__label',
+        m('span.ap-baseline-bar__swatch', {'aria-hidden': 'true', title: 'Green bars mark baseline values'}),
         viewingBaseline ? 'Baseline profile: ' : 'Comparing against baseline: ',
         row && m('span.ap-baseline-bar__icon', harnessIcons(row.harness)),
         m('strong', row ? profileDisplayLabel(row) : `profile ${this.baselineCaptureId}`),
@@ -736,7 +868,9 @@ export class Overview implements m.ClassComponent<Attrs> {
   }
 
   private table(rows: Row[], columns: [string, string][], trace?: Trace, clockAligned = true,
-                seriesByCapture?: Map<number, (number | null)[]>, baselineRow?: Row, sortId?: string, limit?: number, noun = 'rows'): m.Children {
+                seriesByCapture?: Map<number, (number | null)[]>, baselineRow?: Row, sortId?: string, limit?: number, noun = 'rows',
+                baselineByKey?: {key: string; rows: Map<string, Row>},
+                workTotals?: {current: number; baseline?: number}): m.Children {
     const ordered = sortId === undefined ? rows : this.sortedTableRows(rows, sortId);
     const visible = limit === undefined || sortId === undefined || this.showAllTables.has(sortId)
       ? ordered : ordered.slice(0, limit);
@@ -747,6 +881,13 @@ export class Overview implements m.ClassComponent<Attrs> {
     const fastestRate = rates.length > 1 && Math.max(...rates) > 0 ? Math.max(...rates) : undefined;
     const cellClass = (key: string) => key === 'model' ? 'ap-model-cell' :
       key === 'prompt_text' ? 'ap-prompt-cell' : key === 'description' ? 'ap-description-cell' : undefined;
+    const rowBaseline = (row: Row): Row | undefined => {
+      if (baselineByKey !== undefined) {
+        const raw = value(row[baselineByKey.key]);
+        return baselineByKey.rows.get(raw) ?? baselineByKey.rows.get(raw.toLowerCase());
+      }
+      return baselineRow;
+    };
     const tableNode = m('.ap-table-scroll', m('table', {
       className: columns.some(([key]) => key === 'description')
         ? (columns.some(([key]) => key === 'child_processes') ? 'ap-invocation-table ap-invocation-table--system' : 'ap-invocation-table')
@@ -764,7 +905,10 @@ export class Overview implements m.ClassComponent<Attrs> {
             key === 'tokens_per_s' && fastestRate !== undefined ?
               'Output tokens per measured model-response second; dots share a 0-to-fastest-session scale' : undefined,
           cellClass(key))))),
-      m('tbody', visible.map(row => m('tr', {className: baselineRow !== undefined && this.isBaseline(row) ? 'ap-row--baseline' : undefined},
+      m('tbody', visible.map(row => {
+        const matchedBaseline = rowBaseline(row);
+        const comparingRow = matchedBaseline !== undefined && !this.isBaseline(row);
+        return m('tr', {className: baselineRow !== undefined && this.isBaseline(row) ? 'ap-row--baseline' : undefined},
         columns.map(([key, label], index) => m('td', {
         'data-label': label,
         className: cellClass(key),
@@ -782,12 +926,34 @@ export class Overview implements m.ClassComponent<Attrs> {
             trace.selection.selectSqlEvent('slice', number(row.id ?? row.tool_id), {scrollToSelection: true});
           },
         }) : key === 'context_share' ? shareBar(row[key],
-          `Highest recorded context share in this session and its subagent sessions`, true) :
-          key === 'tokens_per_s' ? rateMarker(row[key], fastestRate) :
+          `Highest recorded context share in this session and its subagent sessions`, true,
+          comparingRow ? baselineContextShare(row, matchedBaseline) : undefined) :
+          key === 'tokens_per_s' ? (() => {
+            const cur = numericOrUndefined(row[key]);
+            const base = comparingRow ? numericOrUndefined(matchedBaseline?.[key]) : undefined;
+            if (cur !== undefined && base !== undefined) {
+              const curLabel = cur.toLocaleString('en-US', {maximumFractionDigits: 1});
+              const baseLabel = base.toLocaleString('en-US', {maximumFractionDigits: 1});
+              return parallelBarPair(cur, base, fastestRate,
+                `${curLabel} tok/s vs baseline ${baseLabel} tok/s`, curLabel);
+            }
+            return rateMarker(row[key], fastestRate);
+          })() :
           key === 'model_busy_ms' ? !clockAligned ? 'Unavailable' :
             row[key] === null || row[key] === undefined ? 'Not recorded' :
               number(row.duration_ms) > 0 ? shareBar(number(row[key]) / number(row.duration_ms),
-                'Share of this session’s recorded window', true) : 'Not recorded' :
+                'Share of this session’s recorded window', true,
+                comparingRow ? baselineBusyShare(matchedBaseline) : undefined) : 'Not recorded' :
+          key === 'work_ms' && workTotals && workTotals.current > 0 && row[key] !== null && row[key] !== undefined ? (() => {
+            const curMs = number(row[key]);
+            const curShare = curMs / workTotals.current;
+            const baseMs = comparingRow ? numericOrUndefined(matchedBaseline?.[key]) : undefined;
+            const baseShare = baseMs !== undefined && workTotals.baseline && workTotals.baseline > 0
+              ? baseMs / workTotals.baseline : undefined;
+            return m('.ap-work-cell',
+              m('span.ap-work-cell__duration', duration(row[key])),
+              shareBar(curShare, 'Share of completed tool work', true, baseShare));
+          })() :
           key === 'peak_model_responses' && !clockAligned ? 'Unavailable' :
           key === 'duration_ms' && seriesByCapture ? recordedWindow(row[key],
             seriesByCapture.get(number(row.capture_id)), clockAligned) :
@@ -802,8 +968,9 @@ export class Overview implements m.ClassComponent<Attrs> {
           (key === 'is_error' || key === 'incomplete') && trace && row.id !== undefined && row[key] !== null
             ? (number(row[key]) ? 'Yes' : 'No') :
             key === 'session' && value(row[key]).length > 20 ? `${value(row[key]).slice(0, 12)}…` : value(row[key]),
-        key === 'model' ? this.differsBadge(row, baselineRow) : undefined,
-        this.deltaSpan(row, key, baselineRow)]))))),
+        key === 'model' && baselineByKey === undefined ? this.differsBadge(row, matchedBaseline) : undefined,
+        this.deltaSpan(row, key, matchedBaseline)])));
+      })),
     ));
     return [tableNode, limit !== undefined && sortId !== undefined
       ? this.showAllButton(sortId, limit, ordered.length, noun) : undefined];
@@ -815,6 +982,7 @@ export class Overview implements m.ClassComponent<Attrs> {
     const fact = (key: string) => this.deltaSpan(row, key, baselineRow);
     const hasSys = systemRow !== undefined && number(systemRow.has_system_data) === 1;
     const hasThreadState = hasSys && number(systemRow.has_thread_state) === 1;
+    const comparingRow = baselineRow !== undefined && !this.isBaseline(row);
     return m('.ap-session-details',
       sessionFact('Session ID', m('code', value(row.session))),
       sessionFact('Role', value(row.role)),
@@ -830,9 +998,13 @@ export class Overview implements m.ClassComponent<Attrs> {
       sessionFact('Max context window', tokens(row.context_window_tokens)),
       sessionFact('Model busy', !clockAligned ? 'Unavailable' :
         row.model_busy_ms === null || row.model_busy_ms === undefined ? 'Not recorded' :
-          number(row.duration_ms) > 0 ? shareBar(number(row.model_busy_ms) / number(row.duration_ms),
-            'Share of this capture’s recorded window', true) : 'Not recorded'),
-      sessionFact('Peak responses', !clockAligned ? 'Unavailable' : value(row.peak_model_responses)),
+          number(row.duration_ms) > 0 ? [
+            shareBar(number(row.model_busy_ms) / number(row.duration_ms),
+              'Share of this capture’s recorded window', true,
+              comparingRow ? baselineBusyShare(baselineRow) : undefined),
+            fact('model_busy_ms'),
+          ] : 'Not recorded'),
+      sessionFact('Peak responses', !clockAligned ? 'Unavailable' : [value(row.peak_model_responses), fact('peak_model_responses')]),
       sessionFact('Responses', [value(row.responses), fact('responses')]),
       sessionFact('Tool calls', [value(row.tools), fact('tools')]),
       hasSys && sessionFact('Harness CPU', hasThreadState ? duration(systemRow.harness_cpu_ms) : 'Not recorded'),
@@ -841,7 +1013,7 @@ export class Overview implements m.ClassComponent<Attrs> {
       hasSys && sessionFact('D-state I/O', hasThreadState ? duration(systemRow.uninterruptible_ms) : 'Not recorded'),
       hasSys && sessionFact('Peak tree RSS', formatBytes(systemRow.peak_tree_rss_bytes)),
       hasSys && sessionFact('Spawned processes', value(systemRow.child_processes)),
-      number(row.incomplete) > 0 && sessionFact('Incomplete operations', value(row.incomplete)));
+      number(row.incomplete) > 0 && sessionFact('Incomplete operations', [value(row.incomplete), fact('incomplete')]));
   }
 
   private sessionTable(rows: Row[], allRows: Row[], trace: Trace, clockAligned: boolean,
@@ -895,9 +1067,20 @@ export class Overview implements m.ClassComponent<Attrs> {
               this.baselineCaptureId = isBaseline ? undefined : id;
             },
           }) :
-          key === 'tokens_per_s' ? rateMarker(row.tokens_per_s, fastestRate) :
+          key === 'tokens_per_s' ? (() => {
+            const cur = numericOrUndefined(row.tokens_per_s);
+            const base = !isBaseline && baselineRow ? numericOrUndefined(baselineRow.tokens_per_s) : undefined;
+            if (cur !== undefined && base !== undefined) {
+              const curLabel = cur.toLocaleString('en-US', {maximumFractionDigits: 1});
+              const baseLabel = base.toLocaleString('en-US', {maximumFractionDigits: 1});
+              return parallelBarPair(cur, base, fastestRate,
+                `${curLabel} tok/s vs baseline ${baseLabel} tok/s`, curLabel);
+            }
+            return rateMarker(row.tokens_per_s, fastestRate);
+          })() :
           key === 'context_share' ? shareBar(row.context_share,
-            'Highest recorded context share in this capture', true) :
+            'Highest recorded context share in this capture', true,
+            !isBaseline ? baselineContextShare(row, baselineRow) : undefined) :
           key === 'duration_ms' ? recordedWindow(row.duration_ms,
             seriesByCapture.get(id), clockAligned) :
           key === 'subagents' ? String(children.length) :
@@ -1026,10 +1209,23 @@ export class Overview implements m.ClassComponent<Attrs> {
     const profiles = this.profiles;
     const selectedProfile = profiles?.find(row => number(row.capture_id) === this.selectedProfileId);
     const baselineProfile = this.baselineRowFor();
+    const baselineData = this.baselineCacheData();
+    const comparingProfile = baselineProfile !== undefined && selectedProfile !== undefined &&
+      number(selectedProfile.capture_id) !== number(baselineProfile.capture_id);
     const aligned = summary !== undefined && number(summary.clock_errors) === 0;
+    const baselineSummary = baselineData?.summary?.rows?.[0];
+    const baselineAligned = baselineSummary !== undefined && number(baselineSummary.clock_errors) === 0;
     const singleSession = summary !== undefined && number(summary.sessions) === 1;
     const singleModel = singleSession && number(summary?.single_model) === 1;
     const scope = number(summary?.subagents) > 0 ? 'this profile and its subagents' : 'this profile';
+    const baselineModelsByKey = comparingProfile && baselineData?.models?.rows
+      ? {key: 'model', rows: new Map(baselineData.models.rows.map(row => [value(row.model), row]))}
+      : undefined;
+    const baselineToolsRows = comparingProfile ? baselineData?.tools?.rows : undefined;
+    const baselineToolsByKey = baselineToolsRows
+      ? {key: 'tool', rows: new Map(baselineToolsRows.map(row => [value(row.tool).toLowerCase(), row]))}
+      : undefined;
+    const baselineToolsTotalMs = baselineToolsRows?.reduce((sum, row) => sum + number(row.work_ms), 0);
     const models = () => this.section('models', rows => this.table(rows, [
       ['model', 'Model'], ['responses', 'Responses'],
       ['first_content_ms', 'Avg first content'], ['duration_ms', 'Avg message'],
@@ -1037,11 +1233,12 @@ export class Overview implements m.ClassComponent<Attrs> {
       ['input_tokens', 'Input tokens'], ['output_tokens', 'Output tokens'],
       ['cache_read_tokens', 'Cache read'], ['input_samples', 'With input usage'],
       ['output_samples', 'With output usage'],
-    ], undefined, true, undefined, undefined, 'models'));
+    ], undefined, true, undefined, undefined, 'models', undefined, 'rows', baselineModelsByKey));
     const systemToolSummaryByTool = hasSystemData && this.data.system_tool_summary?.rows
       ? new Map(this.data.system_tool_summary.rows.map(r => [value(r.tool), r]))
       : undefined;
     const tools = () => this.section('tools', rows => {
+      const currentTotalMs = rows.reduce((sum, row) => sum + number(row.work_ms), 0);
       const enrich = systemToolSummaryByTool !== undefined && systemToolSummaryByTool.size > 0;
       const mergedRows = enrich ? rows.map(r => {
         const sys = systemToolSummaryByTool.get(value(r.tool));
@@ -1065,7 +1262,8 @@ export class Overview implements m.ClassComponent<Attrs> {
       ];
       const hasOverlap = enrich && mergedRows.some(r => number(r.concurrent_calls) > 0);
       return [
-        this.table(mergedRows, columns, undefined, true, undefined, undefined, 'tools'),
+        this.table(mergedRows, columns, undefined, true, undefined, undefined, 'tools', undefined, 'rows',
+          baselineToolsByKey, currentTotalMs > 0 ? {current: currentTotalMs, baseline: baselineToolsTotalMs} : undefined),
         hasOverlap && m('p.ap-muted', 'CPU and child counts on overlapping tool calls include shared process-tree activity.'),
       ];
     });
@@ -1087,22 +1285,38 @@ export class Overview implements m.ClassComponent<Attrs> {
         this.tab === 'Summary' ? [
           this.card('What happened in this profile?',
             number(summary?.subagents) > 0 ? 'Profile totals including subagent sessions.' : 'Profile totals and session summary.', [
-            this.section('headline', ([headline]) => m('.ap-headline-row',
+            this.section('headline', ([headline]) => {
+              const curRate = numericOrUndefined(headline.output_tokens_per_s);
+              const baseRate = comparingProfile ? numericOrUndefined(baselineProfile?.tokens_per_s) : undefined;
+              const curWall = aligned ? numericOrUndefined(headline.wall_window_ms) : undefined;
+              const baseWall = comparingProfile && aligned ? numericOrUndefined(baselineProfile?.duration_ms) : undefined;
+              const baseBusyFrac = comparingProfile && aligned ? baselineBusyShare(baselineProfile) : undefined;
+              return m('.ap-headline-row',
               headlineMetric('TOKENS/S', headline.output_tokens_per_s === null ? 'Not recorded' :
                 number(headline.output_tokens_per_s).toLocaleString('en-US', {maximumFractionDigits: 1}),
               'Reported output tokens divided by the summed durations of responses with output usage.',
-              selectedProfile && this.deltaSpan(selectedProfile, 'tokens_per_s', baselineProfile)),
+              [curRate !== undefined && baseRate !== undefined
+                ? parallelBarPair(curRate, baseRate, undefined,
+                  `${curRate.toLocaleString('en-US', {maximumFractionDigits: 1})} tok/s vs baseline ${baseRate.toLocaleString('en-US', {maximumFractionDigits: 1})} tok/s`)
+                : undefined,
+              selectedProfile && this.deltaSpan(selectedProfile, 'tokens_per_s', baselineProfile)]),
               headlineMetric('WALL WINDOW', aligned ? duration(headline.wall_window_ms) : 'Unavailable',
                 'Elapsed time from the first recorded event to the last in this profile.',
-                aligned && selectedProfile ? this.deltaSpan(selectedProfile, 'duration_ms', baselineProfile) : undefined),
+                [curWall !== undefined && baseWall !== undefined
+                  ? parallelBarPair(curWall, baseWall, undefined,
+                    `${duration(curWall)} vs baseline ${duration(baseWall)}`)
+                  : undefined,
+                aligned && selectedProfile ? this.deltaSpan(selectedProfile, 'duration_ms', baselineProfile) : undefined]),
               headlineMetric('MODEL BUSY', aligned ? duration(headline.model_busy_ms) : 'Unavailable',
                 'Time when at least one measured model response was active; overlapping responses count once.',
                 [aligned && headline.model_busy_ms !== null && number(headline.wall_window_ms) > 0 ?
                   shareBar(number(headline.model_busy_ms) / number(headline.wall_window_ms),
-                    'Share of this profile’s wall window') : undefined,
+                    'Share of this profile’s wall window', true, baseBusyFrac) : undefined,
                   aligned && selectedProfile ? this.deltaSpan(selectedProfile, 'model_busy_ms', baselineProfile) : undefined]),
               headlineMetric('PEAK RESPONSES', aligned ? value(headline.peak_model_responses) : 'Unavailable',
-                'Maximum simultaneous measured model-response spans in this profile.'))),
+                'Maximum simultaneous measured model-response spans in this profile.',
+                aligned && selectedProfile ? this.deltaSpan(selectedProfile, 'peak_model_responses', baselineProfile) : undefined));
+            }),
             m('h3.ap-subheading', 'Session'),
             m('.ap-session-summary', this.section('runs', rows => this.section('session_activity', seriesRows => {
               const seriesByCapture = activitySeries(seriesRows);
@@ -1115,33 +1329,70 @@ export class Overview implements m.ClassComponent<Attrs> {
               return this.table(rows, columns, trace, aligned, seriesByCapture, baselineProfile, 'summary-runs');
             }))),
             m('p.ap-muted', 'Session totals include subagents. Tokens/s uses measured responses with output tokens.'),
-            this.baselineCaptureId !== undefined && this.selectedProfileId !== this.baselineCaptureId && m('p.ap-muted',
-              'Differences versus the baseline describe these recordings only. Profiles may be different tasks, models, or harnesses; a difference is not evidence that one run was better.'),
+            comparingProfile && m('p.ap-muted',
+              'Green/red deltas indicate direction (higher tokens/s, or lower latency, tokens, context usage, and errors). Profiles may be different tasks, models, or harnesses; a difference is not evidence that one run was better.'),
           ], 'Sessions'),
           this.card('Where was time spent?', `Measured model-response and completed tool intervals across ${scope}. Concurrent work is counted once.`,
             this.section('activity', ([a]) => {
               if (!summary) return m('p', 'Reading clock information…');
               if (!aligned) return answer('Clock conversion errors were reported; combined time metrics are unavailable.');
-              const segments: [string, number, string][] = [
-                ['Model responses only', number(a.models_only_ms), 'model'],
-                ['Tools only', number(a.tools_only_ms), 'tool'],
-                ['Model responses + tools', number(a.overlap_ms), 'overlap'],
+              const baseA = comparingProfile && baselineAligned ? baselineData?.activity?.rows?.[0] : undefined;
+              const includeScripts = number(summary.scripts) > 0 || (baseA !== undefined && number(baselineSummary?.scripts) > 0);
+              const segments: [string, number, string, number | undefined][] = [
+                ['Model responses only', number(a.models_only_ms), 'model', baseA ? number(baseA.models_only_ms) : undefined],
+                ['Tools only', number(a.tools_only_ms), 'tool', baseA ? number(baseA.tools_only_ms) : undefined],
+                ['Model responses + tools', number(a.overlap_ms), 'overlap', baseA ? number(baseA.overlap_ms) : undefined],
               ];
-              if (number(summary.scripts) > 0) segments.push(['Scripts only', number(a.scripts_only_ms), 'script']);
+              if (includeScripts) {
+                segments.push(['Scripts only', number(a.scripts_only_ms), 'script', baseA ? number(baseA.scripts_only_ms) : undefined]);
+              }
               const total = segments.reduce((n, [, ms]) => n + ms, 0);
+              const baseTotal = baseA !== undefined ? segments.reduce((n, [, , , bms]) => n + (bms ?? 0), 0) : undefined;
+              const hasBase = baseTotal !== undefined && (total > 0 || baseTotal > 0);
+              const scale = hasBase ? Math.max(total, baseTotal) : total;
+              const totalDelta = baseTotal !== undefined
+                ? renderDelta(deltaInfo(total, baseTotal, 'duration', this.deltaMode, 'lower_is_better'),
+                  `Baseline value: ${duration(baseTotal)}`)
+                : undefined;
+              const meterBar = (items: [string, number, string][], barTotal: number, labelPrefix: string) =>
+                barTotal > 0 ? m('.ap-meter', {
+                  role: 'img',
+                  'aria-label': `${labelPrefix}${items.map(([name, ms]) => `${name}: ${duration(ms)}`).join(', ')}`,
+                  style: scale > 0 && barTotal < scale ? {width: `${Math.max(2, barTotal / scale * 100).toFixed(1)}%`} : undefined,
+                }, items.map(([name, ms, cls]) => m(`span.ap-${cls}`, {
+                  style: {width: `${ms / barTotal * 100}%`},
+                  title: `${name}: ${duration(ms)} (${(ms / barTotal * 100).toFixed(1)}%)`,
+                }))) : m('.ap-meter.ap-meter--empty');
               return [answer(`${duration(total)} of measured activity. Uncovered time is not classified as waiting.`),
                 m(Card, {className: 'ap-meter-card'},
                 m('.ap-label', 'Measured activity split'),
-                m('strong.ap-meter-value', duration(total)),
-                total > 0 ? m('.ap-meter', {role: 'img', 'aria-label': segments.map(([name, ms]) => `${name}: ${duration(ms)}`).join(', ')},
-                  segments.map(([name, ms, cls]) => m(`span.ap-${cls}`, {style: {width: `${ms / total * 100}%`}, title: `${name}: ${duration(ms)}`}))) : null,
-                m('.ap-legend', segments.map(([name, ms, cls]) => m('span', m(`i.ap-${cls}`), `${name}: ${duration(ms)}`))),
+                m('.ap-compare-headline',
+                  m('strong.ap-meter-value', duration(total)),
+                  totalDelta),
+                hasBase ? m('.ap-compare-bars-stack',
+                  m('.ap-compare-bar-row',
+                    m('span.ap-compare-bar-row__label', 'Current'),
+                    m('.ap-compare-bar-row__track', meterBar(segments.map(([name, ms, cls]) => [name, ms, cls]), total, '')),
+                    m('span.ap-compare-bar-row__value', duration(total))),
+                  m('.ap-compare-bar-row.ap-compare-bar-row--baseline',
+                    m('span.ap-compare-bar-row__label', m('span.ap-baseline-swatch', {'aria-hidden': 'true'}), 'Baseline'),
+                    m('.ap-compare-bar-row__track', meterBar(segments.map(([name, , cls, bms]) => [name, bms ?? 0, cls]), baseTotal, 'Baseline: ')),
+                    m('span.ap-compare-bar-row__value', duration(baseTotal))))
+                  : total > 0 ? meterBar(segments.map(([name, ms, cls]) => [name, ms, cls]), total, '') : null,
+                m('.ap-legend', segments.map(([name, ms, cls, bms]) => m('span',
+                  m(`i.ap-${cls}`),
+                  `${name}: ${duration(ms)}`,
+                  bms !== undefined && renderDelta(
+                    deltaInfo(ms, bms, 'duration', this.deltaMode, 'lower_is_better'),
+                    `Baseline ${name}: ${duration(bms)}`,
+                    '')))),
                 hasSystemData && systemSummary && number(systemSummary.has_thread_state) > 0 && m('p.ap-muted',
                   `OS execution: ${duration(systemSummary.harness_cpu_ms)} harness CPU · ${duration(systemSummary.child_cpu_ms)} child CPU · ${duration(systemSummary.runnable_delay_ms)} runnable · ${duration(systemSummary.uninterruptible_ms)} D-state I/O`)),
                 m('p.ap-muted', 'Provider response-header time is not full request latency. Missing model durations and unfinished tools are excluded.')];
             })),
           this.card('What filled the context?', 'Combined composition from each session’s latest recorded breakdown.',
-            this.section('context_latest', contextSummary, true), 'Context'),
+            this.section('context_latest', rows => contextSummary(
+              rows, comparingProfile ? baselineData?.context_latest?.rows : undefined, this.deltaMode), true), 'Context'),
           this.card(singleModel ? 'How responsive was the model?' : 'How responsive were model responses?', `Responses grouped by provider and model across ${scope}. First content is measured from message start and may include thinking or tool-call content.`, models(), 'Turns'),
           this.card('Which tools took the most time?', `Completed tool work across ${scope}. Work can overlap; its sum is not elapsed wall time.`, tools(), 'Tools'),
           this.card('Was work happening in parallel?', `Concurrency of completed tools across ${scope}, over their measured active time.`,
