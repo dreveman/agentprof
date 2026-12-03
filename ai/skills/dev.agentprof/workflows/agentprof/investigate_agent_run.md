@@ -129,7 +129,7 @@ responses and tools instead.
 - Tool serialization, scripts or workers: [tools and delegation]($SKILL_ROOT/workflows/agentprof/analyze_tools_and_delegation.md).
 - Context growth or compaction: [context pressure]($SKILL_ROOT/workflows/agentprof/analyze_context_pressure.md).
 - Before/after or harness comparisons: [compare runs]($SKILL_ROOT/workflows/agentprof/compare_agent_runs.md).
-- Recorded CPU/memory samples: [runtime resources]($SKILL_ROOT/workflows/agentprof/correlate_runtime_resources.md).
+- Recorded CPU/memory samples and companion Linux system traces (CPU scheduling, child processes, host stats): [runtime resources]($SKILL_ROOT/workflows/agentprof/correlate_runtime_resources.md).
 
 ## Reporting and privacy
 

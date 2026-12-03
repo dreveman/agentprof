@@ -6,6 +6,7 @@ import contextSql from '../../../../../../../stdlib/dev/agentprof/context.sql?ra
 import modelsSql from '../../../../../../../stdlib/dev/agentprof/models.sql?raw';
 import runtimeSql from '../../../../../../../stdlib/dev/agentprof/runtime.sql?raw';
 import sessionsSql from '../../../../../../../stdlib/dev/agentprof/sessions.sql?raw';
+import systemSql from '../../../../../../../stdlib/dev/agentprof/system.sql?raw';
 import toolsSql from '../../../../../../../stdlib/dev/agentprof/tools.sql?raw';
 import turnsSql from '../../../../../../../stdlib/dev/agentprof/turns.sql?raw';
 
@@ -18,6 +19,7 @@ export const AGENTPROF_SQL_PACKAGE: SqlPackage = {
     {name: 'dev.agentprof.models', sql: modelsSql},
     {name: 'dev.agentprof.runtime', sql: runtimeSql},
     {name: 'dev.agentprof.sessions', sql: sessionsSql},
+    {name: 'dev.agentprof.system', sql: systemSql},
     {name: 'dev.agentprof.tools', sql: toolsSql},
     {name: 'dev.agentprof.turns', sql: turnsSql},
   ],

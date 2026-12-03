@@ -310,6 +310,98 @@ class SqlViewSemanticsTest(unittest.TestCase):
             self.assertEqual(3000, rows[1]["sampled_cpu_us"])
             self.assertEqual("us consumed since previous sample", rows[1]["unit"])
 
+    def test_system_sql_views_process_tree_threads_tools_and_host(self):
+        system_sql = (STDLIB_PKG_DIR / "system.sql").read_text()
+        body = "\n".join(
+            line for line in system_sql.splitlines()
+            if not line.strip().startswith("INCLUDE PERFETTO MODULE")
+        )
+        body = body.replace("CREATE PERFETTO TABLE", "CREATE TABLE")
+        body = body.replace("CREATE PERFETTO VIEW", "CREATE VIEW")
+        with sqlite3.connect(":memory:") as db:
+            db.executescript("""
+              CREATE TABLE dev_agentprof_capture_runs(capture_id INTEGER, start_ts INTEGER, end_ts INTEGER);
+              CREATE TABLE dev_agentprof_capture_hierarchy(capture_id INTEGER, root_capture_id INTEGER);
+              CREATE TABLE dev_agentprof_track_process(track_id INTEGER, upid INTEGER, capture_id INTEGER);
+              CREATE TABLE dev_agentprof_tool_calls(id INTEGER, capture_id INTEGER, name TEXT, ts INTEGER, dur INTEGER);
+              CREATE TABLE process(upid INTEGER, parent_upid INTEGER, pid INTEGER, name TEXT,
+                cmdline TEXT, machine_id INTEGER, start_ts INTEGER, end_ts INTEGER);
+              CREATE TABLE thread(utid INTEGER, upid INTEGER, tid INTEGER, name TEXT,
+                is_main_thread INTEGER, machine_id INTEGER);
+              CREATE TABLE sched(id INTEGER, ts INTEGER, dur INTEGER, cpu INTEGER, utid INTEGER);
+              CREATE TABLE thread_state(id INTEGER, ts INTEGER, dur INTEGER, cpu INTEGER, utid INTEGER,
+                state TEXT, io_wait INTEGER, blocked_function TEXT);
+              CREATE TABLE process_counter_track(id INTEGER, name TEXT, type TEXT, upid INTEGER, machine_id INTEGER);
+              CREATE TABLE cpu_counter_track(id INTEGER, name TEXT, type TEXT, cpu INTEGER, machine_id INTEGER);
+              CREATE TABLE counter_track(id INTEGER, name TEXT, type TEXT, machine_id INTEGER);
+              CREATE TABLE counter(id INTEGER, ts INTEGER, track_id INTEGER, value DOUBLE);
+              CREATE TABLE perf_sample(id INTEGER, ts INTEGER, utid INTEGER, cpu INTEGER);
+
+              INSERT INTO dev_agentprof_capture_runs VALUES (1, 10000000, 30000000);
+              INSERT INTO dev_agentprof_capture_hierarchy VALUES (1, 1);
+              INSERT INTO dev_agentprof_track_process VALUES (10, 100, 1);
+              INSERT INTO dev_agentprof_tool_calls VALUES
+                (50, 1, 'bash', 12000000, 8000000),
+                (51, 1, 'read', 15000000, 2000000);
+
+              -- Harness (upid 100) -> bash (upid 101) -> rg (upid 102); unrelated (upid 103); stale ended child (upid 104)
+              INSERT INTO process VALUES
+                (100, 1, 500, 'pi', 'pi', 1, 0, NULL),
+                (101, 100, 501, 'bash', 'bash -c rg', 1, 12500000, 19500000),
+                (102, 101, 502, 'rg', 'rg foo', 1, 13000000, 19000000),
+                (103, 1, 999, 'other', 'other', 1, 0, NULL),
+                (104, 100, 504, 'old-child', 'old', 1, 1000000, 5000000);
+              INSERT INTO thread VALUES
+                (1, 100, 500, 'pi', 1, 1),
+                (2, 102, 502, 'rg', 1, 1);
+              INSERT INTO sched VALUES (1, 13000000, 4000000, 0, 2);
+              INSERT INTO thread_state VALUES
+                (1, 11000000, 3000000, 0, 1, 'Running', 0, NULL),
+                (2, 14000000, 1000000, NULL, 1, 'R', 0, NULL),
+                (3, 13000000, 4000000, 1, 2, 'Running', 0, NULL),
+                (4, 17000000, 2000000, NULL, 2, 'D', 1, 'ext4_sync_file');
+              INSERT INTO process_counter_track VALUES (1, 'mem.rss', 'process_memory', 100, 1),
+                (2, 'mem.rss', 'process_memory', 102, 1);
+              INSERT INTO counter VALUES (1, 15000000, 1, 50000000), (2, 15000000, 2, 20000000);
+              INSERT INTO cpu_counter_track VALUES
+                (10, 'cpu.times.user_ns', 'cpustat', 0, 1),
+                (11, 'cpu.times.idle_ns', 'cpustat', 0, 1);
+              INSERT INTO counter VALUES
+                (10, 10000000, 10, 1000), (11, 20000000, 10, 6000),
+                (12, 10000000, 11, 2000), (13, 20000000, 11, 7000);
+              INSERT INTO counter_track VALUES
+                (20, 'MemTotal', 'meminfo', 1),
+                (21, 'MemAvailable', 'meminfo', 1),
+                (22, 'pgmajfault', 'vmstat', 1);
+              INSERT INTO counter VALUES
+                (20, 15000000, 20, 1000), (21, 15000000, 21, 600),
+                (22, 10000000, 22, 10), (23, 20000000, 22, 14);
+            """ + body)
+            db.row_factory = sqlite3.Row
+            cov = dict(db.execute("SELECT * FROM dev_agentprof_system_coverage").fetchone())
+            self.assertEqual((1, 1, 1, 1, 1, 0), (
+                cov["has_system_data"], cov["has_sched"], cov["has_thread_state"],
+                cov["has_process_stats"], cov["has_sys_stats"], cov["unaligned_system_machine"],
+            ))
+            self.assertEqual((3, 2), (cov["process_tree_count"], cov["child_process_count"]))
+
+            prof = dict(db.execute("SELECT * FROM dev_agentprof_system_profile_summary").fetchone())
+            self.assertAlmostEqual(3.0, prof["harness_cpu_ms"])
+            self.assertAlmostEqual(4.0, prof["child_cpu_ms"])
+            self.assertAlmostEqual(1.0, prof["runnable_delay_ms"])
+            self.assertAlmostEqual(2.0, prof["io_wait_ms"])
+            self.assertEqual(2, prof["child_processes"])
+            self.assertEqual(70000000, prof["peak_tree_rss_bytes"])
+            self.assertAlmostEqual(50.0, prof["host_cpu_busy_pct"])
+            self.assertAlmostEqual(60.0, prof["min_mem_available_pct"])
+            self.assertEqual(4, prof["major_page_faults"])
+
+            tools = {r["tool"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_tool_system_activity")}
+            self.assertEqual(1, tools["bash"]["concurrent_tools"])
+            self.assertEqual(2, tools["bash"]["spawned_children"])
+            self.assertAlmostEqual(4.0, tools["bash"]["child_running_ms"])
+            self.assertAlmostEqual(2.0, tools["bash"]["uninterruptible_ms"])
+
 
 if __name__ == "__main__":
     unittest.main()
