@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Serialization for offline harness adapters. All times are source REALTIME ns.
+// Serialization for offline harness adapters. Event timestamps always use
+// CLOCK_BOOTTIME; CLOCK_REALTIME is emitted only inside ClockSnapshot.
 import {buildClockSnapshot, buildTracePacket, buildTrackDescriptor, buildTrackEvent, framePacket,
   CLOCK_REALTIME, CLOCK_BOOTTIME, TRACK_EVENT_BEGIN, TRACK_EVENT_END, TRACK_EVENT_INSTANT, TRACK_EVENT_COUNTER,
   SIBLING_MERGE_BY_TRACK_NAME, SIBLING_MERGE_NONE, type DebugAnnotationValue} from '../pi-tracing/extensions/pi-tracing/encoder.ts';
@@ -10,23 +11,41 @@ export interface Observation {source: string; timestamp: string; data: Record<st
 export interface Slice {id: string; session: string; track: string; name: string; start: bigint; end?: bigint; attrs: Attrs; flows: bigint[]}
 export interface Session {id: string; start: bigint; end: bigint; attrs: Attrs}
 export interface Counter {session: string; name: string; unit: string; axis?: string; group?: 'Context'; samples: {at: bigint; value: number}[]}
+export interface ClockPair {realtimeNs: bigint; boottimeNs: bigint}
 export const compareTime = (a: bigint, b: bigint) => a < b ? -1 : a > b ? 1 : 0;
+
+/** Convert a wall-clock REALTIME timestamp (ns) into CLOCK_BOOTTIME (ns) using
+ * the latest captured snapshot at or before that instant (or the earliest
+ * snapshot for earlier timestamps). */
+export function realtimeToBoottime(realtimeNs: bigint, clocks: readonly ClockPair[]): bigint {
+  if (!clocks.length) throw new Error('Missing boot/realtime clock snapshot');
+  let chosen = clocks[0]!;
+  for (const snapshot of clocks) {
+    if (snapshot.realtimeNs <= realtimeNs) chosen = snapshot;
+    else break;
+  }
+  const boottime = realtimeNs + (chosen.boottimeNs - chosen.realtimeNs);
+  return boottime < 0n ? 0n : boottime;
+}
 
 export function writeTrace(options: {
   capture: string; pid: number; machineId: number; processName: string; processLabel: string; category: string;
-  clocks: {realtimeNs: bigint; boottimeNs: bigint}[]; sessions: Session[]; slices: Slice[]; counters: Counter[];
+  clocks: ClockPair[]; sessions: Session[]; slices: Slice[]; counters: Counter[];
 }): Uint8Array {
   if (!options.capture || !Number.isInteger(options.pid) || options.pid <= 0) throw new Error('Missing process/capture identity');
   if (!options.clocks.length) throw new Error('Missing boot/realtime clock snapshot');
+  const sortedClocks = [...options.clocks].sort((a, b) => compareTime(a.realtimeNs, b.realtimeNs));
+  const toBoot = (at: bigint) => realtimeToBoottime(at, sortedClocks);
   const uuid = (key: string) => fnv1a64(`${options.capture}:${key}`) || 1n;
   const seqId = Number(uuid('sequence') & 0xffffffffn) || 1;
   const packets: Uint8Array[] = [];
   const packet = (data: {trackDescriptor?: Uint8Array; trackEvent?: Uint8Array; clockSnapshot?: Uint8Array}, at?: bigint) =>
     packets.push(framePacket(buildTracePacket({seqId, machineId: options.machineId,
-      ...(at === undefined ? {} : {timestampNs: at, clockId: CLOCK_REALTIME}), ...data})));
-  for (const clock of options.clocks) packet({clockSnapshot: buildClockSnapshot([
-    {clockId: CLOCK_REALTIME, timestampNs: clock.realtimeNs}, {clockId: CLOCK_BOOTTIME, timestampNs: clock.boottimeNs},
-  ], CLOCK_REALTIME)});
+      ...(at === undefined ? {} : {timestampNs: toBoot(at), clockId: CLOCK_BOOTTIME}), ...data})));
+  for (const clock of sortedClocks) packet({clockSnapshot: buildClockSnapshot([
+    {clockId: CLOCK_BOOTTIME, timestampNs: clock.boottimeNs},
+    {clockId: CLOCK_REALTIME, timestampNs: clock.realtimeNs},
+  ], CLOCK_BOOTTIME)});
   const process = uuid('process');
   packet({trackDescriptor: buildTrackDescriptor({uuid: process, process: {pid: options.pid,
     processName: options.processName, labels: [options.processLabel]}})});

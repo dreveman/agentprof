@@ -82,20 +82,22 @@ export function mergePiTraces(inputs: MergeInput[], options: {maxBytes?: number;
       let clock = Number(scalar(p, 58) ?? 0n);
       if (snapshot) {
         const clocks = [...fields(snapshot)].filter(f => f.number === 1).map(f => [...fields(f.bytes!)]);
-        // Node hrtime is shared by local processes. The recorder labels it
-        // MONOTONIC after its probe, or uses sequence-local clock 64 otherwise.
-        const source = clocks.find(c => scalar(c, 1) === 3n) ?? clocks.find(c => scalar(c, 1) === 64n);
+        // Current streams emit CLOCK_BOOTTIME (6); legacy streams used
+        // MONOTONIC (3) or sequence-local clock 64.
+        const source = clocks.find(c => scalar(c, 1) === 6n) ??
+          clocks.find(c => scalar(c, 1) === 3n) ?? clocks.find(c => scalar(c, 1) === 64n);
         if (!source) throw new Error('Pi snapshot missing source clock');
         ts = scalar(source, 2);
         clock = Number(scalar(source, 1));
       }
-      if (ts === undefined || (clock !== 3 && clock !== 64)) throw new Error('unsupported Pi source clock');
+      if (ts === undefined || (clock !== 6 && clock !== 3 && clock !== 64)) throw new Error('unsupported Pi source clock');
+      const targetClock = clock === 6 ? 6 : 64;
       if (snapshot) {
-        // All participants use Node's host-wide hrtime clock. Use only the
-        // owner's calibration so independently quantized wall-clock samples
-        // cannot reverse short flows. Replicate it for each packet sequence.
+        // Use only the owner's calibration so independently quantized
+        // wall-clock samples cannot reverse short flows. Replicate it for each
+        // packet sequence.
         if (inputIndex === 0) {
-          const rewritten = Buffer.concat([...fields(snapshot)].map(f => {
+          const rewritten = targetClock === 6 ? snapshot : Buffer.concat([...fields(snapshot)].map(f => {
             if (f.number !== 1 || !f.bytes) return f.raw;
             const c = [...fields(f.bytes)];
             if (scalar(c, 1) !== 3n && scalar(c, 1) !== 64n) return f.raw;
@@ -106,8 +108,8 @@ export function mergePiTraces(inputs: MergeInput[], options: {maxBytes?: number;
         continue;
       }
       const bytes = Buffer.concat(p.map(f => f.number === 10 ? integer(10, seq)
-        : f.number === 58 ? integer(58, 64) : f.raw));
-      packets.push({bytes, ts, priority: descriptor ? 1 : 2, seq, clock: 64, event, partial: input.incomplete === true});
+        : f.number === 58 ? integer(58, targetClock) : f.raw));
+      packets.push({bytes, ts, priority: descriptor ? 1 : 2, seq, clock: targetClock, event, partial: input.incomplete === true});
     }
     incomplete ||= input.incomplete === true;
   }

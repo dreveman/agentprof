@@ -135,12 +135,16 @@ trace_processor trace.pftrace -Q "SELECT name FROM track ORDER BY name LIMIT 20"
 
 ## Mergeable clocks and machines
 
-Every trace starts with a `ClockSnapshot` that relates its high-resolution
-event clock, `CLOCK_BOOTTIME`, and `CLOCK_REALTIME`, and declares REALTIME as
-the primary trace clock. The mapping is refreshed every 60 seconds. Linux reads
-fractional boot time from `/proc/uptime` to avoid runtime uptime rounding. Separately
-recorded Pi traces can be opened together with Agent Profiler's **Open trace file** in the top bar or packaged as a multi-trace TAR. Cross-machine alignment uses
-wall time and depends on the hosts' clock synchronization.
+Every trace starts with a `ClockSnapshot` that relates `CLOCK_BOOTTIME` and
+`CLOCK_REALTIME`, and declares `CLOCK_BOOTTIME` as the primary trace clock.
+All event timestamps use `CLOCK_BOOTTIME` (never wall-clock `REALTIME`), while
+`CLOCK_REALTIME` is emitted only in `ClockSnapshot` for cross-machine alignment.
+The mapping is refreshed every 60 seconds. On Linux without suspend, boot time
+tracks nanosecond `process.hrtime.bigint()`; after suspend it reads fractional
+boot time from `/proc/uptime`. Separately recorded traces can be opened together
+with Agent Profiler's **Open trace file** in the top bar or packaged as a
+multi-trace TAR. Cross-machine alignment uses the `REALTIME` snapshots and
+depends on the hosts' clock synchronization.
 
 Each recording has a unique capture ID and parent track, plus the full Pi session
 ID in metadata. Captures stay separate in the overview table even when they

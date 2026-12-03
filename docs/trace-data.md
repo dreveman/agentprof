@@ -465,13 +465,15 @@ or counters display "Not recorded".
 
 ## Clock and capture limits
 
-Each packet carries a boot-scoped machine ID on Linux/macOS. Clock snapshots
-relate the monotonic source clock to BOOTTIME and REALTIME at capture start and
-periodically afterward. REALTIME is the primary trace clock, allowing files from
-different boots or machines to share a wall-clock epoch, including in older readers.
-Events retain high-resolution monotonic timestamps. Both native Trace Processor
-and the browser merge path are tested; a synthetic cross-machine test uses unrelated
-BOOTTIME epochs and verifies the expected real-time offsets.
+Each packet carries a boot-scoped machine ID on Linux/macOS. All event
+timestamps use `CLOCK_BOOTTIME`, and `CLOCK_BOOTTIME` is declared as the primary
+trace clock so local agent traces and companion Perfetto system traces share one
+monotonic clock domain without wall-clock jumps. Clock snapshots pair
+`CLOCK_BOOTTIME` with `CLOCK_REALTIME` at capture start and periodically
+afterward so files from different boots or machines still align automatically via
+Trace Processor's `REALTIME` rendezvous. Both native Trace Processor and the
+browser merge path are tested; a synthetic cross-machine test uses unrelated
+`BOOTTIME` epochs and verifies the expected real-time offsets.
 
 Use **Open trace file** in the top bar in Agent Profiler and open the shared-timeline
 merge (the upstream modal calls this **At the same time**). Automatic alignment

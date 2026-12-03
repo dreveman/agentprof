@@ -1055,7 +1055,7 @@ export default function (pi: ExtensionAPI) {
       `pi-tracing ${TRACE_VERSION} state=${session.recorder.getState()} startupMode=${config.startupMode}`,
       `auto-trace=${config.autoTrace ? "on" : "off"} tracing-dir=${config.traceDir ?? "(default)"}`,
       `categories on: ${enabled === "" ? "(none)" : enabled}`,
-      `clock primary=REALTIME machineId=${machineId === 0 ? "host-default (boot identity unavailable)" : machineId}`,
+      `clock primary=BOOTTIME machineId=${machineId === 0 ? "host-default (boot identity unavailable)" : machineId}`,
       `pending=${stats.pending} (${stats.queuedBytes}B) packets=${stats.packets} dropped=${stats.dropped} openSpans=${stats.openSpans} laneOverflows=${stats.laneOverflows}`,
       `prompt-data=${sharedContents && config.categories["prompt-data"] ? "ON (prompt text)" : "off (length only)"} captureContents=${sharedContents && config.captureContents && config.categories.contents ? "ON (tool arguments)" : "off"} maxFileMB=${config.maxFileMB} laneCap=${config.laneCap}${stats.fileLimitReached ? " FILE-LIMIT-REACHED" : ""}`,
       childEnvSummary(),

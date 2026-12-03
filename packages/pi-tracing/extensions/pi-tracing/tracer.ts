@@ -27,7 +27,7 @@ import type { CategoryId, TracingConfig } from "./config.ts";
 import { SCHEMA_VERSION, TRACE_VERSION, reportedTokenUsage, tokenCount, runConfigurationAnnotations, type RunConfiguration } from "./annotations.ts";
 import { currentMachineIdentity, fnv1a64 } from "./machine.ts";
 import {
-  CLOCK_PI_CUSTOM,
+  CLOCK_BOOTTIME,
   TRACK_EVENT_BEGIN,
   TRACK_EVENT_COUNTER,
   TRACK_EVENT_END,
@@ -43,7 +43,6 @@ import {
   buildSnapshotPacket,
   buildToolLaneDescriptorPacket,
   buildWorkflowLaneDescriptorPacket,
-  clockIdForProbe,
   counterTrackUuid,
   createTrackSet,
   randomSeqId,
@@ -158,6 +157,7 @@ export function boottimeNsForPlatform(
   platform: NodeJS.Platform,
   realtimeNs: bigint,
   uptimeSeconds: number,
+  sourceNs?: bigint,
 ): bigint {
   // Perfetto represents BOOTTIME as wall time on platforms such as macOS that
   // do not expose Linux CLOCK_BOOTTIME. Match that convention exactly.
@@ -165,7 +165,16 @@ export function boottimeNsForPlatform(
   if (!Number.isFinite(uptimeSeconds) || uptimeSeconds < 0) {
     throw new Error("system uptime clock unavailable");
   }
-  return BigInt(Math.round(uptimeSeconds * 1e9));
+  const uptimeNs = BigInt(Math.round(uptimeSeconds * 1e9));
+  // On Linux, process.hrtime.bigint() reads CLOCK_MONOTONIC at nanosecond
+  // resolution. When the host has not suspended since boot, CLOCK_BOOTTIME
+  // equals CLOCK_MONOTONIC; preferring sourceNs avoids /proc/uptime's 10 ms
+  // quantization error when aligning with Perfetto system traces.
+  if (sourceNs !== undefined) {
+    const diff = uptimeNs >= sourceNs ? uptimeNs - sourceNs : sourceNs - uptimeNs;
+    if (diff < 50_000_000n) return sourceNs;
+  }
+  return uptimeNs;
 }
 
 // Bun's os.uptime() rounds to seconds. Read Linux's fractional boot clock
@@ -194,7 +203,9 @@ export function captureClockReadings(): {
   const boot = process.platform === "linux" ? linuxUptimeReading() : {seconds: 0, resolutionNs: 0n};
   const realtimeAfter = realtimeNowNs();
   const sourceAfter = nowSourceNs();
+  const sourceNs = sourceBefore + (sourceAfter - sourceBefore) / 2n;
   const realtimeNs = realtimeBefore + (realtimeAfter - realtimeBefore) / 2n;
+  const boottimeNs = boottimeNsForPlatform(process.platform, realtimeNs, boot.seconds, sourceNs);
   const samplingUncertainty = (sourceAfter - sourceBefore) / 2n;
   const realtimeDelta =
     realtimeAfter >= realtimeBefore
@@ -203,13 +214,13 @@ export function captureClockReadings(): {
   const realtimeUncertainty = realtimeDelta / 2n;
   // Values are recorded at the lower edge of their quantization bucket; sum
   // the independent bounds instead of presenting their maximum as a bound.
-  const quantizationUncertainty =
-    boot.resolutionNs + 1_000_000n;
+  const bootResolutionNs = process.platform === "linux" && boottimeNs === sourceNs ? 0n : boot.resolutionNs;
+  const quantizationUncertainty = bootResolutionNs + 1_000_000n;
   const uncertaintyNs =
     quantizationUncertainty + samplingUncertainty + realtimeUncertainty;
   return {
-    sourceNs: sourceBefore + (sourceAfter - sourceBefore) / 2n,
-    boottimeNs: boottimeNsForPlatform(process.platform, realtimeNs, boot.seconds),
+    sourceNs,
+    boottimeNs,
     realtimeNs,
     uncertaintyNs,
   };
@@ -401,7 +412,8 @@ export class Recorder {
 
   private tracks: TrackSet | null = null;
   private seqId = 0;
-  private clockId = CLOCK_PI_CUSTOM;
+  private readonly clockId = CLOCK_BOOTTIME;
+  private bootOffsetNs = 0n;
   private partPath: string | null = null;
   private ownerPath: string | null = null;
   private fileHandle: FileHandle | null = null;
@@ -513,7 +525,7 @@ export class Recorder {
    * this helper so post-suspend events cannot precede their new snapshot. */
   captureTimestamp(): bigint {
     this.maybeEnqueueClockSnapshot();
-    return nowSourceNs();
+    return nowSourceNs() + this.bootOffsetNs;
   }
 
   /** Parent-side launches observed in the current generation. Bounded: keeps
@@ -590,9 +602,12 @@ export class Recorder {
         ? `pi-${this.sessionId}-${stamp.replace("T", "-").replace(/-/g, "").slice(0, 8)}-${stamp.slice(11, 19).replace(/-/g, "")}-${randomToken().slice(0, 6)}`
         : undefined;
       const base = autoBase ?? (slug.length > 0 ? `${this.sessionTag}-${stamp}-${suffix}-${slug}` : `${this.sessionTag}-${stamp}-${suffix}`);
+      const clock = captureClockReadings();
+      const initialBootOffset = clock.boottimeNs - clock.sourceNs;
       this.recording = this.inheritedRecording !== undefined
         ? await Recording.join(this.inheritedRecording)
-        : this.collectChildren ? await Recording.create(this.outDir, base, outputPath) : null;
+        : this.collectChildren ? await Recording.create(this.outDir, base, outputPath, initialBootOffset) : null;
+      this.bootOffsetNs = this.recording?.bootOffsetNs ?? initialBootOffset;
       this.partPath = join(this.recording?.directory ?? this.outDir, `${base}.pftrace.part`);
       this.ownerPath = `${this.partPath}.owner.json`;
       this.fileHandle = await open(this.partPath, "wx", 0o600);
@@ -617,7 +632,6 @@ export class Recorder {
           : fnv1a64(`${processKey}:thread:${this.identity.mainThread.tid}`) || 2n,
       });
       this.seqId = randomSeqId();
-      this.clockId = clockIdForProbe(this.probePassedMonotonic);
       this.pending = [];
       this.pendingBytes = 0;
       this.queuedRecords = 0;
@@ -637,8 +651,8 @@ export class Recorder {
       // Never reset nextSpanId: stale outer references from an earlier
       // generation cannot alias a newly-created span.
 
-      const clock = captureClockReadings();
-      this.tStartNs = clock.sourceNs;
+      const startBootNs = clock.sourceNs + this.bootOffsetNs;
+      this.tStartNs = startBootNs;
       this.lastClockUncertaintyNs = clock.uncertaintyNs;
       this.nextClockSnapshotRealtimeNs = clock.realtimeNs + CLOCK_RESNAPSHOT_NS;
 
@@ -648,8 +662,8 @@ export class Recorder {
           seqId: this.seqId,
           machineId: this.machineId,
           sourceClockId: this.clockId,
-          sourceNs: clock.sourceNs,
-          boottimeNs: clock.boottimeNs,
+          sourceNs: startBootNs,
+          boottimeNs: startBootNs,
           realtimeNs: clock.realtimeNs,
         }),
         { critical: true },
@@ -660,7 +674,7 @@ export class Recorder {
         seqId: this.seqId,
         machineId: this.machineId,
         clockId: this.clockId,
-        nowNs: clock.sourceNs,
+        nowNs: startBootNs,
         counterSpecs: DEFAULT_COUNTERS,
       })) {
         if (!this.enqueueBytes(record, { critical: true })) throw new Error("could not queue descriptor preamble");
@@ -702,7 +716,7 @@ export class Recorder {
           "session_id": this.identity.labels.find(label => label.startsWith("session:"))?.slice(8) ?? this.sessionTag,
           ...(name?.trim() ? { "label": name.trim().slice(0, 200) } : {}),
           "machine_id": this.machineId,
-          "clock": "REALTIME",
+          "clock": "BOOTTIME",
           "clock_uncertainty_ns": Number(clock.uncertaintyNs),
           "categories": Object.entries(this.config.categories)
             .filter(([, enabled]) => enabled).map(([name]) => name).join(","),
@@ -1416,14 +1430,21 @@ export class Recorder {
       // sample system uptime once the realtime deadline is actually due.
       if (realtimeNowNs() < this.nextClockSnapshotRealtimeNs) return;
       const clock = captureClockReadings();
+      if (process.platform === "linux") {
+        const nextOffset = clock.boottimeNs - clock.sourceNs;
+        if (nextOffset > this.bootOffsetNs + 50_000_000n) {
+          this.bootOffsetNs = nextOffset;
+        }
+      }
+      const bootNs = clock.sourceNs + this.bootOffsetNs;
       this.lastClockUncertaintyNs = clock.uncertaintyNs;
       const accepted = this.enqueueBytes(
         buildSnapshotPacket({
           seqId: this.seqId,
           machineId: this.machineId,
           sourceClockId: this.clockId,
-          sourceNs: clock.sourceNs,
-          boottimeNs: clock.boottimeNs,
+          sourceNs: bootNs,
+          boottimeNs: bootNs,
           realtimeNs: clock.realtimeNs,
         }),
       );

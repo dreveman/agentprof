@@ -10,7 +10,7 @@
         "source": "./packages/muse-tracing"
       },
       "integrity": {
-        "digest": "sha256:0710189af5f641c5fdc48d27806dc6c4e51ef60fb01632386200c2297e9ffafd"
+        "digest": "sha256:e2ce8e29a82cfaf92b1a8eaab75a7f81abe64ea49b22c8666a86d6cc7cc51312"
       },
       "availability": {
         "status": "available"

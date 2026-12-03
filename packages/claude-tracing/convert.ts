@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Offline conversion preserves source timestamps when OTLP batches arrive late.
+import {realtimeToBoottime, type ClockPair} from '../agent-tracing/trace.ts';
 import {buildClockSnapshot, buildTracePacket, buildTrackDescriptor, buildTrackEvent, framePacket,
   CLOCK_REALTIME, CLOCK_BOOTTIME, TRACK_EVENT_BEGIN, TRACK_EVENT_END, TRACK_EVENT_INSTANT, TRACK_EVENT_COUNTER,
   SIBLING_MERGE_BY_TRACK_NAME, SIBLING_MERGE_NONE, type DebugAnnotationValue} from '../pi-tracing/extensions/pi-tracing/encoder.ts';
@@ -290,15 +291,23 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
     if (turn) {turn.attrs.kind = 'compaction-step'; turn.name = 'summarize';}
   }
 
-  const packets: Uint8Array[] = [];
-  const packet = (data: {trackDescriptor?: Uint8Array; trackEvent?: Uint8Array; clockSnapshot?: Uint8Array}, at = first) =>
-    packets.push(framePacket(buildTracePacket({seqId, machineId, timestampNs: at, clockId: CLOCK_REALTIME, ...data})));
+  const clockPairs: ClockPair[] = [];
   for (const snapshot of clockSnapshots) {
     const realtime = ns(snapshot.data.realtimeNs), boot = ns(snapshot.data.boottimeNs);
     if (realtime === undefined || boot === undefined) throw new Error('Invalid captured clock snapshot');
+    clockPairs.push({realtimeNs: realtime, boottimeNs: boot});
+  }
+  clockPairs.sort((a, b) => compareTime(a.realtimeNs, b.realtimeNs));
+  const toBoot = (at: bigint) => realtimeToBoottime(at, clockPairs);
+
+  const packets: Uint8Array[] = [];
+  const packet = (data: {trackDescriptor?: Uint8Array; trackEvent?: Uint8Array; clockSnapshot?: Uint8Array}, at = first) =>
+    packets.push(framePacket(buildTracePacket({seqId, machineId, timestampNs: toBoot(at), clockId: CLOCK_BOOTTIME, ...data})));
+  for (const clock of clockPairs) {
     packets.push(framePacket(buildTracePacket({seqId, machineId, clockSnapshot: buildClockSnapshot([
-      {clockId: CLOCK_REALTIME, timestampNs: realtime}, {clockId: CLOCK_BOOTTIME, timestampNs: boot},
-    ], CLOCK_REALTIME)})));
+      {clockId: CLOCK_BOOTTIME, timestampNs: clock.boottimeNs},
+      {clockId: CLOCK_REALTIME, timestampNs: clock.realtimeNs},
+    ], CLOCK_BOOTTIME)})));
   }
   const processUuid = uuid('process');
   packet({trackDescriptor: buildTrackDescriptor({uuid: processUuid, process: {pid: processStart.data.pid as number,
