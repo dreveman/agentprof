@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // packages/claude-tracing/direct-journal.ts
-import { mkdirSync, writeFileSync, readFileSync as readFileSync3, readdirSync, renameSync, existsSync, linkSync, unlinkSync, statSync } from "node:fs";
-import { resolve, dirname, join, isAbsolute } from "node:path";
+import { mkdirSync as mkdirSync2, writeFileSync as writeFileSync2, readFileSync as readFileSync5, readdirSync, renameSync, existsSync as existsSync2, linkSync as linkSync2, unlinkSync as unlinkSync2, statSync as statSync2 } from "node:fs";
+import { resolve as resolve2, dirname as dirname2, join as join2, isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
 
 // packages/pi-tracing/extensions/pi-tracing/tracer.ts
-import { constants as fsConstants, readFileSync as readFileSync2 } from "node:fs";
+import { constants as fsConstants2, readFileSync as readFileSync4 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { hostname, uptime } from "node:os";
 
@@ -220,6 +220,620 @@ function framePacket(packet) {
   return toU8(encodeBytesField(1, packet));
 }
 
+// packages/agent-tracing/system-trace.ts
+import { spawn } from "node:child_process";
+import {
+  accessSync,
+  constants as fsConstants,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync as readFileSync3,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
+
+// packages/pi-tracing/extensions/pi-tracing/machine.ts
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+var FNV1A_64_OFFSET_BASIS = 0xcbf29ce484222325n;
+var FNV1A_64_PRIME = 0x100000001b3n;
+var UINT64_MASK = 0xffffffffffffffffn;
+var UINT32_MASK = 0xffffffffn;
+var utf8 = new TextEncoder;
+var defaultDependencies = {
+  readTextFile(path) {
+    return readFileSync(path, "utf8");
+  },
+  readSysctl(name) {
+    return execFileSync("/usr/sbin/sysctl", ["-n", name], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 1000
+    });
+  }
+};
+function fnv1a64(value) {
+  let digest = FNV1A_64_OFFSET_BASIS;
+  for (const byte of utf8.encode(value)) {
+    digest ^= BigInt(byte);
+    digest = digest * FNV1A_64_PRIME & UINT64_MASK;
+  }
+  return digest;
+}
+function machineIdFromDigest(digest) {
+  const id = Number(digest & UINT32_MASK);
+  return id === 0 ? 1 : id;
+}
+function machineIdFromBootId(rawBootId) {
+  const bootId = rawBootId.trim();
+  return bootId === "" ? 0 : machineIdFromDigest(fnv1a64(bootId));
+}
+function resolveMachineIdentity(platform = process.platform, dependencies = defaultDependencies) {
+  try {
+    if (platform === "linux") {
+      const id = machineIdFromBootId(dependencies.readTextFile("/proc/sys/kernel/random/boot_id"));
+      return id === 0 ? { id: 0, source: "unavailable" } : { id, source: "linux-boot-id" };
+    }
+    if (platform === "darwin") {
+      const id = machineIdFromBootId(dependencies.readSysctl("kern.bootsessionuuid"));
+      return id === 0 ? { id: 0, source: "unavailable" } : { id, source: "darwin-boot-session" };
+    }
+  } catch {}
+  return { id: 0, source: "unavailable" };
+}
+var cachedMachineIdentity;
+function currentMachineIdentity() {
+  cachedMachineIdentity ??= resolveMachineIdentity();
+  return cachedMachineIdentity;
+}
+
+// packages/agent-tracing/process-identity.ts
+import { readFileSync as readFileSync2 } from "node:fs";
+function linuxProcessStartMarker(stat) {
+  const close = stat.lastIndexOf(")");
+  const fields = close < 0 ? [] : stat.slice(close + 1).trim().split(/\s+/);
+  const value = fields[19];
+  return value && /^\d+$/.test(value) ? value : undefined;
+}
+function processStartMarker(pid, platform = process.platform, read = (path, encoding) => readFileSync2(path, encoding)) {
+  if (platform !== "linux" || !Number.isSafeInteger(pid) || pid <= 0)
+    return;
+  try {
+    return linuxProcessStartMarker(read(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    return;
+  }
+}
+function sameProcess(pid, marker, exists = pidExists, start = processStartMarker) {
+  if (!exists(pid))
+    return false;
+  if (!marker)
+    return true;
+  const current = start(pid);
+  return current === undefined || current === marker;
+}
+function pidExists(pid, signal = process.kill) {
+  if (!Number.isSafeInteger(pid) || pid <= 0)
+    return false;
+  try {
+    signal(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+// packages/agent-tracing/stamp-machine-id.ts
+var PACKET_FIELD_NUMBER = 1;
+var MACHINE_ID_FIELD_NUMBER = 98;
+var WIRE_VARINT2 = 0;
+var WIRE_FIXED642 = 1;
+var WIRE_LENGTH_DELIMITED = 2;
+var WIRE_FIXED32 = 5;
+var READ_CHUNK_BYTES = 1024 * 1024;
+var WRITE_FLUSH_BYTES = 1024 * 1024;
+function readVarint(buf, offset, limit) {
+  let value = 0n;
+  let shift = 0n;
+  let pos = offset;
+  while (pos < limit) {
+    const byte = buf[pos++];
+    value |= BigInt(byte & 127) << shift;
+    if ((byte & 128) === 0)
+      return { value, next: pos };
+    shift += 7n;
+    if (shift >= 70n)
+      throw new Error("protobuf varint overflow");
+  }
+  return;
+}
+function packetHasMachineId(payload) {
+  let offset = 0;
+  const limit = payload.length;
+  while (offset < limit) {
+    const tag = readVarint(payload, offset, limit);
+    if (tag === undefined)
+      throw new Error("truncated TracePacket tag");
+    offset = tag.next;
+    const fieldNumber = Number(tag.value >> 3n);
+    const wire = Number(tag.value & 7n);
+    if (fieldNumber === MACHINE_ID_FIELD_NUMBER)
+      return true;
+    if (wire === WIRE_VARINT2) {
+      const val = readVarint(payload, offset, limit);
+      if (val === undefined)
+        throw new Error("truncated TracePacket varint");
+      offset = val.next;
+    } else if (wire === WIRE_FIXED642) {
+      offset += 8;
+    } else if (wire === WIRE_LENGTH_DELIMITED) {
+      const len = readVarint(payload, offset, limit);
+      if (len === undefined)
+        throw new Error("truncated TracePacket length");
+      offset = len.next + Number(len.value);
+    } else if (wire === WIRE_FIXED32) {
+      offset += 4;
+    } else {
+      throw new Error(`unsupported protobuf wire type ${wire} in TracePacket`);
+    }
+    if (offset > limit)
+      throw new Error("TracePacket field exceeds payload length");
+  }
+  return false;
+}
+function encodeMachineIdField(machineId) {
+  if (!Number.isInteger(machineId) || machineId <= 0 || machineId > 4294967295) {
+    throw new Error(`invalid machine_id: ${machineId}`);
+  }
+  const tag = encodeVarint(MACHINE_ID_FIELD_NUMBER << 3 | WIRE_VARINT2);
+  const val = encodeVarint(machineId);
+  const out = new Uint8Array(tag.length + val.length);
+  out.set(tag, 0);
+  out.set(val, tag.length);
+  return out;
+}
+function frameField1Header(length) {
+  const lenBytes = encodeVarint(length);
+  const header = new Uint8Array(1 + lenBytes.length);
+  header[0] = PACKET_FIELD_NUMBER << 3 | WIRE_LENGTH_DELIMITED;
+  header.set(lenBytes, 1);
+  return header;
+}
+function stampMachineIdInBytes(bytes, machineId) {
+  if (machineId === 0)
+    return Uint8Array.from(bytes);
+  const suffix = encodeMachineIdField(machineId);
+  const chunks = [];
+  let offset = 0;
+  const limit = bytes.length;
+  while (offset < limit) {
+    const start = offset;
+    const tag = readVarint(bytes, offset, limit);
+    if (tag === undefined)
+      throw new Error("truncated Trace field tag");
+    offset = tag.next;
+    const fieldNumber = Number(tag.value >> 3n);
+    const wire = Number(tag.value & 7n);
+    if (fieldNumber === PACKET_FIELD_NUMBER && wire === WIRE_LENGTH_DELIMITED) {
+      const len = readVarint(bytes, offset, limit);
+      if (len === undefined)
+        throw new Error("truncated TracePacket length");
+      const payloadStart = len.next;
+      const payloadEnd = payloadStart + Number(len.value);
+      if (payloadEnd > limit)
+        throw new Error("truncated TracePacket payload");
+      const payload = bytes.subarray(payloadStart, payloadEnd);
+      if (packetHasMachineId(payload)) {
+        chunks.push(bytes.subarray(start, payloadEnd));
+      } else {
+        chunks.push(frameField1Header(payload.length + suffix.length), payload, suffix);
+      }
+      offset = payloadEnd;
+    } else if (wire === WIRE_VARINT2) {
+      const val = readVarint(bytes, offset, limit);
+      if (val === undefined)
+        throw new Error("truncated outer varint");
+      offset = val.next;
+      chunks.push(bytes.subarray(start, offset));
+    } else if (wire === WIRE_FIXED642) {
+      offset += 8;
+      if (offset > limit)
+        throw new Error("truncated outer fixed64");
+      chunks.push(bytes.subarray(start, offset));
+    } else if (wire === WIRE_LENGTH_DELIMITED) {
+      const len = readVarint(bytes, offset, limit);
+      if (len === undefined)
+        throw new Error("truncated outer length");
+      offset = len.next + Number(len.value);
+      if (offset > limit)
+        throw new Error("truncated outer field");
+      chunks.push(bytes.subarray(start, offset));
+    } else if (wire === WIRE_FIXED32) {
+      offset += 4;
+      if (offset > limit)
+        throw new Error("truncated outer fixed32");
+      chunks.push(bytes.subarray(start, offset));
+    } else {
+      throw new Error(`unsupported outer protobuf wire type ${wire}`);
+    }
+  }
+  const total = chunks.reduce((sum, c) => sum + c.length, 0);
+  const result = new Uint8Array(total);
+  let cursor = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, cursor);
+    cursor += chunk.length;
+  }
+  return result;
+}
+
+// packages/agent-tracing/system-trace.ts
+var FALSE_VALUES = new Set(["0", "false", "off", "no"]);
+var TRACEFS_CANDIDATES = ["/sys/kernel/tracing", "/sys/kernel/debug/tracing"];
+function systemTraceEnabled(env = process.env) {
+  const raw = env.AGENTPROF_SYSTEM_TRACE?.trim().toLowerCase();
+  if (!raw)
+    return true;
+  return !FALSE_VALUES.has(raw);
+}
+function companionSystemTracePath(agentTracePath) {
+  if (agentTracePath.endsWith(".system.pftrace"))
+    return agentTracePath;
+  if (agentTracePath.endsWith(".pftrace")) {
+    return `${agentTracePath.slice(0, -".pftrace".length)}.system.pftrace`;
+  }
+  return `${agentTracePath}.system.pftrace`;
+}
+function isExecutable(filePath) {
+  try {
+    accessSync(filePath, fsConstants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function isWritable(filePath) {
+  try {
+    accessSync(filePath, fsConstants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function findOnPath(name, pathEnv) {
+  if (!pathEnv)
+    return null;
+  for (const dir of pathEnv.split(delimiter)) {
+    if (!dir)
+      continue;
+    const candidate = join(dir, name);
+    if (isExecutable(candidate))
+      return candidate;
+  }
+  return null;
+}
+function findLocalTracebox(cwd) {
+  const roots = new Set;
+  if (cwd)
+    roots.add(resolve(cwd));
+  roots.add(process.cwd());
+  for (const start of roots) {
+    let dir = start;
+    for (let depth = 0;depth < 6; depth++) {
+      const candidate = join(dir, "third_party/src/perfetto/out/agentprof-native/tracebox");
+      if (isExecutable(candidate))
+        return candidate;
+      const parent = dirname(dir);
+      if (parent === dir)
+        break;
+      dir = parent;
+    }
+  }
+  return null;
+}
+function discoverSystemTraceCollector(env = process.env, cwd) {
+  for (const key of ["AGENTPROF_TRACEBOX", "PERFETTO_TRACEBOX"]) {
+    const configured = env[key]?.trim();
+    if (configured && isExecutable(configured)) {
+      return { path: configured, kind: "tracebox" };
+    }
+  }
+  const onPath = findOnPath("tracebox", env.PATH);
+  if (onPath)
+    return { path: onPath, kind: "tracebox" };
+  const local = findLocalTracebox(cwd);
+  if (local)
+    return { path: local, kind: "tracebox" };
+  const perfetto = findOnPath("perfetto", env.PATH);
+  const consumerSock = env.PERFETTO_CONSUMER_SOCK_NAME?.trim() || "/tmp/perfetto-consumer";
+  if (perfetto && existsSync(consumerSock)) {
+    return { path: perfetto, kind: "perfetto" };
+  }
+  return null;
+}
+function probeSystemTraceCapabilities(deps = {}) {
+  const platform = deps.platform ?? process.platform;
+  const env = deps.env ?? process.env;
+  if (platform !== "linux") {
+    return {
+      supported: false,
+      platform,
+      collector: null,
+      collectorKind: null,
+      tracefsPath: null,
+      ftraceWritable: false,
+      perfEventParanoid: null,
+      perfAvailable: false,
+      reason: `companion system tracing via tracebox is currently supported on Linux only (host: ${platform})`
+    };
+  }
+  const discover = deps.discover ?? discoverSystemTraceCollector;
+  const found = discover(env, deps.cwd);
+  if (!found) {
+    return {
+      supported: false,
+      platform,
+      collector: null,
+      collectorKind: null,
+      tracefsPath: null,
+      ftraceWritable: false,
+      perfEventParanoid: null,
+      perfAvailable: false,
+      reason: "tracebox binary not found (install tracebox, build via `python3 tools/perfetto build-tracebox`, or set AGENTPROF_TRACEBOX)"
+    };
+  }
+  const checkWritable = deps.checkWritable ?? isWritable;
+  let tracefsPath = null;
+  let ftraceWritable = false;
+  for (const base of TRACEFS_CANDIDATES) {
+    if (checkWritable(join(base, "tracing_on"))) {
+      tracefsPath = base;
+      ftraceWritable = true;
+      break;
+    }
+  }
+  const readText = deps.readText ?? ((p) => readFileSync3(p, "utf8"));
+  let perfEventParanoid = null;
+  try {
+    const raw = readText("/proc/sys/kernel/perf_event_paranoid").trim();
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isInteger(parsed))
+      perfEventParanoid = parsed;
+  } catch {}
+  const uid = (deps.getuid ?? process.getuid)?.();
+  const perfAvailable = uid === 0 || perfEventParanoid !== null && perfEventParanoid <= 1;
+  return {
+    supported: true,
+    platform,
+    collector: found.path,
+    collectorKind: found.kind,
+    tracefsPath,
+    ftraceWritable,
+    perfEventParanoid,
+    perfAvailable
+  };
+}
+function buildSystemTraceConfig(options = {}) {
+  const bufferSizeKb = Math.max(4096, Math.round(options.bufferSizeKb ?? 32768));
+  const maxFileBytes = Math.max(4 * 1024 * 1024, Math.round(options.maxFileBytes ?? 256 * 1024 * 1024));
+  const fileWritePeriodMs = Math.max(200, Math.round(options.fileWritePeriodMs ?? 1000));
+  const processStatsPollMs = Math.max(100, Math.round(options.processStatsPollMs ?? 500));
+  const sysStatsPollMs = Math.max(100, Math.round(options.sysStatsPollMs ?? 250));
+  const scanAll = options.scanAllProcessesOnStart ?? true;
+  const enableFtrace = options.enableFtrace ?? false;
+  const enableIo = enableFtrace && (options.enableIo ?? false);
+  const enablePerf = options.enablePerf ?? false;
+  const perfFrequencyHz = Math.max(10, Math.min(1000, Math.round(options.perfFrequencyHz ?? 99)));
+  const lines = [
+    "buffers: {",
+    `  size_kb: ${bufferSizeKb}`,
+    "  fill_policy: RING_BUFFER",
+    "}",
+    "write_into_file: true",
+    `file_write_period_ms: ${fileWritePeriodMs}`,
+    `max_file_size_bytes: ${maxFileBytes}`,
+    "builtin_data_sources: {",
+    "  primary_trace_clock: BUILTIN_CLOCK_BOOTTIME",
+    "  snapshot_interval_ms: 5000",
+    "}",
+    "data_sources: {",
+    "  config: {",
+    '    name: "linux.process_stats"',
+    "    process_stats_config: {",
+    `      scan_all_processes_on_start: ${scanAll ? "true" : "false"}`,
+    "      record_thread_names: true",
+    `      proc_stats_poll_ms: ${processStatsPollMs}`,
+    "    }",
+    "  }",
+    "}",
+    "data_sources: {",
+    "  config: {",
+    '    name: "linux.sys_stats"',
+    "    sys_stats_config: {",
+    `      stat_period_ms: ${sysStatsPollMs}`,
+    "      stat_counters: STAT_CPU_TIMES",
+    "      stat_counters: STAT_FORK_COUNT",
+    "      meminfo_period_ms: 500",
+    "      vmstat_period_ms: 500",
+    "      cpufreq_period_ms: 500",
+    "    }",
+    "  }",
+    "}"
+  ];
+  if (enableFtrace) {
+    const ftraceEvents = [
+      "sched/sched_switch",
+      "sched/sched_waking",
+      "sched/sched_wakeup_new",
+      "sched/sched_blocked_reason",
+      "sched/sched_process_fork",
+      "sched/sched_process_exec",
+      "sched/sched_process_exit",
+      "task/task_newtask",
+      "task/task_rename"
+    ];
+    if (enableIo) {
+      ftraceEvents.push("block/block_rq_issue", "block/block_rq_complete", "filemap/mm_filemap_add_to_page_cache");
+    }
+    lines.push("data_sources: {", "  config: {", '    name: "linux.ftrace"', "    ftrace_config: {", ...ftraceEvents.map((ev) => `      ftrace_events: "${ev}"`), "      compact_sched: {", "        enabled: true", "      }", "      buffer_size_kb: 2048", "      drain_period_ms: 250", "    }", "  }", "}");
+  }
+  if (enablePerf) {
+    lines.push("data_sources: {", "  config: {", '    name: "linux.perf"', "    perf_event_config: {", "      timebase: {", `        frequency: ${perfFrequencyHz}`, "        timestamp_clock: PERF_CLOCK_BOOTTIME", "      }", "      callstack_sampling: {", ...options.targetPid && Number.isInteger(options.targetPid) && options.targetPid > 0 ? ["        scope: {", `          target_pid: ${options.targetPid}`, "        }"] : [], "      }", "    }", "  }", "}");
+  }
+  return `${lines.join(`
+`)}
+`;
+}
+function resolveTiers(capabilities, options = {}) {
+  if (!capabilities.supported) {
+    return { processStats: false, sysStats: false, ftraceSched: false, ftraceIo: false, perfCallstacks: false };
+  }
+  const ftraceSched = capabilities.ftraceWritable;
+  return {
+    processStats: true,
+    sysStats: true,
+    ftraceSched,
+    ftraceIo: ftraceSched && options.enableIo === true,
+    perfCallstacks: capabilities.perfAvailable && options.enablePerf === true
+  };
+}
+var DETACHED_STATE_FILE = "system-trace.json";
+function sleepSync(ms) {
+  const arr = new Int32Array(new SharedArrayBuffer(4));
+  Atomics.wait(arr, 0, 0, ms);
+}
+function startDetachedSystemTraceSync(stateDir, options = {}) {
+  const env = options.env ?? process.env;
+  if (!systemTraceEnabled(env)) {
+    return {
+      started: false,
+      tiers: { processStats: false, sysStats: false, ftraceSched: false, ftraceIo: false, perfCallstacks: false }
+    };
+  }
+  const capabilities = probeSystemTraceCapabilities({ env, cwd: options.cwd });
+  const tiers = resolveTiers(capabilities, { enableIo: options.enableIo, enablePerf: options.enablePerf });
+  if (!capabilities.supported || !capabilities.collector) {
+    return { started: false, tiers, warning: capabilities.reason };
+  }
+  let workDir;
+  try {
+    mkdirSync(stateDir, { recursive: true, mode: 448 });
+    workDir = mkdtempSync(join(tmpdir(), "agentprof-systrace-"));
+    const configPath = join(workDir, "config.pbtxt");
+    const rawPath = join(workDir, "raw.pftrace");
+    writeFileSync(configPath, buildSystemTraceConfig({
+      bufferSizeKb: options.bufferSizeKb,
+      maxFileBytes: options.maxFileBytes,
+      scanAllProcessesOnStart: options.scanAllProcessesOnStart,
+      enableFtrace: tiers.ftraceSched,
+      enableIo: tiers.ftraceIo,
+      enablePerf: tiers.perfCallstacks,
+      targetPid: options.targetPid
+    }), { mode: 384 });
+    const childEnv = { ...env };
+    if (capabilities.collectorKind === "tracebox") {
+      childEnv.PERFETTO_CONSUMER_SOCK_NAME = join(workDir, "c.sock");
+      childEnv.PERFETTO_PRODUCER_SOCK_NAME = join(workDir, "p.sock");
+    }
+    const child = spawn(capabilities.collector, ["--txt", "-c", configPath, "-o", rawPath], { env: childEnv, detached: true, stdio: "ignore", windowsHide: true });
+    if (child.pid === undefined) {
+      rmSync(workDir, { recursive: true, force: true });
+      return { started: false, tiers, warning: "failed to spawn detached tracebox collector" };
+    }
+    child.unref();
+    const state = {
+      pid: child.pid,
+      startMarker: processStartMarker(child.pid),
+      workDir,
+      rawPath,
+      machineId: options.machineId ?? currentMachineIdentity().id,
+      tiers
+    };
+    writeFileSync(join(stateDir, DETACHED_STATE_FILE), JSON.stringify(state), { mode: 384 });
+    return {
+      started: true,
+      pid: child.pid,
+      tiers,
+      warning: !tiers.ftraceSched ? "tracefs is not writable; collecting process_stats and sys_stats without kernel CPU scheduling" : undefined
+    };
+  } catch (error) {
+    if (workDir) {
+      try {
+        rmSync(workDir, { recursive: true, force: true });
+      } catch {}
+    }
+    return { started: false, tiers, warning: String(error) };
+  }
+}
+function stopDetachedSystemTraceSync(stateDir, outputPath, timeoutMs = 5000) {
+  const stateFile = join(stateDir, DETACHED_STATE_FILE);
+  if (!existsSync(stateFile))
+    return;
+  let state;
+  try {
+    state = JSON.parse(readFileSync3(stateFile, "utf8"));
+  } catch {
+    try {
+      unlinkSync(stateFile);
+    } catch {}
+    return;
+  }
+  try {
+    unlinkSync(stateFile);
+  } catch {}
+  try {
+    if (sameProcess(state.pid, state.startMarker)) {
+      try {
+        process.kill(state.pid, "SIGTERM");
+      } catch {}
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline && sameProcess(state.pid, state.startMarker)) {
+        sleepSync(25);
+      }
+      if (sameProcess(state.pid, state.startMarker)) {
+        try {
+          process.kill(state.pid, "SIGKILL");
+        } catch {}
+        const killDeadline = Date.now() + 500;
+        while (Date.now() < killDeadline && sameProcess(state.pid, state.startMarker)) {
+          sleepSync(20);
+        }
+      }
+    }
+    if (!existsSync(state.rawPath) || statSync(state.rawPath).size === 0) {
+      return { saved: false, tiers: state.tiers, warning: "companion system trace produced no output" };
+    }
+    if (existsSync(outputPath)) {
+      return { saved: false, tiers: state.tiers, warning: `system trace already exists: ${outputPath}` };
+    }
+    mkdirSync(dirname(outputPath), { recursive: true });
+    const raw = readFileSync3(state.rawPath);
+    const stamped = stampMachineIdInBytes(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength), state.machineId);
+    const tempPath = `${outputPath}.part`;
+    writeFileSync(tempPath, stamped, { flag: "wx", mode: 384 });
+    try {
+      linkSync(tempPath, outputPath);
+    } finally {
+      try {
+        unlinkSync(tempPath);
+      } catch {}
+    }
+    return { saved: true, path: outputPath, bytes: stamped.length, tiers: state.tiers };
+  } catch (error) {
+    return { saved: false, tiers: state.tiers, warning: `failed to publish companion system trace: ${String(error)}` };
+  } finally {
+    try {
+      rmSync(state.workDir, { recursive: true, force: true });
+    } catch {}
+  }
+}
+
 // packages/pi-tracing/extensions/pi-tracing/annotations.ts
 function toolArgumentAnnotations(input, mode) {
   if (mode === false || mode === "disabled")
@@ -308,61 +922,6 @@ function promptAnnotations(prompt, captureText) {
       attrs["truncated"] = true;
   }
   return attrs;
-}
-
-// packages/pi-tracing/extensions/pi-tracing/machine.ts
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-var FNV1A_64_OFFSET_BASIS = 0xcbf29ce484222325n;
-var FNV1A_64_PRIME = 0x100000001b3n;
-var UINT64_MASK = 0xffffffffffffffffn;
-var UINT32_MASK = 0xffffffffn;
-var utf8 = new TextEncoder;
-var defaultDependencies = {
-  readTextFile(path) {
-    return readFileSync(path, "utf8");
-  },
-  readSysctl(name) {
-    return execFileSync("/usr/sbin/sysctl", ["-n", name], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 1000
-    });
-  }
-};
-function fnv1a64(value) {
-  let digest = FNV1A_64_OFFSET_BASIS;
-  for (const byte of utf8.encode(value)) {
-    digest ^= BigInt(byte);
-    digest = digest * FNV1A_64_PRIME & UINT64_MASK;
-  }
-  return digest;
-}
-function machineIdFromDigest(digest) {
-  const id = Number(digest & UINT32_MASK);
-  return id === 0 ? 1 : id;
-}
-function machineIdFromBootId(rawBootId) {
-  const bootId = rawBootId.trim();
-  return bootId === "" ? 0 : machineIdFromDigest(fnv1a64(bootId));
-}
-function resolveMachineIdentity(platform = process.platform, dependencies = defaultDependencies) {
-  try {
-    if (platform === "linux") {
-      const id = machineIdFromBootId(dependencies.readTextFile("/proc/sys/kernel/random/boot_id"));
-      return id === 0 ? { id: 0, source: "unavailable" } : { id, source: "linux-boot-id" };
-    }
-    if (platform === "darwin") {
-      const id = machineIdFromBootId(dependencies.readSysctl("kern.bootsessionuuid"));
-      return id === 0 ? { id: 0, source: "unavailable" } : { id, source: "darwin-boot-session" };
-    }
-  } catch {}
-  return { id: 0, source: "unavailable" };
-}
-var cachedMachineIdentity;
-function currentMachineIdentity() {
-  cachedMachineIdentity ??= resolveMachineIdentity();
-  return cachedMachineIdentity;
 }
 
 // packages/pi-tracing/extensions/pi-tracing/context.ts
@@ -498,7 +1057,7 @@ function boottimeNsForPlatform(platform, realtimeNs, uptimeSeconds, sourceNs) {
   }
   return uptimeNs;
 }
-function linuxUptimeReading(readText = () => readFileSync2("/proc/uptime", "utf8"), fallback = uptime) {
+function linuxUptimeReading(readText = () => readFileSync4("/proc/uptime", "utf8"), fallback = uptime) {
   try {
     const seconds = Number(readText().trim().split(/\s+/)[0]);
     if (Number.isFinite(seconds) && seconds >= 0) {
@@ -1106,28 +1665,30 @@ function initializeDirectCapture(path, pid = process.ppid) {
   const captureId = randomUUID();
   if (path !== undefined && (!path.trim() || !path.endsWith(".pftrace") || path.includes("\x00")))
     throw new Error("output_path must name a .pftrace file.");
-  const output = resolve(path ?? join("agentprof-traces", `claude-${new Date().toISOString().replace(/[:.]/g, "-")}-${captureId.slice(0, 8)}.pftrace`));
+  const output = resolve2(path ?? join2("agentprof-traces", `claude-${new Date().toISOString().replace(/[:.]/g, "-")}-${captureId.slice(0, 8)}.pftrace`));
   const directory = `${output}.capture`;
-  if (existsSync(output))
+  if (existsSync2(output))
     throw new Error(`Output already exists: ${output}`);
-  mkdirSync(dirname(output), { recursive: true });
-  mkdirSync(directory, { mode: 448 });
+  mkdirSync2(dirname2(output), { recursive: true });
+  mkdirSync2(directory, { mode: 448 });
   const clocks = captureClockReadings();
+  const machineId = currentMachineIdentity().id;
   const metadata = { output, directory, pid, captureId };
   const rows = [
-    { source: "process_start", timestamp: String(clocks.realtimeNs), data: { ...metadata, machineId: currentMachineIdentity().id } },
+    { source: "process_start", timestamp: String(clocks.realtimeNs), data: { ...metadata, machineId } },
     { source: "clock_snapshot", timestamp: String(clocks.realtimeNs), data: Object.fromEntries(Object.entries(clocks).map(([k, v]) => [k, String(v)])) }
   ];
-  writeFileSync(join(directory, "metadata.json"), JSON.stringify(rows), { flag: "wx", mode: 384 });
+  writeFileSync2(join2(directory, "metadata.json"), JSON.stringify(rows), { flag: "wx", mode: 384 });
+  startDetachedSystemTraceSync(directory, { machineId, targetPid: pid });
   return metadata;
 }
 function readDirectCapture(directory) {
-  const metadata = JSON.parse(readFileSync3(join(directory, "metadata.json"), "utf8"));
+  const metadata = JSON.parse(readFileSync5(join2(directory, "metadata.json"), "utf8"));
   if (!Array.isArray(metadata) || !metadata.every((row) => row && typeof row === "object" && typeof row.source === "string" && typeof row.timestamp === "string" && row.data && typeof row.data === "object" && !Array.isArray(row.data)))
     throw new Error("Invalid Claude capture metadata");
   const rows = metadata;
   for (const file of readdirSync(directory).filter((p) => /^events-\d+\.jsonl$/.test(p)).sort()) {
-    const { rows: valid, corruptRecords } = parseObservationJournal(readFileSync3(join(directory, file), "utf8"));
+    const { rows: valid, corruptRecords } = parseObservationJournal(readFileSync5(join2(directory, file), "utf8"));
     rows.push(...valid);
     if (corruptRecords)
       rows.push({
@@ -1140,52 +1701,60 @@ function readDirectCapture(directory) {
 }
 function finishDirectCapture(directory) {
   const rows = readDirectCapture(directory), identity = rows.find((r) => r.source === "process_start");
-  const expected = resolve(directory);
-  if (!expected.endsWith(".pftrace.capture") || !identity || typeof identity.data.output !== "string" || !isAbsolute(identity.data.output) || resolve(identity.data.output) !== expected.slice(0, -".capture".length) || typeof identity.data.directory !== "string" || resolve(identity.data.directory) !== expected || typeof identity.data.captureId !== "string" || !identity.data.captureId)
+  const expected = resolve2(directory);
+  if (!expected.endsWith(".pftrace.capture") || !identity || typeof identity.data.output !== "string" || !isAbsolute(identity.data.output) || resolve2(identity.data.output) !== expected.slice(0, -".capture".length) || typeof identity.data.directory !== "string" || resolve2(identity.data.directory) !== expected || typeof identity.data.captureId !== "string" || !identity.data.captureId)
     throw new Error("Invalid Claude capture identity or output path");
   const output = identity.data.output, captureId = identity.data.captureId;
   const result = convertDirectObservations(rows);
   const corruptRecords = rows.filter((r) => r.source === "recovery").reduce((sum, r) => sum + Number(r.data.corrupt_records ?? 0), 0);
-  const ownership = join(directory, "published");
-  const owned = existsSync(ownership) ? JSON.parse(readFileSync3(ownership, "utf8")) : undefined;
-  const replace = existsSync(output);
+  const ownership = join2(directory, "published");
+  const owned = existsSync2(ownership) ? JSON.parse(readFileSync5(ownership, "utf8")) : undefined;
+  const replace = existsSync2(output);
   if (replace) {
-    const current = statSync(output);
+    const current = statSync2(output);
     if (![owned, owned?.previous].some((marker) => marker?.captureId === captureId && marker.ino === current.ino && marker.dev === current.dev && marker.mtimeMs === current.mtimeMs))
       throw new Error(`Output already exists: ${output}`);
   }
-  const temp = join(directory, "recording.tmp");
-  writeFileSync(temp, result.trace, { mode: 384 });
-  const published = statSync(temp);
+  const temp = join2(directory, "recording.tmp");
+  writeFileSync2(temp, result.trace, { mode: 384 });
+  const published = statSync2(temp);
   const marker = { captureId, ino: published.ino, dev: published.dev, mtimeMs: published.mtimeMs };
-  writeFileSync(`${ownership}.tmp`, JSON.stringify({ ...marker, previous: owned }), { mode: 384 });
+  writeFileSync2(`${ownership}.tmp`, JSON.stringify({ ...marker, previous: owned }), { mode: 384 });
   renameSync(`${ownership}.tmp`, ownership);
   if (replace)
     renameSync(temp, output);
   else {
-    linkSync(temp, output);
-    unlinkSync(temp);
+    linkSync2(temp, output);
+    unlinkSync2(temp);
   }
-  writeFileSync(`${ownership}.tmp`, JSON.stringify(marker), { mode: 384 });
+  writeFileSync2(`${ownership}.tmp`, JSON.stringify(marker), { mode: 384 });
   renameSync(`${ownership}.tmp`, ownership);
-  if (existsSync(join(directory, "error.txt")))
-    unlinkSync(join(directory, "error.txt"));
-  writeFileSync(join(directory, "summary.json"), JSON.stringify({ output, ...result.summary, corruptRecords }, null, 2) + `
+  if (existsSync2(join2(directory, "error.txt")))
+    unlinkSync2(join2(directory, "error.txt"));
+  const sysResult = stopDetachedSystemTraceSync(directory, companionSystemTracePath(output));
+  const summary = {
+    output,
+    ...result.summary,
+    corruptRecords,
+    ...sysResult?.saved && sysResult.path ? { systemTracePath: sysResult.path } : {},
+    ...sysResult?.warning ? { systemTraceWarning: sysResult.warning } : {}
+  };
+  writeFileSync2(join2(directory, "summary.json"), JSON.stringify(summary, null, 2) + `
 `, { mode: 384 });
-  return { output, ...result.summary, corruptRecords };
+  return summary;
 }
 
 // packages/claude-tracing/direct-writer.ts
-import { spawn } from "node:child_process";
+import { spawn as spawn2 } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { readFileSync as readFileSync4, writeFileSync as writeFileSync2 } from "node:fs";
-import { join as join2 } from "node:path";
+import { readFileSync as readFileSync6, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join3 } from "node:path";
 var [command, path] = process.argv.slice(2);
 try {
   if (!["init", "finish", "finalize", "worker"].includes(command ?? "") || command !== "init" && !path)
     throw new Error("Usage: direct-writer.mjs init [OUTPUT] | finish CAPTURE_DIRECTORY");
   if (command === "finalize" || command === "finish") {
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "worker", path], { detached: true, windowsHide: true, stdio: "ignore" });
+    const child = spawn2(process.execPath, [fileURLToPath(import.meta.url), "worker", path], { detached: true, windowsHide: true, stdio: "ignore" });
     await new Promise((resolve, reject) => {
       child.once("spawn", resolve);
       child.once("error", reject);
@@ -1196,15 +1765,15 @@ try {
     } else {
       const code = await new Promise((resolve) => child.once("exit", resolve));
       if (code !== 0)
-        throw new Error(readFileSync4(join2(path, "error.txt"), "utf8").trim());
-      console.log(readFileSync4(join2(path, "summary.json"), "utf8"));
+        throw new Error(readFileSync6(join3(path, "error.txt"), "utf8").trim());
+      console.log(readFileSync6(join3(path, "summary.json"), "utf8"));
     }
   } else
     console.log(JSON.stringify(command === "init" ? initializeDirectCapture(path) : finishDirectCapture(path)));
 } catch (error) {
   if (command === "worker" && path) {
     try {
-      writeFileSync2(join2(path, "error.txt"), String(error) + `
+      writeFileSync3(join3(path, "error.txt"), String(error) + `
 `, { mode: 384 });
     } catch {}
   }

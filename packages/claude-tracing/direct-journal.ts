@@ -7,6 +7,11 @@ import {currentMachineIdentity} from '../pi-tracing/extensions/pi-tracing/machin
 import {convertDirectObservations} from './direct.ts';
 import type {Observation} from '../agent-tracing/trace.ts';
 import {parseObservationJournal} from '../agent-tracing/journal.ts';
+import {
+  companionSystemTracePath,
+  startDetachedSystemTraceSync,
+  stopDetachedSystemTraceSync,
+} from '../agent-tracing/system-trace.ts';
 
 export function initializeDirectCapture(path?: string, pid = process.ppid) {
   const captureId = randomUUID();
@@ -18,12 +23,14 @@ export function initializeDirectCapture(path?: string, pid = process.ppid) {
   mkdirSync(dirname(output), {recursive: true});
   mkdirSync(directory, {mode: 0o700});
   const clocks = captureClockReadings();
+  const machineId = currentMachineIdentity().id;
   const metadata = {output, directory, pid, captureId};
   const rows: Observation[] = [
-    {source: 'process_start', timestamp: String(clocks.realtimeNs), data: {...metadata, machineId: currentMachineIdentity().id}},
+    {source: 'process_start', timestamp: String(clocks.realtimeNs), data: {...metadata, machineId}},
     {source: 'clock_snapshot', timestamp: String(clocks.realtimeNs), data: Object.fromEntries(Object.entries(clocks).map(([k, v]) => [k, String(v)]))},
   ];
   writeFileSync(join(directory, 'metadata.json'), JSON.stringify(rows), {flag: 'wx', mode: 0o600});
+  startDetachedSystemTraceSync(directory, {machineId, targetPid: pid});
   return metadata;
 }
 
@@ -76,6 +83,14 @@ export function finishDirectCapture(directory: string): {output: string} & Recor
   writeFileSync(`${ownership}.tmp`, JSON.stringify(marker), {mode: 0o600});
   renameSync(`${ownership}.tmp`, ownership);
   if (existsSync(join(directory, 'error.txt'))) unlinkSync(join(directory, 'error.txt'));
-  writeFileSync(join(directory, 'summary.json'), JSON.stringify({output, ...result.summary, corruptRecords}, null, 2) + '\n', {mode: 0o600});
-  return {output, ...result.summary, corruptRecords};
+  const sysResult = stopDetachedSystemTraceSync(directory, companionSystemTracePath(output));
+  const summary = {
+    output,
+    ...result.summary,
+    corruptRecords,
+    ...(sysResult?.saved && sysResult.path ? {systemTracePath: sysResult.path} : {}),
+    ...(sysResult?.warning ? {systemTraceWarning: sysResult.warning} : {}),
+  };
+  writeFileSync(join(directory, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', {mode: 0o600});
+  return summary;
 }

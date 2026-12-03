@@ -7,6 +7,11 @@ import {currentMachineIdentity} from '../pi-tracing/extensions/pi-tracing/machin
 import {convertObservations, type Observation} from './convert.ts';
 import {omitContent} from '../agent-tracing/content.ts';
 import {parseObservationJournal} from '../agent-tracing/journal.ts';
+import {
+  companionSystemTracePath,
+  startDetachedSystemTraceSync,
+  stopDetachedSystemTraceSync,
+} from '../agent-tracing/system-trace.ts';
 
 export const now = () => String(BigInt(Date.now()) * 1_000_000n);
 export class Journal {
@@ -33,12 +38,14 @@ export class Journal {
     if (existsSync(this.output)) throw new Error(`Output already exists: ${this.output}`);
     mkdirSync(dirname(this.output), {recursive: true});
     mkdirSync(this.directory, {mode: 0o700});
+    const machineId = currentMachineIdentity().id;
     this.fd = openSync(join(this.directory, 'observations.jsonl'), 'wx', 0o600);
     this.add({source: 'process_start', timestamp: this.start, data: {
-      pid, captureId, sessionId, output: this.output, machineId: currentMachineIdentity().id, recorder: 'codex-plugin-1',
+      pid, captureId, sessionId, output: this.output, machineId, recorder: 'codex-plugin-1',
       capture_contents: this.captureContents,
     }});
     this.clock();
+    startDetachedSystemTraceSync(this.directory, {machineId, targetPid: pid, cwd});
   }
   clock() {
     this.add({source: 'clock_snapshot', timestamp: now(), data: Object.fromEntries(
@@ -79,7 +86,14 @@ export function publish(directory: string, output?: string) {
   const temporary = join(directory, `recording-${randomUUID()}.tmp`);
   writeFileSync(temporary, result.trace, {flag: 'wx', mode: 0o600});
   try {linkSync(temporary, target);} finally {unlinkSync(temporary);}
-  const summary = {output: target, ...result.summary, corruptRecords};
+  const sysResult = stopDetachedSystemTraceSync(directory, companionSystemTracePath(target));
+  const summary = {
+    output: target,
+    ...result.summary,
+    corruptRecords,
+    ...(sysResult?.saved && sysResult.path ? {systemTracePath: sysResult.path} : {}),
+    ...(sysResult?.warning ? {systemTraceWarning: sysResult.warning} : {}),
+  };
   writeFileSync(join(directory, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', {mode: 0o600});
   return summary;
 }

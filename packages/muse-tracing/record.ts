@@ -14,6 +14,11 @@ import {convert, controlPrompt, type Capture} from './convert.ts';
 import {readExport, validSession, string, object, integer, type NativeSession} from './native.ts';
 import {processStartMarker, sameProcess} from '../agent-tracing/process-identity.ts';
 import {captureContentsEnabled} from '../agent-tracing/content.ts';
+import {
+  companionSystemTracePath,
+  startDetachedSystemTraceSync,
+  stopDetachedSystemTrace,
+} from '../agent-tracing/system-trace.ts';
 
 const execute = promisify(execFile);
 export const now = () => (BigInt(Date.now()) * 1000000n).toString();
@@ -160,6 +165,9 @@ export async function control(data: string, id: string, action: string, output?:
       record.output = target; record.saved = undefined; record.summary = undefined; record.stopping = false;
       record.watcher = undefined; record.watcherStartMarker = undefined;
       await atomicJson(path, record);
+      startDetachedSystemTraceSync(join(data, 'systrace', id), {
+        machineId: record.capture.machineId, targetPid: record.pid, cwd: record.cwd,
+      });
     } else if (['stop', 'recover', 'finish'].includes(action) && record.capture) {
       if (!record.stopping) {record.capture.end = now(); record.capture.clocks.push(clock()); record.stopping = true;}
       if (action === 'recover') record.capture.incomplete = true;
@@ -179,7 +187,15 @@ export async function control(data: string, id: string, action: string, output?:
         await writeFile(temporary, converted.trace, {flag: 'wx', mode: 0o600});
         await link(temporary, record.output!); // Atomic, and never overwrites an existing recording.
       } finally {await rm(temporary, {force: true});}
-      record.saved = record.output; record.summary = converted.summary; record.capture = undefined; record.stopping = false;
+      const sysResult = await stopDetachedSystemTrace(
+        join(data, 'systrace', id), companionSystemTracePath(record.output!));
+      record.saved = record.output;
+      record.summary = {
+        ...converted.summary,
+        ...(sysResult?.saved && sysResult.path ? {systemTracePath: sysResult.path} : {}),
+        ...(sysResult?.warning ? {systemTraceWarning: sysResult.warning} : {}),
+      };
+      record.capture = undefined; record.stopping = false;
       await atomicJson(path, record);
     } else if (!['start', 'stop', 'recover', 'status', 'finish'].includes(action)) throw new Error('Unknown recording action');
     return {state: record.capture ? record.stopping ? 'pending' : 'recording' : record.saved ? 'saved' : 'idle',

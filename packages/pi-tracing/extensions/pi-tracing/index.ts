@@ -467,7 +467,7 @@ export default function (pi: ExtensionAPI) {
         try {
           // Pi may already have stopped its terminal UI. Write synchronously
           // so the path survives process.exit(), also keeping JSON stdout clean.
-          const message = `pi-tracing: ${manifest.recordingPath ? "contributed to" : manifest.shutdownTruncated ? "retained" : "finalized"} ${manifest.recordingPath ?? manifest.path} (${manifest.packets} packets${manifest.incompleteProcesses ? ", incomplete child capture" : ""}${manifest.error ? `, ${manifest.error}` : ""})`;
+          const message = `pi-tracing: ${manifest.recordingPath ? "contributed to" : manifest.shutdownTruncated ? "retained" : "finalized"} ${manifest.recordingPath ?? manifest.path} (${manifest.packets} packets${manifest.systemTracePath ? `, system trace: ${manifest.systemTracePath}` : ""}${manifest.incompleteProcesses ? ", incomplete child capture" : ""}${manifest.error ? `, ${manifest.error}` : ""})`;
           if (event.reason === "quit") {
             writeSync(2, `${message}\n`);
           } else {
@@ -1112,7 +1112,7 @@ export default function (pi: ExtensionAPI) {
       notify(ctx, "pi-tracing: nothing recording", "warning");
       return;
     }
-    const head = `pi-tracing: ${manifest.recordingPath ? "contributed to" : manifest.shutdownTruncated ? "retained" : "published"} ${manifest.recordingPath ?? manifest.path} (${manifest.packets} packets, ${manifest.droppedEvents} dropped${manifest.error ? `, error: ${manifest.error}` : ""})`;
+    const head = `pi-tracing: ${manifest.recordingPath ? "contributed to" : manifest.shutdownTruncated ? "retained" : "published"} ${manifest.recordingPath ?? manifest.path} (${manifest.packets} packets, ${manifest.droppedEvents} dropped${manifest.systemTracePath ? `, system trace: ${manifest.systemTracePath}` : ""}${manifest.error ? `, error: ${manifest.error}` : ""})`;
     const detail = manifest.incompleteProcesses ? " Some child processes could not flush before stop; their available events are included and open spans are marked incomplete." : "";
     notify(ctx, head + detail, manifest.shutdownTruncated || manifest.error || manifest.incompleteProcesses ? "warning" : "info");
   };
@@ -1175,8 +1175,8 @@ export default function (pi: ExtensionAPI) {
       const successful = !manifest.shutdownTruncated && manifest.error === undefined;
       const published = !manifest.shutdownTruncated && manifest.recordingPath === undefined;
       const warning = manifest.error ?? (manifest.incompleteProcesses ? "some child processes did not flush completely" : undefined);
-      return {content: [{type: "text", text: `${manifest.shutdownTruncated ? "Retained" : manifest.recordingPath ? "Contributed to" : "Published"} trace: ${path}${warning ? `; warning: ${warning}` : ""}`}],
-        details: {stopped: true, path, published, contributed: manifest.recordingPath !== undefined, packets: manifest.packets,
+      return {content: [{type: "text", text: `${manifest.shutdownTruncated ? "Retained" : manifest.recordingPath ? "Contributed to" : "Published"} trace: ${path}${manifest.systemTracePath ? `; system trace: ${manifest.systemTracePath}` : ""}${warning ? `; warning: ${warning}` : ""}`}],
+        details: {stopped: true, path, ...(manifest.systemTracePath ? {systemTracePath: manifest.systemTracePath} : {}), published, contributed: manifest.recordingPath !== undefined, packets: manifest.packets,
           droppedEvents: manifest.droppedEvents, incompleteProcesses: manifest.incompleteProcesses ?? false,
           warning}, isError: !successful};
     },
