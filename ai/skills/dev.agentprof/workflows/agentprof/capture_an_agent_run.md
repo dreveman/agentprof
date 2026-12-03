@@ -24,6 +24,17 @@ Confirm with the user, and do not proceed silently past any of these:
   session IDs and paths remain. Review the trace before sharing it.
 - **Output path.** Choose an unused `.pftrace` path and a label describing the
   task or variant. Recorders never overwrite an existing trace or journal.
+- **Companion system trace (Linux).** On Linux hosts where Perfetto `tracebox`
+  is available (on `PATH`, `AGENTPROF_TRACEBOX`, or built via
+  `python3 tools/perfetto build-tracebox`), AgentProf automatically collects a
+  separate `<base>.system.pftrace` file alongside `<base>.pftrace` on
+  `CLOCK_BOOTTIME` with matching `machine_id` (collecting `linux.process_stats`
+  and `linux.sys_stats` unprivileged, plus `linux.ftrace` CPU scheduling and
+  process lifecycle when tracefs is writable). Set `AGENTPROF_SYSTEM_TRACE=0`
+  before launching to disable it. System traces are host-wide and observe other
+  processes on the machine; review them before sharing. Open the agent trace and
+  `.system.pftrace` together in Agent Profiler (or pack them in one TAR) for
+  combined analysis.
 
 Set measurement expectations from the harness before recording:
 
