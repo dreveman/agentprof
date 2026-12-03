@@ -282,8 +282,30 @@ export function convertDirectObservations(rows: Observation[]): {trace: Uint8Arr
       counters.push({session: session.id, name, unit: 'tokens', ...(!cumulative ? {axis: 'llm.context.tokens'} : {}), samples});
     }
   }
-  const trace = writeTrace({capture, pid: tokens(identity.data.pid)!, machineId: tokens(identity.data.machineId) ?? 0,
-    processName: 'claude', processLabel: 'Claude Code', category: 'claude', sessions: [...sessions.values()], slices, counters,
+  for (const r of events.filter(r => r.data.event === 'thread_work')) {
+    const duration = typeof r.data.duration_ms === 'number' && Number.isFinite(r.data.duration_ms) ? r.data.duration_ms : undefined;
+    if (duration === undefined || duration < 0) continue;
+    const start = BigInt(r.timestamp);
+    const attrs: Attrs = {kind: 'thread-work'};
+    if (typeof r.data.tool === 'string') attrs.tool = r.data.tool;
+    if (typeof r.data.call_id === 'string') attrs.call_id = r.data.call_id;
+    slices.push({
+      id: `thread:${scope(r.data)}:${r.data.id}`,
+      session: scope(r.data),
+      track: 'Main thread',
+      name: text(r.data.name) || 'harness-work',
+      start,
+      end: start + ms(duration),
+      attrs,
+      flows: [],
+      onMainThread: true,
+    });
+  }
+  const pid = tokens(identity.data.pid)!;
+  const trace = writeTrace({capture, pid, machineId: tokens(identity.data.machineId) ?? 0,
+    processName: 'claude', processLabel: 'Claude Code', category: 'claude',
+    mainThread: pid > 0 ? {tid: pid, name: 'claude'} : undefined,
+    sessions: [...sessions.values()], slices, counters,
     clocks: rows.filter(r => r.source === 'clock_snapshot').map(r => ({realtimeNs: BigInt(text(r.data.realtimeNs)), boottimeNs: BigInt(text(r.data.boottimeNs))}))});
   return {trace, summary: {source: 'claude-mod', sessions: sessions.size, responses: responses.length, tools: tools.size,
     measuredResponses: responses.filter(s => !s.attrs.incomplete).length,

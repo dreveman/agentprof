@@ -8,7 +8,18 @@ import {fnv1a64} from '../pi-tracing/extensions/pi-tracing/machine.ts';
 
 export type Attrs = Record<string, DebugAnnotationValue>;
 export interface Observation {source: string; timestamp: string; data: Record<string, unknown>}
-export interface Slice {id: string; session: string; track: string; name: string; start: bigint; end?: bigint; attrs: Attrs; flows: bigint[]}
+export interface Slice {
+  id: string;
+  session: string;
+  track: string;
+  name: string;
+  start: bigint;
+  end?: bigint;
+  attrs: Attrs;
+  flows: bigint[];
+  /** Emit onto the process's OS main-thread track (for synchronous harness work). */
+  onMainThread?: boolean;
+}
 export interface Session {id: string; start: bigint; end: bigint; attrs: Attrs}
 export interface Counter {session: string; name: string; unit: string; axis?: string; group?: 'Context'; samples: {at: bigint; value: number}[]}
 export interface ClockPair {realtimeNs: bigint; boottimeNs: bigint}
@@ -31,6 +42,7 @@ export function realtimeToBoottime(realtimeNs: bigint, clocks: readonly ClockPai
 export function writeTrace(options: {
   capture: string; pid: number; machineId: number; processName: string; processLabel: string; category: string;
   clocks: ClockPair[]; sessions: Session[]; slices: Slice[]; counters: Counter[];
+  mainThread?: {tid: number; name?: string};
 }): Uint8Array {
   if (!options.capture || !Number.isInteger(options.pid) || options.pid <= 0) throw new Error('Missing process/capture identity');
   if (!options.clocks.length) throw new Error('Missing boot/realtime clock snapshot');
@@ -49,6 +61,19 @@ export function writeTrace(options: {
   const process = uuid('process');
   packet({trackDescriptor: buildTrackDescriptor({uuid: process, process: {pid: options.pid,
     processName: options.processName, labels: [options.processLabel]}})});
+  const mainThreadSlices = options.mainThread
+    ? options.slices.filter(s => s.onMainThread === true)
+    : [];
+  const mainThreadUuid = options.mainThread && mainThreadSlices.length > 0
+    ? uuid(`thread:${options.mainThread.tid}`)
+    : undefined;
+  if (mainThreadUuid !== undefined && options.mainThread) {
+    packet({trackDescriptor: buildTrackDescriptor({uuid: mainThreadUuid, thread: {
+      pid: options.pid,
+      tid: options.mainThread.tid,
+      threadName: options.mainThread.name ?? options.processName,
+    }})});
+  }
   const events: {at: bigint; rank: number; data: Uint8Array}[] = [];
   const event = (at: bigint, rank: number, trackUuid: bigint, type: number, name?: string,
                  attrs?: Attrs, flows?: bigint[], counterValue?: bigint) => {
@@ -56,6 +81,23 @@ export function writeTrace(options: {
       categories: type === TRACK_EVENT_END ? [] : [`${options.category}.${name?.startsWith('profile (') || name === 'run-configuration' ? 'metadata' : 'activity'}`],
       debugAnnotations: attrs, flowIds: flows, counterValue})});
   };
+  if (mainThreadUuid !== undefined) {
+    // Keep synchronous main-thread spans strictly non-overlapping on the OS thread track.
+    let cursor = -1n;
+    for (const slice of [...mainThreadSlices].sort((a, b) => compareTime(a.start, b.start))) {
+      const start = cursor >= 0n && slice.start < cursor ? cursor : slice.start;
+      const rawEnd = slice.end;
+      const attrs: Attrs = {...slice.attrs, capture_id: uuid(`capture:${slice.session}`).toString(16)};
+      if (rawEnd === undefined) {
+        event(start, -1, mainThreadUuid, TRACK_EVENT_INSTANT, slice.name, attrs, [...new Set(slice.flows)]);
+      } else {
+        const end = rawEnd < start ? start : rawEnd;
+        event(start, 0, mainThreadUuid, TRACK_EVENT_BEGIN, slice.name, attrs, [...new Set(slice.flows)]);
+        event(end, end === start ? 1 : -2, mainThreadUuid, TRACK_EVENT_END);
+        cursor = end;
+      }
+    }
+  }
   for (const session of options.sessions) {
     const root = uuid(`capture:${session.id}`), profile = uuid(`profile:${session.id}`);
     packet({trackDescriptor: buildTrackDescriptor({uuid: root, parentUuid: process, name: 'agentprof.capture', siblingMergeBehavior: SIBLING_MERGE_NONE})});
@@ -64,7 +106,7 @@ export function writeTrace(options: {
       {...session.attrs, kind: 'capture', schema_version: 1, session_id: session.id, capture_id: root.toString(16)});
     event(session.end, 4, profile, TRACK_EVENT_END);
     const groups = new Map<string, Slice[]>();
-    for (const slice of options.slices.filter(s => s.session === session.id)) {
+    for (const slice of options.slices.filter(s => s.session === session.id && !(mainThreadUuid !== undefined && s.onMainThread === true))) {
       const group = groups.get(slice.track) ?? []; group.push(slice); groups.set(slice.track, group);
     }
     for (const [name, slices] of groups) {

@@ -249,7 +249,7 @@ SELECT
   COALESCE(t.name, th.name || ' ' || th.tid, 'Thread ' || th.tid) AS track_name,
   m.upid,
   tt.utid,
-  COALESCE(sc.capture_id, m.capture_id) AS capture_id,
+  COALESCE(sc.capture_id, cap_by_id.capture_id, m.capture_id) AS capture_id,
   COALESCE(cap.label, SUBSTR(cap.recorded_id, 1, 8), 'Legacy capture') AS capture,
   COALESCE(
     cap.session_id,
@@ -310,10 +310,14 @@ LEFT JOIN thread AS th
   ON th.utid = tt.utid
 LEFT JOIN dev_agentprof_slice_capture AS sc
   ON sc.id = s.id
+LEFT JOIN dev_agentprof_captures AS cap_by_id
+  ON sc.capture_id IS NULL
+  AND cap_by_id.recorded_id = EXTRACT_ARG(s.arg_set_id, 'debug.capture_id')
 LEFT JOIN process AS p
   ON p.upid = m.upid
 LEFT JOIN dev_agentprof_captures AS cap
-  ON cap.capture_id = COALESCE(sc.capture_id, m.capture_id)
+  ON cap.capture_id
+  = COALESCE(sc.capture_id, cap_by_id.capture_id, m.capture_id)
 WHERE
   s.category GLOB 'pi.*'
   OR s.category GLOB 'claude.*'

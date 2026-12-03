@@ -109,6 +109,11 @@ const record = (scope, event, phase, id, data = {}, timestamp = now()) => {
   }
   return true;
 };
+const recordThreadWork = (s, name, startTs, startedAt, extra = {}) => {
+  const durationMs = performance.now() - startedAt;
+  if (durationMs < 0.05) return;
+  record(s, 'thread_work', 'complete', `${name}:${startTs}`, {name, duration_ms: durationMs, ...extra}, startTs);
+};
 const fail = ($, c, error) => {
   if (c.error) return;
   c.error = String(error); c.active = false; c.published = false; c.timer?.cancel();
@@ -422,10 +427,12 @@ export function register(on, options) {
         const item = result.value;
         if (item.done) {
           complete = true;
+          const finStart = performance.now(), finTs = now();
           if (!e.agentId && responseChars) observe(s, {id: `response:${id}`, category: 'assistant',
             chars: responseChars, tokens: Math.ceil(responseChars / 4), label: 'Assistant history', source_kind: 'response'});
           record(s, 'response', 'end', id, {usage: usage(item.value?.usage),
             stop_reason: item.value?.stopReason, first_content_ms: firstContent, first_text_ms: firstText});
+          recordThreadWork(s, 'response-finalize', finTs, finStart, {turn_id: e.turnId});
           // The session API describes the main conversation, never a child's window.
           await retain($, c);
           return item.value;
@@ -452,6 +459,7 @@ export function register(on, options) {
       return {result: JSON.stringify(result), ...(result.error ? {isError: true} : {})};
     }
     const {tool, tool_use_id: id, agentId} = e, s = scope(agentId);
+    const prepStart = performance.now(), prepTs = now();
     const args = captureContents ? Object.fromEntries(Object.entries(e).filter(([key]) =>
       !['tool', 'tool_use_id', 'agentId'].includes(key))) : undefined;
     if (captureContents && !agentId && s.capture?.active) try {
@@ -461,6 +469,7 @@ export function register(on, options) {
     } catch { /* Unserializable tool inputs must not change tool execution. */ }
     const key = `${agentId ?? ''}:${id}`;
     toolScopes.set(key, s);
+    recordThreadWork(s, `tool-prepare:${tool}`, prepTs, prepStart, {tool, call_id: id});
     if (record(s, 'tool', 'begin', id, {tool, ...(captureContents ? {arguments: args} : {content_omitted: true})}))
       await retain($, s.capture);
     let completed = false;
@@ -474,12 +483,14 @@ export function register(on, options) {
       const startedAt = performance.now();
       const result = await next(e); completed = true;
       const durationMs = performance.now() - startedAt;
+      const ingestStart = performance.now(), ingestTs = now();
       if (captureContents && !agentId && s.capture?.active) try {
         const output = result.result;
         const chars = typeof output === 'string' ? output.length : JSON.stringify(output ?? '').length;
         observe(s, {id: `result:${id}`, category: 'results', chars, tokens: Math.ceil(chars / 4),
           source_id: id, source_kind: 'tool', label: 'Tool result'});
       } catch { /* Results are never modified by profiling. */ }
+      recordThreadWork(s, `tool-ingest:${tool}`, ingestTs, ingestStart, {tool, call_id: id});
       if (record(s, 'tool', 'end', id, {is_error: result.isError === true || Boolean(result.deny), denied: Boolean(result.deny), duration_ms: durationMs}))
         await retain($, s.capture);
       return result;

@@ -17,6 +17,7 @@ import {
   startDetachedSystemTraceSync,
   stopDetachedSystemTraceSync,
   systemTraceEnabled,
+  systemTracePerfEnabled,
 } from './system-trace.ts';
 
 const dirs: string[] = [];
@@ -33,6 +34,11 @@ test('systemTraceEnabled defaults to true and honors explicit opt-out values', (
   expect(systemTraceEnabled({AGENTPROF_SYSTEM_TRACE: 'false'})).toBe(false);
   expect(systemTraceEnabled({AGENTPROF_SYSTEM_TRACE: 'OFF'})).toBe(false);
   expect(systemTraceEnabled({AGENTPROF_SYSTEM_TRACE: 'no'})).toBe(false);
+  // CPU callstack sampling is opt-in.
+  expect(systemTracePerfEnabled({})).toBe(false);
+  expect(systemTracePerfEnabled({AGENTPROF_SYSTEM_TRACE_PERF: '0'})).toBe(false);
+  expect(systemTracePerfEnabled({AGENTPROF_SYSTEM_TRACE_PERF: '1'})).toBe(true);
+  expect(systemTracePerfEnabled({AGENTPROF_SYSTEM_TRACE_PERF: 'true'})).toBe(true);
 });
 
 test('companionSystemTracePath places .system.pftrace beside the agent trace', () => {
@@ -57,13 +63,13 @@ test('probeSystemTraceCapabilities detects unsupported platforms and Linux capab
     platform: 'linux',
     discover: () => ({path: '/usr/bin/tracebox', kind: 'tracebox'}),
     checkWritable: () => false,
-    readText: () => '2\n',
+    readText: () => '1\n',
     getuid: () => 1000,
   });
   expect(unpriv.supported).toBe(true);
   expect(unpriv.ftraceWritable).toBe(false);
   expect(unpriv.perfAvailable).toBe(false);
-  expect(resolveTiers(unpriv, {enableIo: true, enablePerf: true})).toEqual({
+  expect(resolveTiers(unpriv, {enableIo: true})).toEqual({
     processStats: true,
     sysStats: true,
     ftraceSched: false,
@@ -82,13 +88,15 @@ test('probeSystemTraceCapabilities detects unsupported platforms and Linux capab
   expect(priv.tracefsPath).toBe('/sys/kernel/tracing');
   expect(priv.ftraceWritable).toBe(true);
   expect(priv.perfAvailable).toBe(true);
-  expect(resolveTiers(priv, {enableIo: true, enablePerf: true})).toEqual({
+  // perfCallstacks stays off by default even when perfAvailable is true, and enables when opted in.
+  expect(resolveTiers(priv, {enableIo: true})).toEqual({
     processStats: true,
     sysStats: true,
     ftraceSched: true,
     ftraceIo: true,
-    perfCallstacks: true,
+    perfCallstacks: false,
   });
+  expect(resolveTiers(priv, {enablePerf: true}).perfCallstacks).toBe(true);
 });
 
 test('buildSystemTraceConfig emits CLOCK_BOOTTIME primary clock and requested data sources', () => {
