@@ -270,7 +270,7 @@ try {
   await page.getByRole('heading', {name: 'What your trace says about agent activity'}).waitFor({timeout: 60000});
   await page.waitForURL(/agentprof_example=1/);
   const exampleCard = page.locator('.ap-card').filter({has: page.getByRole('heading',
-    {name: 'What happened in this recording?', exact: true})});
+    {name: 'What happened in this profile?', exact: true})});
   await exampleCard.locator('.ap-model-name').filter({hasText: 'claude-opus-5'}).waitFor();
   assert.deepEqual(await exampleCard.locator('.ap-model-name').allTextContents(), ['claude-opus-5']);
   assert.equal(await exampleCard.locator('tbody tr').count(), 1);
@@ -443,7 +443,7 @@ try {
   await overview().waitFor();
   await page.reload();
   await overview().waitFor({timeout: 60000});
-  const runSummary = page.locator('.ap-card').filter({has: page.getByRole('heading', {name: 'What happened in this recording?', exact: true})});
+  const runSummary = page.locator('.ap-card').filter({has: page.getByRole('heading', {name: 'What happened in this profile?', exact: true})});
   await runSummary.locator('.ap-headline-label').nth(3).waitFor();
   assert.deepEqual(await runSummary.locator('.ap-headline-label').allTextContents(),
     ['TOKENS/S', 'WALL WINDOW', 'MODEL BUSY', 'PEAK RESPONSES']);
@@ -636,8 +636,10 @@ try {
   await page.getByRole('heading', {name: 'How responsive was the model?', exact: true}).waitFor();
   assert.equal(await page.getByRole('heading', {name: 'Run comparison', exact: true}).count(), 0);
   assert.equal(await page.locator('.ap-error').count(), 0);
-  await page.getByRole('button', {name: /Agent activity · Summary/}).click();
-  await page.locator('.pf-menu-item').filter({hasText: 'Sessions'}).click();
+  assert.equal(await page.getByText('Analysing', {exact: true}).count(), 0);
+  assert.equal(await page.getByText('Region of interest', {exact: true}).count(), 0);
+  await page.locator('#agentprof-profile').waitFor();
+  await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Sessions', {exact: true}).click();
   await page.getByRole('heading', {name: 'Captured sessions', exact: true}).waitFor();
   await page.locator('.ap-session-table > tbody > .ap-session-row').first()
     .getByRole('button', {name: /^Show details for session/}).click();
@@ -646,8 +648,6 @@ try {
   await incompleteFact.waitFor();
   assert.equal(await incompleteFact.locator('.ap-session-fact__value').textContent(), '2');
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
-  await page.getByRole('button', {name: /Full recording/}).click();
-  await page.locator('.pf-menu-item').filter({hasText: 'Full recording'}).click();
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Turns', {exact: true}).click();
   await page.getByRole('heading', {name: 'Recorded turns', exact: true}).waitFor();
   await page.getByRole('button', {name: /^Expand turn /}).first().click();
@@ -689,6 +689,7 @@ try {
   await page.screenshot({path: 'artifacts/screenshots/agentprof-overview-narrow.png'});
   assert.equal(await page.locator('.ap-page').evaluate(el => el.scrollWidth > el.clientWidth), false);
   await page.setViewportSize({width: 1440, height: 1000});
+  const preComparisonEngineId = await page.evaluate(() => window.app.trace?.engine.engineId);
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
     action('Open trace files'),
@@ -696,51 +697,68 @@ try {
   await chooser.setFiles(['code-mode', 'classic', 'unknown'].map(name => resolve(`artifacts/examples/comparison/${name}.pftrace`)));
   await page.getByText('All traces line up on the shared timeline.', {exact: true}).waitFor({timeout: 60000});
   await page.getByRole('button', {name: /Open Traces/}).click();
+  await page.waitForFunction(id => Boolean(window.app.trace && !window.app.isLoadingTrace && window.app.trace.engine.engineId !== id), preComparisonEngineId, {timeout: 60000});
   await overview().waitFor({timeout: 60000});
-  const comparison = page.locator('.ap-card').filter({has: page.getByRole('heading', {name: 'What happened in this recording?', exact: true})});
-  await comparison.getByText('model-0', {exact: true}).waitFor();
-  assert.equal(await comparison.locator('tbody tr').count(), 3);
-  await page.getByRole('heading', {name: 'How responsive were model responses?', exact: true}).waitFor();
-  assert.equal(await page.getByRole('heading', {name: 'How responsive was the model?', exact: true}).count(), 0);
-  const modelLabel = label => ({'code-mode': 'model-0', classic: 'model-1,model-2', unknown: 'Not recorded'})[label];
-  const row = label => comparison.locator('tbody tr').filter({has: page.locator('.ap-model-name').filter({hasText: new RegExp(`^${modelLabel(label).split(',')[0]}$`)})});
+  const comparison = page.locator('.ap-card').filter({has: page.getByRole('heading', {name: 'What happened in this profile?', exact: true})});
+  await page.locator('#agentprof-profile').waitFor({timeout: 60000});
+  assert.equal(await page.locator('.ap-profile-count').textContent(), '3 profiles');
+  const selectProfileByName = async pattern => {
+    await page.locator('#agentprof-profile').click();
+    await page.getByRole('menuitemradio', {name: pattern}).click();
+  };
+  await selectProfileByName(/code-mode/);
+  await comparison.getByText('model-0', {exact: true}).waitFor({timeout: 60000});
+  assert.equal(await comparison.locator('tbody tr').count(), 1);
+  await page.getByRole('heading', {name: 'How responsive was the model?', exact: true}).waitFor();
   assert.deepEqual(await comparison.locator('thead th').allTextContents().then(cells => cells.slice(0, 3)),
     ['Agent', 'Model', 'Session']);
-  assert.deepEqual((await row('code-mode').locator('td').allTextContents()).slice(1, 7),
+  assert.deepEqual((await comparison.locator('tbody tr').first().locator('td').allTextContents()).slice(1, 7),
     ['model-0synthetic', 'comparison-sessi...', '100', '20', 'Not recorded', '0.4%']);
-  assert.deepEqual((await row('classic').locator('td').allTextContents()).slice(1, 7),
-    ['model-1syntheticmodel-2synthetic', 'comparison-sessi...', '180', '45', 'Not recorded', 'Not recorded']);
-  assert.deepEqual((await row('unknown').locator('td').allTextContents()).slice(1, 7),
-    ['Not recorded', 'other-session', ...Array(4).fill('Not recorded')]);
-  assert.equal(await comparison.locator('tbody tr').filter({hasText: 'model-0'}).locator('td').nth(8).textContent(), 'Not recorded');
+  assert.equal(await comparison.locator('tbody tr').first().locator('td').nth(8).textContent(), 'Not recorded');
   assert.equal(await comparison.locator('.ap-spark').count(), 0);
-  assert.equal(await page.locator('.ap-error').count(), 0);
+  // Pin code-mode as baseline, then switch profiles to compare classic and unknown against it.
+  await page.locator('.ap-baseline-hint').waitFor();
+  await page.getByRole('button', {name: 'Set as baseline'}).click();
+  await page.locator('.ap-baseline-bar').waitFor();
+  assert.ok((await page.locator('.ap-baseline-bar').textContent()).includes('Baseline profile:'));
+  await selectProfileByName(/classic/);
+  await comparison.getByText('model-1', {exact: true}).waitFor();
+  assert.equal(await comparison.locator('tbody tr').count(), 1);
+  await page.getByRole('heading', {name: 'How responsive were model responses?', exact: true}).waitFor();
+  assert.deepEqual(await comparison.locator('tbody tr').first().locator('.ap-model-name').allTextContents(), ['model-1', 'model-2']);
+  assert.ok((await page.locator('.ap-baseline-bar').textContent()).includes('Comparing against baseline:'));
+  assert.ok(await comparison.locator('.ap-delta').count() > 0, 'Summary row shows deltas versus baseline profile');
+  assert.ok(await page.getByText(/not evidence that one run was better/).count() >= 1);
+  // Check Sessions tab on classic profile: shows 1 profile row + sortable headers + expanded details with deltas.
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Sessions', {exact: true}).click();
   await page.getByRole('heading', {name: 'Captured sessions', exact: true}).waitFor();
   const comparisonRows = page.locator('.ap-session-table:not(.ap-session-table--subagents) > tbody > .ap-session-row');
   await comparisonRows.first().waitFor();
-  assert.equal(await comparisonRows.count(), 3);
-  const classicRow = comparisonRows.filter({has: page.getByText('model-1', {exact: true})});
+  assert.equal(await comparisonRows.count(), 1);
+  const durationHeader = page.locator('th.ap-sortable', {hasText: 'Recorded window'}).first();
+  await durationHeader.click();
+  await page.locator('th.ap-sortable[aria-sort="descending"]', {hasText: 'Recorded window'}).first().waitFor();
+  await durationHeader.click();
+  await page.locator('th.ap-sortable[aria-sort="ascending"]', {hasText: 'Recorded window'}).first().waitFor();
+  const classicRow = comparisonRows.first();
   assert.deepEqual(await classicRow.locator('.ap-model-name').allTextContents(), ['model-1', 'model-2']);
   await classicRow.getByRole('button', {name: /^Show details for session/}).click();
   await classicRow.locator('xpath=following-sibling::tr[1]').locator('code').waitFor();
   assert.equal(await classicRow.locator('xpath=following-sibling::tr[1]').locator('code').count(), 1);
-  // Pinning a baseline shows neutral differences versus it, never a verdict.
-  const codeModeRow = comparisonRows.filter({has: page.getByText('model-0', {exact: true})});
-  await codeModeRow.getByRole('button', {name: /^Set session .* as baseline/}).click();
-  await page.locator('.ap-baseline-bar').waitFor();
-  assert.ok((await page.locator('.ap-baseline-bar').textContent()).includes('Baseline:'));
-  assert.equal(await codeModeRow.locator('.ap-baseline-badge').textContent(), 'Baseline');
-  assert.ok(await classicRow.locator('.ap-delta').count() > 0, 'session rows show deltas versus the baseline');
+  assert.ok(await classicRow.locator('.ap-delta').count() > 0, 'session row shows deltas versus the baseline');
   assert.ok(await classicRow.locator('xpath=following-sibling::tr[1]').locator('.ap-delta').count() > 0,
     'expanded session details show deltas versus the baseline');
   assert.ok((await classicRow.locator('.ap-delta').first().textContent()).includes('vs base'));
-  assert.ok(await page.getByText(/not evidence that one run was better/).count() >= 1);
   await page.getByRole('button', {name: 'Clear baseline'}).click();
   await page.locator('.ap-baseline-bar').waitFor({state: 'detached'});
   assert.equal(await page.locator('.ap-baseline-bar').count(), 0);
   assert.equal(await classicRow.locator('.ap-delta').count(), 0);
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
+  await selectProfileByName(/unknown/);
+  await comparison.getByText('other-session', {exact: true}).waitFor();
+  assert.deepEqual((await comparison.locator('tbody tr').first().locator('td').allTextContents()).slice(1, 7),
+    ['Not recorded', 'other-session', ...Array(4).fill('Not recorded')]);
+  assert.equal(await page.locator('.ap-error').count(), 0);
   const actualStarts = await page.evaluate(async () => {
     const result = await window.app.trace.engine.query(`
       SELECT capture, CAST(MIN(ts) AS TEXT) AS start_ns
@@ -778,13 +796,16 @@ try {
   await page.locator('.ap-banner').filter({hasText: 'sessions.pftrace'}).waitFor({timeout: 60000});
   await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
   await overview().waitFor({timeout: 60000});
-  await comparison.getByText('model-0', {exact: true}).waitFor();
-  assert.equal(await comparison.locator('tbody tr').count(), 3);
-  await page.getByRole('heading', {name: 'How responsive were model responses?', exact: true}).waitFor();
-  assert.equal(await page.getByRole('heading', {name: 'How responsive was the model?', exact: true}).count(), 0);
+  await page.locator('#agentprof-profile').waitFor({timeout: 60000});
+  assert.equal(await page.locator('.ap-profile-count').textContent(), '3 profiles');
+  await comparison.locator('tbody tr').first().waitFor({timeout: 60000});
+  assert.equal(await comparison.locator('tbody tr').count(), 1);
+  const modelLabel = label => ({'code-mode': 'model-0', classic: 'model-1,model-2', unknown: 'Not recorded'})[label];
   for (const label of ['code-mode', 'classic', 'unknown']) {
-    const cells = await row(label).locator('td').allTextContents();
-    assert.equal((await row(label).locator('.ap-model-name').allTextContents()).join(','), modelLabel(label));
+    await selectProfileByName(new RegExp(label));
+    await comparison.locator('.ap-model-name').filter({hasText: new RegExp(`^${modelLabel(label).split(',')[0]}$`)}).waitFor();
+    const cells = await comparison.locator('tbody tr').first().locator('td').allTextContents();
+    assert.equal((await comparison.locator('tbody tr').first().locator('.ap-model-name').allTextContents()).join(','), modelLabel(label));
     assert.equal(cells.length, 9);
   }
   assert.equal(await page.locator('.ap-error').count(), 0);
@@ -796,7 +817,7 @@ try {
     await page.waitForFunction(id => Boolean(window.app.trace && !window.app.isLoadingTrace && window.app.trace.engine.engineId !== id), prevEngineId);
     await page.locator('.ap-banner').filter({hasText: `${label}.pftrace`}).waitFor({timeout: 60000});
     await overview().waitFor({timeout: 60000});
-    await row(label).waitFor();
+    await comparison.locator('.ap-model-name').filter({hasText: new RegExp(`^${modelLabel(label).split(',')[0]}$`)}).waitFor();
     assert.equal(await comparison.locator('tbody tr').count(), 1);
     await page.getByRole('heading', {name: 'How responsive were model responses?', exact: true}).waitFor();
     assert.equal(await page.getByRole('heading', {name: 'How responsive was the model?', exact: true}).count(), 0);
@@ -808,7 +829,9 @@ try {
   await page.getByRole('button', {name: /Open Traces/}).click();
   await page.waitForFunction(id => Boolean(window.app.trace && !window.app.isLoadingTrace && window.app.trace.engine.engineId !== id), preSharedEngineId);
   await overview().waitFor({timeout: 60000});
-  await comparison.locator('tbody tr').nth(1).waitFor();
+  await page.locator('#agentprof-profile').waitFor();
+  assert.equal(await page.locator('.ap-profile-count').textContent(), '2 profiles');
+  await comparison.locator('tbody tr').first().waitFor();
   const shared = await page.evaluate(() => window.app.trace.currentWorkspace.children.map(node => ({
     uri: node.uri, name: node.name, subtitle: node.subtitle,
     captures: node.children.map(child => ({name: child.name, uri: child.uri, subtitle: child.subtitle})),
@@ -828,8 +851,11 @@ try {
   await page.locator('.ap-banner').filter({hasText: 'hierarchy.pftrace'}).waitFor({timeout: 60000});
   await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
   await overview().waitFor();
+  await page.locator('#agentprof-profile').waitFor({timeout: 60000});
+  assert.equal(await page.locator('.ap-profile-count').textContent(), '7 profiles');
+  await selectProfileByName(/root-0/);
   await comparison.getByText('parent-model', {exact: true}).waitFor();
-  assert.equal(await comparison.locator('tbody tr').count(), 7);
+  assert.equal(await comparison.locator('tbody tr').count(), 1);
   assert.deepEqual(await comparison.locator('.ap-session-label').allTextContents(), ['plan', 'sandbox, network-off']);
   const hierarchyGroups = await page.evaluate(() => window.app.trace.currentWorkspace.children.map(n => ({
     name: n.name, collapsed: n.collapsed,
@@ -895,10 +921,11 @@ try {
   await overview().waitFor({timeout: 60000});
   await page.locator('.ap-banner').filter({hasText: 'Recording pi-vs-claude-code'}).waitFor();
   await page.locator('.ap-session-summary .ap-session-label').first().waitFor();
+  assert.equal(await page.locator('.ap-profile-count').textContent(), '2 profiles');
   assert.deepEqual(await page.locator('.ap-session-summary .ap-session-label').allTextContents(),
     ['codemode']);
   assert.equal(await page.getByText('Classic', {exact: true}).count(), 0);
-  assert.equal(await page.locator('.ap-session-summary tbody tr').count(), 2);
+  assert.equal(await page.locator('.ap-session-summary tbody tr').count(), 1);
   const harnessExample = await page.evaluate(async () => {
     const result = await window.app.trace.engine.query(`SELECT harness, session_labels, COUNT(*) AS sessions
       FROM dev_agentprof_capture_runs GROUP BY harness, session_labels ORDER BY harness, session_labels`);
@@ -916,12 +943,11 @@ try {
   await page.reload();
   await overview().waitFor({timeout: 60000});
   await page.locator('.ap-session-summary .ap-session-label').first().waitFor();
-  // The label can appear in a transient render while the reloaded trace is
-  // still settling; wait for the session rows themselves before counting.
   await page.waitForFunction(
-    () => document.querySelectorAll('.ap-session-summary tbody tr').length === 2,
+    () => document.querySelectorAll('.ap-session-summary tbody tr').length === 1,
     undefined, {timeout: 60000});
-  assert.equal(await page.locator('.ap-session-summary tbody tr').count(), 2);
+  assert.equal(await page.locator('.ap-session-summary tbody tr').count(), 1);
+  assert.equal(await page.locator('.ap-profile-count').textContent(), '2 profiles');
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Tools', {exact: true}).click();
   await page.getByRole('heading', {name: 'Scripted tool use', exact: true}).waitFor();
   await page.locator('.ap-script-row').first().waitFor();
@@ -976,7 +1002,7 @@ try {
   await page.locator('.ap-banner').filter({hasText: 'codex.pftrace'}).waitFor({timeout: 60000});
   await overview().waitFor({timeout: 60000});
   await page.waitForURL(/#!\/agentprof/);
-  const codexCard = page.locator('.ap-card').filter({has: page.getByRole('heading', {name: 'What happened in this recording?', exact: true})});
+  const codexCard = page.locator('.ap-card').filter({has: page.getByRole('heading', {name: 'What happened in this profile?', exact: true})});
   await codexCard.locator('tbody tr').first().waitFor();
   assert.equal(await codexCard.locator('tbody tr').count(), 1, 'Codex child usage rolls into the primary session');
   await codexCard.getByRole('img', {name: 'Codex', exact: true}).waitFor();
@@ -1009,16 +1035,17 @@ try {
   assert.equal(await contextCard.locator('.ap-context-chart, .ap-context-table, select').count(), 0);
   const cardTitles = await page.locator('.ap-card-header h2').allTextContents();
   assert.equal(cardTitles.indexOf('What filled the context?'), cardTitles.indexOf('Where was time spent?') + 1);
-  const latestContextTotal = await page.evaluate(async () => {
+  const latestContextByProfile = await page.evaluate(async () => {
     const result = await window.app.trace.engine.query(`INCLUDE PERFETTO MODULE dev.agentprof.context;
-      SELECT SUM(estimated_tokens) AS total FROM (
-      SELECT estimated_tokens, ROW_NUMBER() OVER(PARTITION BY capture_id ORDER BY ts DESC, event_id DESC) AS n
-      FROM dev_agentprof_context_snapshots) WHERE n=1`);
-    return Number(result.iter({}).get('total'));
+      SELECT root_capture_id, SUM(estimated_tokens) AS total FROM dev_agentprof_context_latest
+      GROUP BY root_capture_id ORDER BY root_capture_id`);
+    const totals = [];
+    for (const it = result.iter({}); it.valid(); it.next()) totals.push(Number(it.get('total')));
+    return totals;
   });
   const displayedContextTotal = (await contextCard.locator('.ap-context-category strong').allTextContents())
     .reduce((sum, text) => sum + Number(text.replaceAll(',', '')), 0);
-  assert.equal(displayedContextTotal, latestContextTotal, 'Summary combines the latest breakdown from every session once');
+  assert.equal(displayedContextTotal, latestContextByProfile[0], 'Summary shows the selected profile’s latest breakdown');
   for (const width of [1440, 768, 480]) {
     await page.setViewportSize({width, height: 1000});
     const extra = await contextCard.evaluate(el => el.scrollWidth - el.clientWidth);
@@ -1027,15 +1054,14 @@ try {
   await page.setViewportSize({width: 1440, height: 1000});
   await page.getByRole('button', {name: /Explore context/}).click();
   await page.locator('.ap-context-chart polygon').first().waitFor();
-  assert.equal(await page.getByLabel('Context session', {exact: true}).locator('option').count(), 2);
   await page.getByLabel('Include baseline and removals').check();
   await page.locator('.ap-context-table tbody tr').first().waitFor();
   await page.locator('.ap-context-table tbody tr').first().click();
   await page.locator('.ap-context-detail').waitFor();
-  const sessionSelect = page.getByLabel('Context session', {exact: true});
-  const sessionIds = await sessionSelect.locator('option').evaluateAll(options => options.map(o => o.value));
-  for (const id of sessionIds) {
-    await sessionSelect.selectOption(id);
+  // Switching profiles on the Context tab shows each harness's own composition.
+  for (const profilePattern of [/Profile 2/, /Profile 1/]) {
+    await page.locator('#agentprof-profile').click();
+    await page.getByRole('menuitemradio', {name: profilePattern}).click();
     await page.locator('.ap-context-chart polygon').first().waitFor();
     assert.ok(await page.locator('.ap-context-category').count() > 0, 'Every harness exposes measured composition');
   }

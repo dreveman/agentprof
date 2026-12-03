@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {inflateSync} from 'node:zlib';
 import {decodeFields, tracePackets} from '../packages/pi-tracing/extensions/pi-tracing/test-proto.ts';
+import {isTarArchive, unpackTar} from './tar.ts';
 
 export function privacyFindings(text: string): string[] {
   const findings = new Set<string>();
@@ -32,6 +33,15 @@ export function patchPrivacyFindings(text: string): string[] {
 
 export function tracePrivacyFindings(bytes: Uint8Array, depth = 0): string[] {
   assert.ok(depth < 8, 'Unexpected compressed trace nesting');
+  // A bundled multi-recording example is a TAR archive of .pftrace
+  // members, not one protobuf stream: inspect each member's packets.
+  if (isTarArchive(bytes)) {
+    const findings = new Set<string>();
+    for (const member of unpackTar(bytes)) {
+      for (const finding of tracePrivacyFindings(member.bytes, depth + 1)) findings.add(finding);
+    }
+    return [...findings];
+  }
   // These patterns remain visible in protobuf string fields. Also inspect any
   // compressed packet streams, which a strings/grep-only check would miss.
   const findings = new Set<string>();

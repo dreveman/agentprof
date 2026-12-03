@@ -99,6 +99,10 @@ const rawSql = `${INCLUDE_CORE_MODULES_SQL}\nSELECT JSON_OBJECT(
    'duration_s',m.dur/1e9,'error',m.is_error,'incomplete',m.incomplete,
    'kind',m.kind,'parent_call_id',m.parent_call_id,'call_id',m.call_id))
    FROM agentprof_tool_calls m JOIN agentprof_capture_runs r USING(capture_id)),
+ 'model_calls', (SELECT JSON_GROUP_ARRAY(JSON_OBJECT('session',m.session,'name',c.name,'provider',c.provider,
+   'model',c.model,'model_kind',c.model_kind,'stop_reason',c.stop_reason,'total_tokens',c.total_tokens,
+   'cost_usd',c.cost_usd,'answers',c.classifier_answers,'start_not_recorded',c.start_not_recorded))
+   FROM agentprof_model_calls c JOIN agentprof_capture_runs m ON m.capture_id = c.capture_id),
  'errors', (SELECT JSON_GROUP_ARRAY(JSON_OBJECT('name',name,'value',value)) FROM stats WHERE severity='error' AND value>0),
  'flows', (SELECT JSON_GROUP_ARRAY(JSON_OBJECT('source_session',a.session,'target_session',b.session))
    FROM flow f JOIN agentprof_slices a ON a.id=f.slice_out JOIN agentprof_slices b ON b.id=f.slice_in
@@ -160,10 +164,13 @@ const results: Array<Record<string, any>> = recordings.map(run => {
   const messages = report.messages.filter((m: any) => ids.has(m.session));
   const mainMessages = messages.filter((m: any) => m.session === run.sessionId);
   const requests = report.requests.filter((r: any) => r.session === run.sessionId).sort((a: any, b: any) => a.start_s - b.start_s);
-  const tools = report.tools.filter((t: any) => t.session === run.sessionId);
+  // Model-call spans are reported separately below; they are not
+  // tool_execution_start executions, so exclude them from tool counts.
+  const tools = report.tools.filter((t: any) => t.session === run.sessionId && t.kind !== 'model-call');
   const errors = [];
   if (!primary) errors.push('Primary capture missing');
-  if (sessions.some((s: any) => s.model !== manifest.model)) errors.push('Unexpected model');
+  const expectedModels = new Set([manifest.model, manifest.piModel].filter(Boolean));
+  if (sessions.some((s: any) => String(s.model ?? '').split(',').some((m: string) => !expectedModels.has(m.trim())))) errors.push('Unexpected model');
   if (sessions.some((s: any) => s.incomplete)) errors.push('Incomplete spans');
   if (mainMessages.length !== run.primaryResponses) errors.push('Primary response count mismatch');
   if (messages.length - mainMessages.length !== run.reviewerResponses) errors.push('Reviewer response count mismatch');
@@ -176,6 +183,21 @@ const results: Array<Record<string, any>> = recordings.map(run => {
   }
   if (tools.some((t: any) => t.parent_call_id && !tools.some((p: any) => p.call_id === t.parent_call_id && p.kind === 'script'))) {
     errors.push('Nested tool missing its script');
+  }
+  const modelCalls = (report.model_calls ?? []).filter((c: any) => c.session === run.sessionId);
+  if (run.variant === 'pi-codemode') {
+    const luna = modelCalls.filter((c: any) => c.provider === 'openai' && c.model === 'gpt-6-luna');
+    if (!luna.length) errors.push('No GPT-6 Luna model-call spans recorded');
+    // Pi publishes only lifecycle snapshots for model calls: identity,
+    // status, and reported duration. Answers and usage live in the
+    // script result, not the span, so they cannot be required here;
+    // the runner validates the classification file and the script
+    // source that maps result.answers to it.
+    if (luna.some((c: any) => c.stop_reason !== 'stop')) {
+      errors.push('Luna classification did not complete');
+    }
+  } else if (modelCalls.length) {
+    errors.push('Unexpected model-call spans outside the codemode variant');
   }
   if (report.tools.filter((t: any) => ids.has(t.session) && t.session !== run.sessionId).length !== run.reviewerToolCalls) {
     errors.push('Reviewer tool count mismatch');

@@ -92,6 +92,18 @@ retains all attempts, and produces paired traces for the UI. Its report includes
 request-to-headers time: response-only metrics currently use different boundaries
 in the two capture implementations.
 
+## Build custom tabs with the assistant
+
+Open the Intelletto assistant (side panel) and ask it to add a custom tab:
+it can create tabs containing table, metrics-scorecard, or comparison-bar
+cards backed by PerfettoSQL over the `dev.agentprof.*` modules — for
+example, tool work by session, turn latency by model, or classifier
+answers by question. Cards are validated when created, support sorting,
+per-column filters, row baselines, and links back to timeline slices,
+and can be updated or removed by asking the assistant again. Custom tabs
+are per-trace and are not persisted with the recording. The assistant
+needs a configured LLM provider in Settings before it can answer.
+
 ## Compare captures
 
 Pin a session as the **baseline** (bookmark button on its row in the Sessions

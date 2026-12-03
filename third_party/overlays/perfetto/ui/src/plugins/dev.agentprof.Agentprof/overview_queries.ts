@@ -13,15 +13,71 @@ function validId(id: number): void {
   }
 }
 
-export function turnsPageSelect(offset = 0): string {
+function validCaptureId(id: number): void {
+  if (!Number.isSafeInteger(id)) {
+    throw new Error('Invalid profile capture identifier');
+  }
+}
+
+function profileCapturesSubquery(profileId: number): string {
+  validCaptureId(profileId);
+  return `SELECT capture_id FROM dev_agentprof_capture_hierarchy WHERE root_capture_id = ${profileId}`;
+}
+
+function profileActivityCte(profileId: number, recursive = false): string {
+  const inProfile = profileCapturesSubquery(profileId);
+  return `${recursive ? 'WITH RECURSIVE' : 'WITH'}
+  scoped_captures AS (${inProfile}),
+  intervals AS (
+    SELECT ts, ts + dur AS end_ts, 1 AS tools, 0 AS models, 0 AS scripts
+    FROM dev_agentprof_slices
+    WHERE kind = 'tool-execution' AND NOT incomplete AND dur > 0
+      AND capture_id IN (SELECT capture_id FROM scoped_captures)
+    UNION ALL
+    SELECT message_start_ts, message_start_ts + message_ns, 0, 1, 0
+    FROM dev_agentprof_messages
+    WHERE message_ns > 0 AND NOT incomplete
+      AND capture_id IN (SELECT capture_id FROM scoped_captures)
+    UNION ALL
+    SELECT ts, ts + dur, 0, 0, 1
+    FROM dev_agentprof_slices
+    WHERE kind IN ('script', 'model-call') AND NOT incomplete AND dur > 0
+      AND capture_id IN (SELECT capture_id FROM scoped_captures)
+  ),
+  boundaries AS (
+    SELECT ts, tools, models, scripts FROM intervals
+    UNION ALL
+    SELECT end_ts, -tools, -models, -scripts FROM intervals
+  ),
+  deltas AS (
+    SELECT ts, SUM(tools) AS tools, SUM(models) AS models, SUM(scripts) AS scripts
+    FROM boundaries GROUP BY ts
+  ),
+  profile_activity AS (
+    SELECT ts,
+      LEAD(ts) OVER (ORDER BY ts) - ts AS dur,
+      SUM(tools) OVER (ORDER BY ts) AS tools,
+      SUM(models) OVER (ORDER BY ts) AS models,
+      SUM(scripts) OVER (ORDER BY ts) AS scripts
+    FROM deltas
+  )`;
+}
+
+export function turnsPageSelect(offset = 0, profileId?: number): string {
   validId(offset);
+  const where = profileId === undefined ? ''
+    : `WHERE capture_id IN (${profileCapturesSubquery(profileId)})`;
   return `SELECT *, COUNT(*) OVER () AS total_turns
     FROM dev_agentprof_turns_with_prompts
+    ${where}
     ORDER BY start_ts, prompt_id LIMIT ${TURN_PAGE_SIZE} OFFSET ${offset}`;
 }
 
-export function turnsPageQuery(offset = 0): string {
-  return `INCLUDE PERFETTO MODULE dev.agentprof.turns;\n${turnsPageSelect(offset)}`;
+export function turnsPageQuery(offset = 0, profileId?: number): string {
+  const modules = profileId === undefined
+    ? 'INCLUDE PERFETTO MODULE dev.agentprof.turns;'
+    : 'INCLUDE PERFETTO MODULE dev.agentprof.sessions;\nINCLUDE PERFETTO MODULE dev.agentprof.turns;';
+  return `${modules}\n${turnsPageSelect(offset, profileId)}`;
 }
 
 export function turnEventsQuery(promptId: number): string {
@@ -84,10 +140,10 @@ export const OVERVIEW_SELECTS = {
   slow: `SELECT id, name AS tool, CASE WHEN dur >= 0 THEN dur / 1e6 END AS duration_ms,
     incomplete, is_error, intent, arguments, args_truncated, kind, language, line_count
     FROM dev_agentprof_tool_call_details WHERE kind = 'tool-execution'
-    ORDER BY incomplete DESC, dur DESC LIMIT 100`,
-  scripts: `SELECT * FROM dev_agentprof_scripts LIMIT 100`,
+    ORDER BY incomplete DESC, dur DESC LIMIT 500`,
+  scripts: `SELECT * FROM dev_agentprof_scripts LIMIT 200`,
   script_calls: `SELECT * FROM dev_agentprof_script_calls
-    WHERE script_id IN (SELECT id FROM dev_agentprof_scripts LIMIT 100)
+    WHERE script_id IN (SELECT id FROM dev_agentprof_scripts LIMIT 200)
     ORDER BY script_id, ts, id`,
   sessions: `SELECT * FROM dev_agentprof_session_details`,
   health: `SELECT metric, MAX(value) AS value FROM dev_agentprof_capture_health GROUP BY metric_key, metric`,
@@ -124,6 +180,163 @@ export const OVERVIEW_QUERIES = Object.fromEntries(
     `INCLUDE PERFETTO MODULE ${OVERVIEW_MODULES[key as keyof typeof OVERVIEW_SELECTS]};\n${select}`,
   ]),
 ) as Record<keyof typeof OVERVIEW_SELECTS, string>;
+
+export const PROFILES_QUERY = OVERVIEW_QUERIES.runs;
+
+export function overviewQueryFor(
+  section: keyof typeof OVERVIEW_SELECTS,
+  profileId?: number,
+): string {
+  if (profileId === undefined) return OVERVIEW_QUERIES[section];
+  validCaptureId(profileId);
+  const inProfile = profileCapturesSubquery(profileId);
+  const includeSessions = 'INCLUDE PERFETTO MODULE dev.agentprof.sessions;';
+  const mod = OVERVIEW_MODULES[section];
+  const header = mod === 'dev.agentprof.sessions'
+    ? includeSessions
+    : `${includeSessions}\nINCLUDE PERFETTO MODULE ${mod};`;
+  switch (section) {
+    case 'turns':
+      return turnsPageQuery(0, profileId);
+    case 'turn_unassigned':
+      return `${header}\nSELECT COUNT(*) AS events,
+        SUM(kind = 'assistant-message') AS responses,
+        SUM(kind = 'tool-execution') AS tools
+        FROM dev_agentprof_turn_events
+        WHERE prompt_id IS NULL AND capture_id IN (${inProfile})`;
+    case 'context_compactions':
+      return `${header}\nSELECT event_id, capture_id, ts, dur, before_tokens, after_tokens FROM (
+        SELECT * FROM dev_agentprof_compactions
+        WHERE dur >= 0 AND NOT incomplete AND capture_id IN (${inProfile})
+        ORDER BY ts DESC, event_id DESC LIMIT ${CONTEXT_COMPACTION_LIMIT}
+      ) ORDER BY ts, event_id`;
+    case 'context_latest':
+      return `${header}\nSELECT * FROM dev_agentprof_context_latest WHERE root_capture_id = ${profileId}`;
+    case 'context_snapshots':
+      return `${header}\nSELECT * FROM (
+        SELECT * FROM dev_agentprof_context_observations
+        WHERE root_capture_id = ${profileId}
+        ORDER BY ts DESC, event_id DESC LIMIT ${CONTEXT_SAMPLE_LIMIT}
+      ) ORDER BY ts, event_id`;
+    case 'context_changes':
+      return `${header}\nSELECT * FROM dev_agentprof_context_change_details
+        WHERE capture_id IN (${inProfile})
+        ORDER BY ABS(delta_tokens) DESC, ts LIMIT ${CONTEXT_CHANGE_LIMIT}`;
+    case 'context_history':
+      return `${header}\nSELECT * FROM (
+        SELECT * FROM dev_agentprof_context_history
+        WHERE root_capture_id = ${profileId}
+        ORDER BY ts DESC LIMIT ${CONTEXT_SAMPLE_LIMIT}
+      ) ORDER BY ts`;
+    case 'runs':
+      return `${includeSessions}\nSELECT * FROM dev_agentprof_root_sessions WHERE capture_id = ${profileId}`;
+    case 'session_activity':
+      return `${header}\nSELECT * FROM dev_agentprof_session_activity_bins WHERE capture_id = ${profileId}`;
+    case 'capture_activity':
+      return `${header}\nSELECT * FROM dev_agentprof_capture_activity_bins WHERE capture_id IN (${inProfile})`;
+    case 'summary':
+      return `${header}\nWITH scoped_captures AS (${inProfile}),
+        scoped_slices AS (SELECT * FROM dev_agentprof_slices WHERE capture_id IN (SELECT capture_id FROM scoped_captures))
+        SELECT
+          1 AS sessions,
+          (SELECT SUM(capture_id != root_capture_id) FROM dev_agentprof_capture_hierarchy WHERE root_capture_id = ${profileId}) AS subagents,
+          (SELECT COUNT(*) = 1 AND MIN(model IS NOT NULL AND model != '') FROM (
+            SELECT DISTINCT
+              COALESCE(EXTRACT_ARG(arg_set_id, 'debug.provider'), EXTRACT_ARG(arg_set_id, 'debug.agentprof_llm_provider')) AS provider,
+              COALESCE(EXTRACT_ARG(arg_set_id, 'debug.model'), EXTRACT_ARG(arg_set_id, 'debug.agentprof_llm_model')) AS model
+            FROM scoped_slices
+            WHERE kind = 'assistant-message'
+              OR (category IN ('pi.metadata', 'claude.metadata', 'codex.metadata', 'muse.metadata', 'agentprof.metadata')
+                AND (name IN ('tracing', 'tracing-start', 'run-configuration') OR name GLOB 'profile ([0-9]*)'))
+          )) AS single_model,
+          SUM(kind = 'prompt') AS turns,
+          SUM(kind = 'assistant-message') AS responses,
+          SUM(kind = 'script') AS scripts,
+          SUM(kind = 'tool-execution') AS tools,
+          SUM(incomplete) AS incomplete,
+          SUM(CASE WHEN kind = 'capture' THEN COALESCE(EXTRACT_ARG(arg_set_id, 'debug.unavailable_child_sessions'), 0) ELSE 0 END) AS unavailable_children,
+          (MAX(ts + MAX(dur, 0)) - MIN(ts)) / 1e6 AS duration_ms,
+          (SELECT COUNT(DISTINCT COALESCE(t.machine_id, 0))
+            FROM track AS t JOIN dev_agentprof_track_process AS p ON p.track_id = t.id
+            WHERE p.capture_id IN (SELECT capture_id FROM scoped_captures)) AS machines,
+          (SELECT COALESCE(SUM(value), 0) FROM stats WHERE name IN (
+            'clock_sync_failure_no_path', 'clock_sync_failure_undeferrable_packet_loss',
+            'clock_sync_unrelatable_clock_domains', 'trace_sorter_negative_timestamp_dropped',
+            'invalid_clock_snapshots')) AS clock_errors
+        FROM scoped_slices`;
+    case 'headline':
+      return `${includeSessions}\nSELECT tokens_per_s AS output_tokens_per_s, model_busy_ms,
+        peak_model_responses, duration_ms AS wall_window_ms
+        FROM dev_agentprof_root_sessions WHERE capture_id = ${profileId}`;
+    case 'activity':
+      return `${header}\n${profileActivityCte(profileId)}
+        SELECT
+          SUM(CASE WHEN tools > 0 AND models = 0 THEN dur ELSE 0 END) / 1e6 AS tools_only_ms,
+          SUM(CASE WHEN models > 0 AND tools = 0 THEN dur ELSE 0 END) / 1e6 AS models_only_ms,
+          SUM(CASE WHEN models > 0 AND tools > 0 THEN dur ELSE 0 END) / 1e6 AS overlap_ms,
+          SUM(CASE WHEN scripts > 0 AND tools = 0 AND models = 0 THEN dur ELSE 0 END) / 1e6 AS scripts_only_ms,
+          MAX(tools) AS peak_tools,
+          SUM(CASE WHEN tools > 1 THEN dur ELSE 0 END) / 1e6 AS parallel_ms,
+          SUM(CASE WHEN tools > 0 THEN dur ELSE 0 END) / 1e6 AS tool_active_ms
+        FROM profile_activity WHERE dur > 0`;
+    case 'concurrency':
+      return `${header}\n${profileActivityCte(profileId, true)},
+        bins(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM bins WHERE n < 39),
+        bounds AS (SELECT MIN(ts) AS start_ts, MAX(ts + dur) AS end_ts FROM profile_activity WHERE dur > 0),
+        windows AS (
+          SELECT n, start_ts + (end_ts - start_ts) * n / 40 AS ts,
+            start_ts + (end_ts - start_ts) * (n + 1) / 40 AS end_ts, start_ts
+          FROM bins CROSS JOIN bounds
+        )
+        SELECT w.n, (w.ts - w.start_ts) / 1e6 AS offset_ms, COALESCE(MAX(a.tools), 0) AS tools
+        FROM windows AS w
+        LEFT JOIN profile_activity AS a ON a.ts < w.end_ts AND a.ts + a.dur > w.ts
+        WHERE w.ts IS NOT NULL
+        GROUP BY w.n ORDER BY w.n`;
+    case 'models':
+      return `${header}\nSELECT provider, model, COUNT(*) AS responses,
+        AVG(first_ns) / 1e6 AS first_content_ms, COUNT(first_ns) AS latency_samples,
+        AVG(message_ns) / 1e6 AS duration_ms,
+        SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
+        SUM(cache_read_tokens) AS cache_read_tokens,
+        COUNT(input_tokens) AS input_samples, COUNT(output_tokens) AS output_samples
+        FROM dev_agentprof_messages
+        WHERE capture_id IN (${inProfile})
+        GROUP BY provider, model ORDER BY responses DESC`;
+    case 'responses':
+      return `${header}\nSELECT id, session, provider, model, first_ns / 1e6 AS first_content_ms,
+        message_ns / 1e6 AS duration_ms, input_tokens, output_tokens
+        FROM dev_agentprof_messages
+        WHERE capture_id IN (${inProfile})
+        ORDER BY ts LIMIT 200`;
+    case 'tools':
+      return `${header}\nSELECT name AS tool, COUNT(*) AS calls,
+        SUM(CASE WHEN NOT incomplete THEN dur END) / 1e6 AS work_ms,
+        MAX(CASE WHEN NOT incomplete THEN dur END) / 1e6 AS longest_ms,
+        SUM(is_error = 1) AS errors, COUNT(is_error) AS outcomes, SUM(incomplete) AS incomplete
+        FROM dev_agentprof_tool_calls
+        WHERE kind = 'tool-execution' AND capture_id IN (${inProfile})
+        GROUP BY name ORDER BY work_ms DESC`;
+    case 'slow':
+      return `${header}\nSELECT id, name AS tool, CASE WHEN dur >= 0 THEN dur / 1e6 END AS duration_ms,
+        incomplete, is_error, intent, arguments, args_truncated, kind, language, line_count
+        FROM dev_agentprof_tool_call_details
+        WHERE kind = 'tool-execution' AND capture_id IN (${inProfile})
+        ORDER BY incomplete DESC, dur DESC LIMIT 500`;
+    case 'scripts':
+      return `${header}\nSELECT * FROM dev_agentprof_scripts WHERE capture_id IN (${inProfile}) LIMIT 200`;
+    case 'script_calls':
+      return `${header}\nSELECT * FROM dev_agentprof_script_calls
+        WHERE script_id IN (SELECT id FROM dev_agentprof_scripts WHERE capture_id IN (${inProfile}) LIMIT 200)
+        ORDER BY script_id, ts, id`;
+    case 'sessions':
+      return `${includeSessions}\nSELECT * FROM dev_agentprof_session_details WHERE root_capture_id = ${profileId}`;
+    case 'health':
+      return `${header}\nSELECT metric, MAX(value) AS value FROM dev_agentprof_capture_health
+        WHERE capture_id IN (${inProfile})
+        GROUP BY metric_key, metric`;
+  }
+}
 
 export const COMMAND_QUERIES = {
   'Operation summary': `INCLUDE PERFETTO MODULE dev.agentprof.captures;

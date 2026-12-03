@@ -7,15 +7,31 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {OVERVIEW_SELECTS as Q} from '../third_party/overlays/perfetto/ui/src/plugins/dev.agentprof.Agentprof/overview_queries.ts';
 import {INCLUDE_CORE_MODULES_SQL, STDLIB_PACKAGE_ARG} from './stdlib-sql.ts';
+import {packTar, unpackTar} from './tar.ts';
 
 const source = resolve('examples/harness-comparison');
 const manifest = JSON.parse(await readFile(resolve(source, 'recording.json'), 'utf8'));
 const prompt = await readFile(resolve(source, 'prompt.txt'), 'utf8');
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
-const bytes = await readFile(resolve(source, manifest.bundledFile));
+// The bundled example is one TAR archive whose members are the two
+// recordings (one per capture). The manifest lists the members; the
+// artifact must be exactly those members packed deterministically, and
+// each member must be the reviewed recording file on disk.
+assert.equal(manifest.bundle, 'tar');
+assert.deepEqual(manifest.bundledFiles, ['pi-codemode.pftrace', 'claude-code.pftrace']);
+const members = [];
+for (const file of manifest.bundledFiles) {
+  members.push({name: file, bytes: new Uint8Array(await readFile(resolve(source, file)))});
+}
+const bytes = packTar(members);
 const bundled = resolve('artifacts/examples/agentprof-comparison-example.pftrace');
-assert.equal(sha256(bytes), manifest.sha256);
-assert.deepEqual(await readFile(bundled), bytes, 'Preserve the reviewed combined recording');
+assert.equal(sha256(bytes), manifest.tarSha256);
+assert.deepEqual(new Uint8Array(await readFile(bundled)), bytes, 'Preserve the reviewed TAR bundle');
+for (const member of unpackTar(bytes)) {
+  const expected = manifest.recordings.find((r: any) => r.file === member.name);
+  assert.ok(expected, `Unexpected TAR member ${member.name}`);
+  assert.equal(sha256(member.bytes), expected.sha256, `Member ${member.name} is not the reviewed recording`);
+}
 assert.equal(sha256(prompt), manifest.promptSha256);
 assert.equal(manifest.recordings.length, 2);
 assert.equal(new Set(manifest.recordings.map((r: any) => r.sessionId)).size, 2);
@@ -34,8 +50,12 @@ const rawSql = `${INCLUDE_CORE_MODULES_SQL}
       SUM(COALESCE(EXTRACT_ARG(arg_set_id,'debug.cache_write_tokens'),0)) AS cache_write_tokens
       FROM agentprof_messages GROUP BY session)),
     'tools', (SELECT JSON_GROUP_ARRAY(JSON_OBJECT('session',session,'calls',calls,'scripts',scripts,'nested',nested))
-      FROM (SELECT session,COUNT(*) AS calls,SUM(kind='script') AS scripts,
-        SUM(parent_call_id IS NOT NULL) AS nested FROM agentprof_tool_calls GROUP BY session)),
+      FROM (SELECT session,SUM(kind != 'model-call') AS calls,SUM(kind='script') AS scripts,
+        SUM(parent_call_id IS NOT NULL AND kind != 'model-call') AS nested FROM agentprof_tool_calls GROUP BY session)),
+    'model_calls', (SELECT JSON_GROUP_ARRAY(JSON_OBJECT('session',m.session,'name',c.name,'provider',c.provider,
+      'model',c.model,'stop_reason',c.stop_reason,'total_tokens',c.total_tokens,'answers',c.classifier_answers,
+      'start_not_recorded',c.start_not_recorded)) FROM agentprof_model_calls c
+      JOIN agentprof_capture_runs m ON m.capture_id = c.capture_id),
     'categories', (SELECT JSON_GROUP_ARRAY(JSON_OBJECT('session',session,'category',category))
       FROM (SELECT DISTINCT session,category FROM agentprof_slices)),
     'script_children', (SELECT COUNT(*) FROM agentprof_script_children),
@@ -53,6 +73,25 @@ const rawSql = `${INCLUDE_CORE_MODULES_SQL}
 const sql = rawSql.replace(/(?<!debug\.|dev_)\bagentprof_/g, 'dev_agentprof_');
 const temporary = await mkdtemp(resolve(tmpdir(), 'agentprof-comparison-check-'));
 try {
+  // Each member file is exactly one capture for its own session and
+  // harness; splitting the merged recording must not have merged or
+  // dropped captures.
+  const processor = process.env.PERFETTO_TRACE_PROCESSOR ?? resolve('third_party/src/perfetto/tools/trace_processor');
+  for (const expected of manifest.recordings) {
+    const memberPath = resolve(temporary, expected.file);
+    await writeFile(memberPath, members.find((m) => m.name === expected.file)!.bytes);
+    const memberSql = `${INCLUDE_CORE_MODULES_SQL}
+SELECT JSON_OBJECT('captures', COUNT(*), 'session', session, 'harness', harness) AS result FROM dev_agentprof_root_sessions;`;
+    const memberQuery = resolve(temporary, `member-${expected.file}.sql`);
+    await writeFile(memberQuery, memberSql);
+    const memberResult = spawnSync(processor,
+      ['--add-sql-package', STDLIB_PACKAGE_ARG, memberPath, '-q', memberQuery], {encoding: 'utf8'});
+    assert.equal(memberResult.status, 0, memberResult.stderr);
+    const memberRow = JSON.parse(memberResult.stdout.trim().split('\n').at(-1)!.slice(1, -1));
+    assert.equal(memberRow.captures, 1, `${expected.file} must contain exactly one root session`);
+    assert.equal(memberRow.session, expected.sessionId, `${expected.file} session mismatch`);
+    assert.equal(memberRow.harness, expected.harness, `${expected.file} harness mismatch`);
+  }
   const query = resolve(temporary, 'checks.sql');
   await writeFile(query, sql);
   const result = spawnSync(process.env.PERFETTO_TRACE_PROCESSOR ?? resolve('third_party/src/perfetto/tools/trace_processor'),
@@ -74,7 +113,8 @@ try {
     assert.ok(categories.length > 0);
     assert.ok(categories.every((c: any) => c.category.split(',').every((value: string) => value.startsWith(prefix))),
       `${expected.harness} events use ${prefix} categories`);
-    assert.equal(run.model, manifest.model);
+    assert.ok(run.model === manifest.model || (expected.harness === 'pi' && run.model === manifest.piModel),
+      `Unexpected model ${run.model} for ${expected.harness}`);
     assert.equal(run.provider, 'anthropic');
     assert.equal(run.responses, expected.primaryResponses);
     assert.equal(run.turns, 1);
@@ -93,6 +133,20 @@ try {
       session: expected.sessionId, calls: expected.primaryExecutedCalls,
       scripts: expected.scriptCalls, nested: expected.nestedToolCalls,
     });
+    const modelCalls = (data.model_calls ?? []).filter((r: any) => r.session === expected.sessionId);
+    // Recordings predating the classification step (no classificationModel
+    // in the manifest) have no model-call spans; only recordings made
+    // with the Luna classification step must show them.
+    const requiresLuna = manifest.classificationModel === 'openai/gpt-6-luna';
+    if (expected.variant === 'pi-codemode' && requiresLuna) {
+      assert.ok(modelCalls.length >= 1, 'Pi codemode session recorded Luna model calls');
+      assert.ok(modelCalls.every((c: any) => c.provider === 'openai' && c.model === 'gpt-6-luna'),
+        'Pi classification used openai/gpt-6-luna');
+      assert.ok(modelCalls.every((c: any) => c.stop_reason === 'stop'),
+        'Luna classifications completed');
+    } else if (!requiresLuna) {
+      assert.equal(modelCalls.length, 0, 'Pre-classification recording has no model-call spans');
+    }
     nested += expected.nestedToolCalls;
   }
   assert.ok(nested > 0, 'The comparison includes calls executed by scripts');

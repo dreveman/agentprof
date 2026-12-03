@@ -839,16 +839,18 @@ function convertDirectObservations(rows) {
   for (const r of events.filter((r) => r.data.event === "tool" && r.data.phase === "begin")) {
     const d = r.data, close = ends.get(key(d));
     const execution = executions.get(`${scope(d)}:${d.id}`);
-    const duration = value(execution?.data.duration_ms), dispatchStart = BigInt(r.timestamp);
+    const reportedDuration = value(execution?.data.duration_ms);
+    const wrapperDuration = value(close?.data.duration_ms);
+    const duration = reportedDuration ?? wrapperDuration, dispatchStart = BigInt(r.timestamp);
     const dispatchEnd = close ? BigInt(close.timestamp) : captureEnd(d);
-    const measured = duration !== undefined && execution !== undefined && ms(duration) <= dispatchEnd - dispatchStart + ms(1);
-    const end = measured ? BigInt(execution.timestamp) : dispatchEnd;
+    const measured = duration !== undefined && ms(duration) <= dispatchEnd - dispatchStart + ms(1);
+    const end = measured ? BigInt((reportedDuration !== undefined ? execution : close).timestamp) : dispatchEnd;
     const start = measured ? end - ms(duration) : dispatchStart;
     const attrs = {
       kind: "tool-execution",
       call_id: text(d.id),
       ...toolArgumentAnnotations(d.arguments, captureContents),
-      timing: measured ? "reported-execution-duration" : "dispatch-only",
+      timing: measured ? reportedDuration !== undefined ? "reported-execution-duration" : "mod-measured-duration" : "dispatch-only",
       ...d.content_omitted ? { content_omitted: true } : {},
       ...!measured || !close || close.data.incomplete ? { incomplete: true } : {},
       ...close ? { is_error: Boolean(close.data.is_error) } : execution ? { is_error: Boolean(execution.data.is_error) } : {}

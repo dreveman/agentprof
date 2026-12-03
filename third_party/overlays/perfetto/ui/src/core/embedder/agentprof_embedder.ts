@@ -22,6 +22,10 @@ export class AgentprofEmbedder implements Embedder {
   };
   readonly homePage = AgentprofHomePage;
   // Dependencies bring in SQL results and generic trace-event tracks.
+  // Intelletto (plus its LLM gateway, Data Explorer dependency, and the
+  // upstream OpenAI/Gemini protocol plugins) powers the assistant that
+  // creates custom Overview tabs; it needs a user-configured LLM provider
+  // in Settings before it can answer, and makes no model calls on its own.
   readonly defaultPlugins = [
     'dev.perfetto.CoreCommands',
     'dev.perfetto.MultiTraceOpen',
@@ -29,6 +33,11 @@ export class AgentprofEmbedder implements Embedder {
     'dev.perfetto.FlowEvents',
     'dev.perfetto.TraceInfoPage',
     'dev.perfetto.SettingsPage',
+    'dev.perfetto.Llm',
+    'dev.perfetto.DataExplorer',
+    'dev.perfetto.LlmProtocolOpenAi',
+    'dev.perfetto.LlmProtocolGemini',
+    'dev.perfetto.Intelletto',
     'dev.agentprof.Agentprof',
   ];
 }

@@ -162,14 +162,32 @@ WHERE
   )
   AND (s.name IN ('tracing', 'tracing-start') OR s.name GLOB 'profile ([0-9]*)');
 
--- Deduplicated capture metadata keyed by trace-local capture_id.
+-- Deduplicated capture metadata keyed by trace-local capture_id. A capture
+-- is one recording window, not one file and not one session: a file can
+-- hold several captures, and a capture can hold several sessions (an owner
+-- plus descendants recorded in the same window). session_id is the
+-- recording owner's session from the capture markers, not the only
+-- session in the capture; sessions lists every distinct session id seen
+-- on the capture's markers. recorded_id is the recorder-assigned capture
+-- identity and is random per recording start; it carries no file or run
+-- identity, and capture_id itself is only stable within one loaded trace.
 CREATE PERFETTO TABLE dev_agentprof_captures AS
 SELECT
   capture_id,
   MAX(recorded_id) AS recorded_id,
   MAX(session_id) AS session_id,
-  MAX(label) AS label
-FROM dev_agentprof_capture_markers
+  MAX(label) AS label,
+  (
+    SELECT JSON_GROUP_ARRAY(value)
+    FROM (
+      SELECT DISTINCT session_id AS value
+      FROM dev_agentprof_capture_markers
+      WHERE
+        capture_id = markers.capture_id
+        AND session_id IS NOT NULL
+    )
+  ) AS sessions
+FROM dev_agentprof_capture_markers AS markers
 GROUP BY
   capture_id;
 

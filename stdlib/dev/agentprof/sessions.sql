@@ -341,6 +341,35 @@ WITH
     FROM model_activity
     GROUP BY
       capture_id
+  ),
+  -- One capture-runs row per root capture: the recording owner's session
+  -- when the capture markers name one, otherwise the earliest window.
+  -- dev_agentprof_capture_runs has one row per (capture_id, session), so
+  -- joining it on capture_id alone would fan a root capture with several
+  -- sessions out into duplicate root rows. A capture is not limited to
+  -- one session; its other sessions keep their own rows in
+  -- dev_agentprof_session_details.
+  owner_runs AS (
+    SELECT capture_id, session, capture, recorded_id, session_labels
+    FROM (
+      SELECT
+        r.capture_id,
+        r.session,
+        r.capture,
+        r.recorded_id,
+        r.session_labels,
+        ROW_NUMBER() OVER (
+          PARTITION BY
+            r.capture_id
+          ORDER BY
+            CASE WHEN r.session = c.session_id THEN 0 ELSE 1 END,
+            r.start_ts
+        ) AS owner_rank
+      FROM dev_agentprof_capture_runs AS r
+      LEFT JOIN dev_agentprof_captures AS c USING (capture_id)
+    )
+    WHERE
+      owner_rank = 1
   )
 SELECT
   t.*,
@@ -359,7 +388,7 @@ SELECT
   c.effort,
   r.session_labels
 FROM totals AS t
-JOIN dev_agentprof_capture_runs AS r USING (capture_id)
+JOIN owner_runs AS r USING (capture_id)
 JOIN configuration AS c USING (capture_id)
 LEFT JOIN prompts AS p
   ON p.capture_id = t.capture_id

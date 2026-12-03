@@ -8,7 +8,8 @@ import {Callout} from '../../widgets/callout';
 import {Intent} from '../../widgets/common';
 import {Icon} from '../../widgets/icon';
 import {isIPhone} from '../../core/embedder/agentprof_open_trace';
-import {PopupMenu, MenuItem} from '../../widgets/menu';
+import {Menu, MenuItem} from '../../widgets/menu';
+import {Popup, PopupPosition} from '../../widgets/popup';
 import {
   closeSecondaryPane,
   isOverviewCollapsed,
@@ -22,10 +23,19 @@ import type {Trace} from '../../public/trace';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {
   OVERVIEW_QUERIES,
+  PROFILES_QUERY,
+  overviewQueryFor,
   turnEventsQuery,
   turnsPageQuery,
 } from './overview_queries';
 import {OverviewLoader, type OverviewTab} from './overview_loader';
+import {CustomTabView} from './custom_tab_view';
+import {
+  getCustomTabStore,
+  isCustomTabKey,
+  setOverviewActiveContext,
+  type CustomTabState,
+} from './custom_tabs';
 import {ContextView, contextSummary} from './context_view';
 import {modelCallDescription, toolDescription} from './tool_description';
 import {modelDisplayName} from './model_display';
@@ -51,6 +61,12 @@ function tabFromSubpage(subpage?: string): Tab | undefined {
   return subpage ? SUBPAGE_TABS[subpage.toLowerCase()] : undefined;
 }
 
+function customTabKeyFromSubpage(subpage?: string): string | undefined {
+  if (!subpage) return undefined;
+  const key = subpage.startsWith('/') ? subpage.slice(1) : subpage;
+  return isCustomTabKey(key) ? key : undefined;
+}
+
 function number(value: SqlValue | undefined): number {return Number(value ?? 0);}
 function value(v: SqlValue | undefined): string {
   return v === null || v === undefined ? 'Not recorded' : String(v);
@@ -60,6 +76,46 @@ function duration(v: SqlValue | undefined): string {
   const ms = Number(v);
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms.toFixed(1)} ms`;
 }
+type SortDirection = 'asc' | 'desc';
+interface TableSortState {column: string; direction: SortDirection;}
+
+/** Comparable form of a cell value: nulls sort last in either direction,
+ * numbers compare numerically, everything else compares as text. */
+function sortComparable(v: SqlValue | undefined): {kind: 'null' | 'number' | 'text'; num: number; text: string} {
+  if (v === null || v === undefined) return {kind: 'null', num: 0, text: ''};
+  if (typeof v === 'number' || typeof v === 'bigint') return {kind: 'number', num: Number(v), text: ''};
+  return {kind: 'text', num: 0, text: String(v)};
+}
+
+function compareSortValues(a: SqlValue | undefined, b: SqlValue | undefined, dir: number): number {
+  const x = sortComparable(a), y = sortComparable(b);
+  if (x.kind === 'null' && y.kind === 'null') return 0;
+  if (x.kind === 'null') return 1;
+  if (y.kind === 'null') return -1;
+  if (x.kind === 'number' && y.kind === 'number') return (x.num - y.num) * dir;
+  return x.text.localeCompare(y.text) * dir;
+}
+
+/** Display text used to sort the text-shaped columns, matching what the
+ * table cell shows. Raw values would sort model lists and prompts by
+ * their concatenated or full text instead. */
+function tableSortText(row: Row, key: string): SqlValue | undefined {
+  if (key === 'prompt_text') return sessionExcerpt(row.prompt_text, row.session);
+  if (key === 'model') return modelDisplayName(value(row.model));
+  if (key === 'description') {
+    const text = toolDescription(
+      typeof row.intent === 'string' ? row.intent : undefined,
+      typeof row.arguments === 'string' ? row.arguments : undefined);
+    return text ?? '';
+  }
+  if (key === 'status') {
+    return number(row.incomplete) ? 'Incomplete'
+      : row.is_error === null || row.is_error === undefined ? 'Not recorded'
+      : number(row.is_error) ? 'Error' : 'Complete';
+  }
+  return row[key];
+}
+
 function metric(label: string, v: string): m.Children {
   return m(Card, {className: 'ap-metric'}, m('.ap-label', label), m('strong', v));
 }
@@ -242,46 +298,148 @@ function modelIdentity(row: Row): m.Children {
   }));
 }
 
+function profileDisplayLabel(row: Row): string {
+  const capture = typeof row.capture === 'string' ? row.capture.trim() : '';
+  const recordedId = typeof row.recorded_id === 'string' ? row.recorded_id : '';
+  if (capture && capture !== 'Legacy capture' && (!recordedId || !recordedId.startsWith(capture))) {
+    return capture;
+  }
+  return sessionExcerpt(row.prompt_text, row.session);
+}
+
+/** One profile in the Profile dropdown: harness icon, profile index +
+ * label/excerpt, any session labels, model, subagent count, and duration. */
+function profilePickerOption(row: Row, index: number): {description: string; content: m.Children} {
+  const name = profileDisplayLabel(row);
+  const labels = sessionLabels(row);
+  const model = modelDisplayName(value(row.model));
+  const subagents = number(row.subagents);
+  const label = `Profile ${index + 1} · ${name}`;
+  const details = [
+    ...labels,
+    subagents > 0 ? `${subagents} subagent${subagents === 1 ? '' : 's'}` : undefined,
+    duration(row.duration_ms),
+  ].filter(Boolean).join(' · ');
+  const description = [value(row.harness), label, model, details]
+    .filter(part => part && part !== 'Not recorded').join(' · ');
+  return {
+    description,
+    content: m('span.ap-profile-option', harnessIcons(row.harness),
+      m('span.ap-profile-option-text', label,
+        model !== 'Not recorded' && [' · ', m('span.ap-profile-option-model', model)],
+        details && [' · ', m('span.ap-profile-option-details', details)])),
+  };
+}
+
 export class Overview implements m.ClassComponent<Attrs> {
   private tab: Tab = 'Summary';
+  private customTabKey: string | undefined;
   private trace?: Trace;
+  private loadTurns?: () => Promise<unknown>;
+  private disposed = false;
+  private profiles?: Row[];
+  private profilesError?: string;
+  private selectedProfileId?: number;
+  private profilePickerOpen = false;
+  private profilePickerTrigger?: HTMLButtonElement;
   private baselineCaptureId: number | undefined;
   private deltaMode: DeltaMode = 'both';
-  private readonly data: Partial<Record<Section, State>> = {};
+  private data: Partial<Record<Section, State>> = {};
+  private readonly profileCaches = new Map<number | 'all', {loader: OverviewLoader<Row>; data: Partial<Record<Section, State>>}>();
   private readonly expandedSessions = new Set<number>();
   private readonly expandedScripts = new Set<number>();
+  private readonly tableSorts = new Map<string, TableSortState>();
+  private readonly showAllTables = new Set<string>();
   private loader?: OverviewLoader<Row>;
 
   oninit({attrs}: m.Vnode<Attrs>) {
     this.trace = attrs.trace;
+    this.loadTurns = attrs.loadTurns;
     const initial = tabFromSubpage(overviewSubpage(attrs.trace, attrs.subpage));
     if (initial !== undefined) this.tab = initial;
-    const ensureTurns = attrs.loadTurns;
-    const readRows = async (sql: string) => {
-      const result = await attrs.trace.engine.query(sql);
-      const rows: Row[] = [];
-      for (const it = result.iter({}); it.valid(); it.next()) {
-        rows.push(Object.fromEntries(result.columns().map(c => [c, it.get(c)])));
-      }
-      return rows;
-    };
-    this.loader = new OverviewLoader(async key => {
-      if (key === 'turns' || key === 'turn_unassigned') await ensureTurns();
-      return readRows(OVERVIEW_QUERIES[key]);
-    }, () => m.redraw(), this.data, {
-      details: async id => {await ensureTurns(); return readRows(turnEventsQuery(id));},
-      page: async offset => {await ensureTurns(); return readRows(turnsPageQuery(offset));},
+    const initialCustom = customTabKeyFromSubpage(overviewSubpage(attrs.trace, attrs.subpage));
+    if (initialCustom !== undefined) this.customTabKey = initialCustom;
+    void this.readRows(PROFILES_QUERY).then((rows) => {
+      if (this.disposed) return;
+      this.profiles = rows;
+      this.selectProfile(rows.length > 0 ? number(rows[0].capture_id) : undefined);
+      m.redraw();
+    }).catch((error) => {
+      if (this.disposed) return;
+      this.profilesError = String(error);
+      this.profiles = [];
+      this.selectProfile(undefined);
+      m.redraw();
     });
+  }
+
+  onremove() {
+    this.disposed = true;
+    for (const entry of this.profileCaches.values()) entry.loader.dispose();
+    this.profileCaches.clear();
+  }
+
+  private async readRows(sql: string): Promise<Row[]> {
+    const result = await this.trace!.engine.query(sql);
+    const rows: Row[] = [];
+    for (const it = result.iter({}); it.valid(); it.next()) {
+      rows.push(Object.fromEntries(result.columns().map(c => [c, it.get(c)])));
+    }
+    return rows;
+  }
+
+  private selectProfile(profileId: number | undefined): void {
+    if (this.selectedProfileId !== profileId) {
+      this.expandedSessions.clear();
+      this.expandedScripts.clear();
+      this.tableSorts.clear();
+      this.showAllTables.clear();
+    }
+    this.selectedProfileId = profileId;
+    const cacheKey: number | 'all' = profileId ?? 'all';
+    let entry = this.profileCaches.get(cacheKey);
+    if (entry === undefined) {
+      const data: Partial<Record<Section, State>> = {};
+      const ensureTurns = this.loadTurns!;
+      const loader = new OverviewLoader<Row>(async key => {
+        if (key === 'turns' || key === 'turn_unassigned') await ensureTurns();
+        return this.readRows(overviewQueryFor(key, profileId));
+      }, () => m.redraw(), data, {
+        details: async id => {await ensureTurns(); return this.readRows(turnEventsQuery(id));},
+        page: async offset => {await ensureTurns(); return this.readRows(turnsPageQuery(offset, profileId));},
+      });
+      entry = {loader, data};
+      this.profileCaches.set(cacheKey, entry);
+    }
+    this.loader = entry.loader;
+    this.data = entry.data;
     this.loader.open(this.tab);
   }
-  onremove() {this.loader?.dispose();}
 
   private selectTab(tab: Tab) {
     const changed = this.tab !== tab;
     this.tab = tab;
+    this.customTabKey = undefined;
     this.loader?.open(tab);
     if (this.trace && changed) {
       navigate(this.trace, `/agentprof/${tab.toLowerCase()}`);
+    }
+  }
+
+  private selectCustomTab(key: string): void {
+    if (this.trace === undefined) return;
+    if (getCustomTabStore(this.trace).getTabByKey(key) === undefined) return;
+    this.customTabKey = key;
+    navigate(this.trace, `/agentprof/${key}`);
+  }
+
+  private closeCustomTab(trace: Trace, tab: CustomTabState): void {
+    getCustomTabStore(trace).removeTab(tab.id);
+    if (this.customTabKey === tab.key) {
+      this.customTabKey = undefined;
+      this.tab = 'Summary';
+      this.loader?.open('Summary');
+      navigate(trace, '/agentprof/summary');
     }
   }
 
@@ -289,11 +447,12 @@ export class Overview implements m.ClassComponent<Attrs> {
     return this.baselineCaptureId !== undefined && number(row.capture_id) === this.baselineCaptureId;
   }
 
-  /** The baseline's row within the same query result, so compared rows share
-   * one rollup semantics (Summary roots include subagents; Sessions roots
-   * are compared with the baseline's own root row there). */
+  /** Look up the pinned baseline profile from the trace's profile list (so
+   * baseline deltas stay available while viewing a different profile). */
   private baselineRowFor(rows?: Row[]): Row | undefined {
     if (this.baselineCaptureId === undefined) return undefined;
+    const fromProfiles = this.profiles?.find(row => number(row.capture_id) === this.baselineCaptureId);
+    if (fromProfiles !== undefined) return fromProfiles;
     return rows?.find(row => number(row.capture_id) === this.baselineCaptureId &&
       (row.root_capture_id === undefined || number(row.root_capture_id) === this.baselineCaptureId));
   }
@@ -330,11 +489,14 @@ export class Overview implements m.ClassComponent<Attrs> {
   private baselineBar(): m.Children {
     if (this.baselineCaptureId === undefined) return undefined;
     const row = this.baselineRowFor(this.data.runs?.rows) ?? this.baselineRowFor(this.data.sessions?.rows);
+    const viewingBaseline = this.selectedProfileId !== undefined && this.selectedProfileId === this.baselineCaptureId;
     const modes: [DeltaMode, string][] = [['both', '± + %'], ['percent', '%'], ['off', 'Off']];
     return m('.ap-baseline-bar', {role: 'status'},
       m(Icon, {icon: 'bookmark'}),
-      m('span.ap-baseline-bar__label', 'Baseline: ',
-        m('strong', row ? sessionExcerpt(row.prompt_text, row.session) : `session ${this.baselineCaptureId}`),
+      m('span.ap-baseline-bar__label',
+        viewingBaseline ? 'Baseline profile: ' : 'Comparing against baseline: ',
+        row && m('span.ap-baseline-bar__icon', harnessIcons(row.harness)),
+        m('strong', row ? profileDisplayLabel(row) : `profile ${this.baselineCaptureId}`),
         row && m('span.ap-muted', ` · ${value(row.harness)} · ${value(row.model)}`)),
       m('span.ap-baseline-bar__modes', m('span.ap-label', 'Deltas'), modes.map(([mode, label]) =>
         m(Button, {label, compact: true, 'aria-pressed': String(this.deltaMode === mode),
@@ -342,6 +504,139 @@ export class Overview implements m.ClassComponent<Attrs> {
           onclick: () => {this.deltaMode = mode;}}))),
       m(Button, {label: 'Clear baseline', icon: 'bookmark_remove', compact: true,
         variant: ButtonVariant.Minimal, onclick: () => {this.baselineCaptureId = undefined;}}));
+  }
+
+  private renderProfilePicker(profiles: Row[], selected: Row): m.Children {
+    const selectedIndex = profiles.findIndex(row => number(row.capture_id) === number(selected.capture_id));
+    const current = profilePickerOption(selected, Math.max(0, selectedIndex));
+    return m('.ap-profile-picker',
+      m(Popup, {
+        className: 'pf-popup-menu ap-profile-menu',
+        position: PopupPosition.BottomStart,
+        showArrow: false,
+        fitContent: true,
+        onChange: (open) => {
+          this.profilePickerOpen = open;
+          if (!open) this.profilePickerTrigger?.focus();
+        },
+        trigger: m(MenuItem, {
+          'id': 'agentprof-profile',
+          'className': 'ap-profile-trigger',
+          'label': current.content,
+          'title': current.description,
+          'aria-label': current.description,
+          'aria-expanded': String(this.profilePickerOpen),
+          'aria-haspopup': 'menu',
+          'rightIcon': 'expand_more',
+          'closePopupOnClick': false,
+          'oncreate': ({dom}) => {this.profilePickerTrigger = dom as HTMLButtonElement;},
+          'onremove': () => {this.profilePickerOpen = false; this.profilePickerTrigger = undefined;},
+          'onkeydown': (e: KeyboardEvent) => {
+            if (!this.profilePickerOpen && e.key === 'ArrowDown') {
+              e.preventDefault();
+              this.profilePickerTrigger?.click();
+            }
+          },
+        }),
+      },
+      this.profilePickerOpen && m(Menu, {
+        'role': 'menu',
+        'aria-label': 'Profiles',
+        'onkeydown': (e: KeyboardEvent) => {
+          if (e.key === 'Tab') {
+            this.profilePickerTrigger?.click();
+            return;
+          }
+          const item = e.target as HTMLButtonElement;
+          const menu = e.currentTarget as HTMLElement;
+          let next: Element | null;
+          switch (e.key) {
+            case 'Home': next = menu.firstElementChild; break;
+            case 'End': next = menu.lastElementChild; break;
+            case 'ArrowDown': next = item.nextElementSibling ?? menu.firstElementChild; break;
+            case 'ArrowUp': next = item.previousElementSibling ?? menu.lastElementChild; break;
+            default: return;
+          }
+          if (next instanceof HTMLButtonElement) {e.preventDefault(); next.focus();}
+        },
+      },
+      profiles.map((candidate, index) => {
+        const option = profilePickerOption(candidate, index);
+        const candidateId = number(candidate.capture_id);
+        const isCurrent = candidateId === number(selected.capture_id);
+        return m(MenuItem, {
+          'key': candidateId,
+          'label': option.content,
+          'title': option.description,
+          'aria-label': option.description,
+          'role': 'menuitemradio',
+          'aria-checked': String(isCurrent),
+          'tabindex': -1,
+          'active': isCurrent,
+          'rightIcon': isCurrent ? 'check' : undefined,
+          'className': 'ap-profile-item',
+          'oncreate': ({dom}) => {if (isCurrent) (dom as HTMLButtonElement).focus();},
+          'onclick': () => {if (!isCurrent) this.selectProfile(candidateId);},
+        });
+      }))),
+      m('span.ap-profile-count', `${profiles.length} profile${profiles.length === 1 ? '' : 's'}`));
+  }
+
+  /** Toggle a table's sort: clicking the active column reverses direction;
+   * a new column sorts text ascending and numbers descending. No state means
+   * the query order. */
+  private toggleTableSort(id: string, column: string, rows: Row[]): void {
+    const current = this.tableSorts.get(id);
+    if (current?.column === column) {
+      this.tableSorts.set(id, {column, direction: current.direction === 'desc' ? 'asc' : 'desc'});
+      return;
+    }
+    const numeric = rows.some(row => {
+      const v = tableSortText(row, column);
+      return v !== null && v !== undefined && (typeof v === 'number' || typeof v === 'bigint');
+    }) && !rows.some(row => {
+      const v = tableSortText(row, column);
+      return typeof v === 'string' && v !== '';
+    });
+    this.tableSorts.set(id, {column, direction: numeric ? 'desc' : 'asc'});
+  }
+
+  private sortedTableRows(rows: Row[], id: string): Row[] {
+    const state = this.tableSorts.get(id);
+    if (state === undefined) return rows;
+    const dir = state.direction === 'asc' ? 1 : -1;
+    return rows.map((row, index) => ({row, index}))
+      .sort((a, b) => compareSortValues(tableSortText(a.row, state.column), tableSortText(b.row, state.column), dir) || a.index - b.index)
+      .map(({row}) => row);
+  }
+
+  private sortableHeader(id: string, key: string, label: string, rows: Row[], title?: string, className?: string): m.Children {
+    const state = this.tableSorts.get(id);
+    const active = state?.column === key;
+    return m('th.ap-sortable', {
+      className: [className, active ? 'ap-sortable--active' : undefined].filter(Boolean).join(' ') || undefined,
+      'aria-sort': active ? (state.direction === 'asc' ? 'ascending' : 'descending') : 'none',
+      tabindex: 0,
+      title: title ?? `Sort by ${label.toLowerCase()}`,
+      onclick: () => this.toggleTableSort(id, key, rows),
+      onkeydown: (e: KeyboardEvent) => {
+        if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); this.toggleTableSort(id, key, rows);}
+      },
+    }, m('span.ap-sortable__label', label));
+  }
+
+  /** Show-all state for capped tables: the first `limit` rows render by
+   * default and a button reveals the rest of the loaded rows. */
+  private showAllButton(id: string, limit: number, total: number, noun: string): m.Children {
+    if (total <= limit) return undefined;
+    const showingAll = this.showAllTables.has(id);
+    return m('.ap-show-all', m(Button, {
+      label: showingAll ? `Show top ${limit} ${noun}` : `Show all ${total} ${noun}`,
+      variant: ButtonVariant.Minimal,
+      onclick: () => {
+        if (showingAll) this.showAllTables.delete(id); else this.showAllTables.add(id);
+      },
+    }));
   }
 
   private section(key: Section, render: (rows: Row[]) => m.Children, allowEmpty = false): m.Children {
@@ -372,9 +667,18 @@ export class Overview implements m.ClassComponent<Attrs> {
   }
 
   private scriptTable(rows: Row[], children: Row[], trace: Trace): m.Children {
-    return m('.ap-table-scroll', m('table.ap-script-table',
-      m('thead', m('tr', ['', 'Script', 'Description', 'Wall time', 'Nested calls', 'Status'].map(label => m('th', label)))),
-      m('tbody', rows.map(row => {
+    const ordered = this.sortedTableRows(rows, 'scripts');
+    const visible = this.showAllTables.has('scripts') ? ordered : ordered.slice(0, 100);
+    const tableNode = m('.ap-table-scroll', m('table.ap-script-table',
+      m('thead', m('tr', [
+        m('th', {'aria-label': 'Expand script'}),
+        this.sortableHeader('scripts', 'script', 'Script', ordered),
+        m('th', 'Description'),
+        this.sortableHeader('scripts', 'duration_ms', 'Wall time', ordered),
+        this.sortableHeader('scripts', 'calls', 'Nested calls', ordered),
+        this.sortableHeader('scripts', 'status', 'Status', ordered),
+      ])),
+      m('tbody', visible.map(row => {
         const id = number(row.id);
         const expanded = this.expandedScripts.has(id);
         const toggle = () => expanded ? this.expandedScripts.delete(id) : this.expandedScripts.add(id);
@@ -398,29 +702,39 @@ export class Overview implements m.ClassComponent<Attrs> {
             this.table(children.filter(child => number(child.script_id) === id), [
               ['tool', 'Call'], ['description', 'Description'], ['duration_ms', 'Observed duration'], ['is_error', 'Error'],
               ['incomplete', 'Incomplete'],
-            ], trace))),
+            ], trace, true, undefined, undefined, `script-children-${id}`))),
         ];
       })),
     ));
+    return [tableNode, this.showAllButton('scripts', 100, ordered.length, 'scripts')];
   }
 
   private table(rows: Row[], columns: [string, string][], trace?: Trace, clockAligned = true,
-                seriesByCapture?: Map<number, (number | null)[]>, baselineRow?: Row): m.Children {
-    const rates = columns.some(([key]) => key === 'tokens_per_s') ? rows
+                seriesByCapture?: Map<number, (number | null)[]>, baselineRow?: Row, sortId?: string, limit?: number, noun = 'rows'): m.Children {
+    const ordered = sortId === undefined ? rows : this.sortedTableRows(rows, sortId);
+    const visible = limit === undefined || sortId === undefined || this.showAllTables.has(sortId)
+      ? ordered : ordered.slice(0, limit);
+    const rateSource = baselineRow !== undefined ? [...ordered, baselineRow] : ordered;
+    const rates = columns.some(([key]) => key === 'tokens_per_s') ? rateSource
       .map(row => row.tokens_per_s).filter(rate => rate !== null && rate !== undefined)
       .map(rate => Number(rate)).filter(rate => Number.isFinite(rate) && rate >= 0) : [];
     const fastestRate = rates.length > 1 && Math.max(...rates) > 0 ? Math.max(...rates) : undefined;
     const cellClass = (key: string) => key === 'model' ? 'ap-model-cell' :
       key === 'prompt_text' ? 'ap-prompt-cell' : key === 'description' ? 'ap-description-cell' : undefined;
-    return m('.ap-table-scroll', m('table', {className: columns.some(([key]) => key === 'description') ? 'ap-invocation-table' : undefined},
-      m('thead', m('tr', columns.map(([key, label]) => m('th', {
+    const tableNode = m('.ap-table-scroll', m('table', {className: columns.some(([key]) => key === 'description') ? 'ap-invocation-table' : undefined},
+      m('thead', m('tr', columns.map(([key, label]) => sortId === undefined ? m('th', {
         className: cellClass(key),
         title: key === 'peak_model_responses' ?
           'Maximum simultaneous measured model-response spans in this session and its subagent sessions' :
           key === 'tokens_per_s' && fastestRate !== undefined ?
             'Output tokens per measured model-response second; dots share a 0-to-fastest-session scale' : undefined,
-      }, label)))),
-      m('tbody', rows.map(row => m('tr', {className: baselineRow !== undefined && this.isBaseline(row) ? 'ap-row--baseline' : undefined},
+      }, label) : this.sortableHeader(sortId, key, label, ordered,
+          key === 'peak_model_responses' ?
+            'Maximum simultaneous measured model-response spans in this session and its subagent sessions' :
+            key === 'tokens_per_s' && fastestRate !== undefined ?
+              'Output tokens per measured model-response second; dots share a 0-to-fastest-session scale' : undefined,
+          cellClass(key))))),
+      m('tbody', visible.map(row => m('tr', {className: baselineRow !== undefined && this.isBaseline(row) ? 'ap-row--baseline' : undefined},
         columns.map(([key, label], index) => m('td', {
         'data-label': label,
         className: cellClass(key),
@@ -458,6 +772,8 @@ export class Overview implements m.ClassComponent<Attrs> {
         key === 'model' ? this.differsBadge(row, baselineRow) : undefined,
         this.deltaSpan(row, key, baselineRow)]))))),
     ));
+    return [tableNode, limit !== undefined && sortId !== undefined
+      ? this.showAllButton(sortId, limit, ordered.length, noun) : undefined];
   }
 
   private sessionDetails(row: Row, clockAligned: boolean,
@@ -489,7 +805,9 @@ export class Overview implements m.ClassComponent<Attrs> {
 
   private sessionTable(rows: Row[], allRows: Row[], trace: Trace, clockAligned: boolean,
                        seriesByCapture: Map<number, (number | null)[]>, nested = false): m.Children {
-    const rates = allRows.map(row => row.tokens_per_s).filter(rate => rate !== null && rate !== undefined)
+    const baselineRow = nested ? undefined : this.baselineRowFor(allRows);
+    const rateSource = baselineRow !== undefined ? [...allRows, baselineRow] : allRows;
+    const rates = rateSource.map(row => row.tokens_per_s).filter(rate => rate !== null && rate !== undefined)
       .map(rate => Number(rate)).filter(rate => Number.isFinite(rate) && rate >= 0);
     const fastestRate = rates.length > 1 && Math.max(...rates) > 0 ? Math.max(...rates) : undefined;
     const columns: [string, string][] = nested ? [
@@ -502,12 +820,13 @@ export class Overview implements m.ClassComponent<Attrs> {
       ['duration_ms', 'Recorded window'], ['turns', 'Turns'],
       ['subagents', 'Subagents'], ['baseline', ''], ['expand', ''],
     ];
-    const baselineRow = nested ? undefined : this.baselineRowFor(allRows);
+    const ordered = this.sortedTableRows(rows, nested ? 'sessions-subagents' : 'sessions');
     return m('table.ap-session-table', {className: nested ? 'ap-session-table--subagents' : undefined},
-      m('thead', m('tr', columns.map(([key, label]) => m('th',
-        key === 'expand' ? {'aria-label': 'Expand session'} :
-        key === 'baseline' ? {'aria-label': 'Baseline'} : {}, label)))),
-      m('tbody', rows.flatMap(row => {
+      m('thead', m('tr', columns.map(([key, label]) =>
+        key === 'expand' ? m('th', {'aria-label': 'Expand session'}, label) :
+        key === 'baseline' ? m('th', {'aria-label': 'Baseline'}, label) :
+          this.sortableHeader(nested ? 'sessions-subagents' : 'sessions', key, label, ordered)))),
+      m('tbody', ordered.flatMap(row => {
         const id = number(row.capture_id);
         const expanded = this.expandedSessions.has(id);
         const toggle = () => {
@@ -570,10 +889,24 @@ export class Overview implements m.ClassComponent<Attrs> {
     this.trace = trace;
     const effectiveSubpage = overviewSubpage(trace, subpage);
     const routeTab = tabFromSubpage(effectiveSubpage);
-    if (routeTab !== undefined && routeTab !== this.tab) {
-      this.tab = routeTab;
-      this.loader?.open(routeTab);
+    const routeCustomKey = customTabKeyFromSubpage(effectiveSubpage);
+    if (routeCustomKey !== undefined) {
+      if (getCustomTabStore(trace).getTabByKey(routeCustomKey) !== undefined) {
+        this.customTabKey = routeCustomKey;
+      } else if (this.customTabKey === routeCustomKey) {
+        this.customTabKey = undefined;
+      }
+    } else if (routeTab !== undefined) {
+      this.customTabKey = undefined;
+      if (routeTab !== this.tab) {
+        this.tab = routeTab;
+        this.loader?.open(routeTab);
+      }
     }
+    const customTabs = getCustomTabStore(trace).listTabs();
+    const customTab = this.customTabKey !== undefined
+      ? customTabs.find((candidate) => candidate.key === this.customTabKey)
+      : undefined;
     const currentRoutePage = trace.getCurrentRoute?.()?.page ?? '/agentprof';
     const isWideViewport = isWideSplitViewport();
     const splitEnabled = isSplitSecondaryEnabled(trace.settings);
@@ -643,10 +976,13 @@ export class Overview implements m.ClassComponent<Attrs> {
       );
     }
     const summary = this.data.summary?.rows?.[0];
+    const profiles = this.profiles;
+    const selectedProfile = profiles?.find(row => number(row.capture_id) === this.selectedProfileId);
+    const baselineProfile = this.baselineRowFor();
     const aligned = summary !== undefined && number(summary.clock_errors) === 0;
     const singleSession = summary !== undefined && number(summary.sessions) === 1;
     const singleModel = singleSession && number(summary?.single_model) === 1;
-    const scope = singleSession ? (number(summary?.subagents) > 0 ? 'this session and its subagents' : 'this session') : 'all captured sessions';
+    const scope = number(summary?.subagents) > 0 ? 'this profile and its subagents' : 'this profile';
     const models = () => this.section('models', rows => this.table(rows, [
       ['model', 'Model'], ['responses', 'Responses'],
       ['first_content_ms', 'Avg first content'], ['duration_ms', 'Avg message'],
@@ -654,30 +990,46 @@ export class Overview implements m.ClassComponent<Attrs> {
       ['input_tokens', 'Input tokens'], ['output_tokens', 'Output tokens'],
       ['cache_read_tokens', 'Cache read'], ['input_samples', 'With input usage'],
       ['output_samples', 'With output usage'],
-    ]));
+    ], undefined, true, undefined, undefined, 'models'));
     const tools = () => this.section('tools', rows => this.table(rows, [
       ['tool', 'Tool'], ['calls', 'Calls'], ['work_ms', 'Completed work'],
       ['longest_ms', 'Longest completed'], ['errors', 'Errors'], ['outcomes', 'Known outcomes'], ['incomplete', 'Incomplete'],
-    ]));
-    const content = m('.ap-content',
+    ], undefined, true, undefined, undefined, 'tools'));
+    setOverviewActiveContext(trace, {
+      activeTabKey: customTab?.key ?? this.tab.toLowerCase(),
+      selectedCaptureId: this.selectedProfileId,
+      baselineCaptureId: this.baselineCaptureId,
+      sessions: profiles?.map((row) => ({
+        captureId: number(row.capture_id),
+        session: value(row.session),
+        harness: value(row.harness),
+        model: value(row.model),
+      })),
+    });
+    const builtinContent = m('.ap-content',
         m('h1', this.tab === 'Summary' ? 'What your trace says about agent activity' : this.tab),
         m('p.ap-intro', 'Explore the recorded work, then follow an operation into the timeline.'),
+        this.profilesError && m('.ap-error', {role: 'alert'}, `Could not list profiles: ${this.profilesError}`),
         this.tab === 'Summary' ? [
-          this.card('What happened in this recording?', 'Recording totals and a performance comparison of sessions.', [
+          this.card('What happened in this profile?',
+            number(summary?.subagents) > 0 ? 'Profile totals including subagent sessions.' : 'Profile totals and session summary.', [
             this.section('headline', ([headline]) => m('.ap-headline-row',
               headlineMetric('TOKENS/S', headline.output_tokens_per_s === null ? 'Not recorded' :
                 number(headline.output_tokens_per_s).toLocaleString('en-US', {maximumFractionDigits: 1}),
-              'Reported output tokens divided by the summed durations of responses with output usage.'),
+              'Reported output tokens divided by the summed durations of responses with output usage.',
+              selectedProfile && this.deltaSpan(selectedProfile, 'tokens_per_s', baselineProfile)),
               headlineMetric('WALL WINDOW', aligned ? duration(headline.wall_window_ms) : 'Unavailable',
-                'Elapsed time from the first recorded event to the last, including gaps between sessions.'),
+                'Elapsed time from the first recorded event to the last in this profile.',
+                aligned && selectedProfile ? this.deltaSpan(selectedProfile, 'duration_ms', baselineProfile) : undefined),
               headlineMetric('MODEL BUSY', aligned ? duration(headline.model_busy_ms) : 'Unavailable',
                 'Time when at least one measured model response was active; overlapping responses count once.',
-                aligned && headline.model_busy_ms !== null && number(headline.wall_window_ms) > 0 ?
+                [aligned && headline.model_busy_ms !== null && number(headline.wall_window_ms) > 0 ?
                   shareBar(number(headline.model_busy_ms) / number(headline.wall_window_ms),
-                    'Share of the recording wall window') : undefined),
+                    'Share of this profile’s wall window') : undefined,
+                  aligned && selectedProfile ? this.deltaSpan(selectedProfile, 'model_busy_ms', baselineProfile) : undefined]),
               headlineMetric('PEAK RESPONSES', aligned ? value(headline.peak_model_responses) : 'Unavailable',
-                'Maximum simultaneous measured model-response spans across the recording.'))),
-            m('h3.ap-subheading', 'Sessions'),
+                'Maximum simultaneous measured model-response spans in this profile.'))),
+            m('h3.ap-subheading', 'Session'),
             m('.ap-session-summary', this.section('runs', rows => this.section('session_activity', seriesRows => {
               const seriesByCapture = activitySeries(seriesRows);
               const columns: [string, string][] = [
@@ -686,11 +1038,11 @@ export class Overview implements m.ClassComponent<Attrs> {
                 ['tokens_per_s', 'Tokens/s'], ['context_share', 'Context usage'],
                 ['duration_ms', 'Recorded window'], ['model_busy_ms', 'Model busy'],
               ];
-              return this.table(rows, columns, trace, aligned, seriesByCapture, this.baselineRowFor(rows));
+              return this.table(rows, columns, trace, aligned, seriesByCapture, baselineProfile, 'summary-runs');
             }))),
-            m('p.ap-muted', 'Session totals include subagents. Tokens/s uses measured responses with output tokens; dots share one scale.'),
-            this.baselineCaptureId !== undefined && m('p.ap-muted',
-              'Differences versus the baseline describe these recordings only. Sessions may be different tasks, models, or harnesses; a difference is not evidence that one run was better.'),
+            m('p.ap-muted', 'Session totals include subagents. Tokens/s uses measured responses with output tokens.'),
+            this.baselineCaptureId !== undefined && this.selectedProfileId !== this.baselineCaptureId && m('p.ap-muted',
+              'Differences versus the baseline describe these recordings only. Profiles may be different tasks, models, or harnesses; a difference is not evidence that one run was better.'),
           ], 'Sessions'),
           this.card('Where was time spent?', `Measured model-response and completed tool intervals across ${scope}. Concurrent work is counted once.`,
             this.section('activity', ([a]) => {
@@ -736,7 +1088,7 @@ export class Overview implements m.ClassComponent<Attrs> {
             this.section('health', rows => [
               rows.some(row => row.metric === 'Lane overflows' && number(row.value) > 0) &&
                 answer('Some concurrent calls could not be recorded because the tool lane limit was reached. Tool counts and timings are incomplete.'),
-              this.table(rows, [['metric', 'Capture metric'], ['value', 'Maximum recorded value']]),
+              this.table(rows, [['metric', 'Capture metric'], ['value', 'Maximum recorded value']], undefined, true, undefined, undefined, 'health'),
             ]),
             m('p.ap-muted', 'Approval waits, queue delays, retries, and full child execution are not yet summarized. Absence of capture counters does not establish a clean capture.'),
           ]),
@@ -747,54 +1099,63 @@ export class Overview implements m.ClassComponent<Attrs> {
               m('p.ap-muted', 'No prompt-level interaction boundaries were retained. Recorded model responses and the full timeline remain available.'), true)),
           this.section('turn_unassigned', ([row]) => number(row?.events) > 0 &&
             m('p.ap-muted', `${value(row.events)} operations could not be attributed unambiguously to a turn. Inspect them in the full timeline.`)),
-          this.card('Model responses by provider and model', `Responses across ${scope}. Token sums cover reported values only. Coverage counts show responses with usage.`, models()),
+          this.card('Model responses by provider and model', `Responses across ${scope}. Token sums cover reported values only. Coverage counts show responses with usage. First content is measured from message start and may include thinking or tool-call content; it is not provider-measured time to first token.`, models()),
           this.data.turns?.rows?.length === 0 && this.card('Recorded model responses', 'First 200 responses; no user-turn boundaries are available in this recording.',
             m('.ap-recorded-responses', this.section('responses', rows => this.table(rows,
               [['session', 'Session'], ['model', 'Model'], ['first_content_ms', 'First content'],
                 ['duration_ms', 'Message duration'], ['input_tokens', 'Input tokens'],
-                ['output_tokens', 'Output tokens']], trace)))),
+                ['output_tokens', 'Output tokens']], trace, true, undefined, undefined, 'responses')))),
         ] : this.tab === 'Tools' ? [
-          this.card('Tool summary', 'Incomplete operations and script wall time are excluded from completed tool durations.', tools()),
+          this.card('Tool summary', 'Completed work is the sum of completed tool durations; concurrent calls each contribute their full duration, so the sum is not elapsed wall time. Incomplete operations and script and model-call time are excluded. See Scripted tool use for scripts and the model calls they run.', tools()),
           number(summary?.scripts) > 0 && this.card('Scripted tool use',
-            'Agent-written scripts and the tool calls they execute.',
+            'Agent-written scripts and the tool calls they execute. A script\'s wall time includes the nested work it runs and is excluded from tool totals; nested calls are counted once in their own rows and in the script\'s nested-call count.',
             this.section('scripts', rows => this.section('script_calls', children => [
               this.scriptTable(rows, children, trace),
               children.some(child => child.kind === 'model-call') && m('p.ap-muted',
                 'Model-call intervals may include queue time; they are excluded from model-response speed and busy metrics. Calls first seen completed have no recorded start: their duration is not recorded, but the classifier answers, usage, and cost are.'),
             ], true))),
-          this.card('Slow and incomplete calls', 'Up to 100 calls. Unfinished durations are not recorded; partial calls show only the observed interval.',
+          this.card('Slow and incomplete calls', 'Up to 500 calls, slowest 100 shown by default. Unfinished durations are not recorded; partial calls show only the observed interval.',
             this.section('slow', rows => this.table(rows, [['tool', 'Tool'], ['description', 'Description'],
-              ['duration_ms', 'Observed duration'], ['is_error', 'Error'], ['incomplete', 'Incomplete']], trace))),
+              ['duration_ms', 'Observed duration'], ['is_error', 'Error'], ['incomplete', 'Incomplete']], trace, true, undefined, undefined, 'slow', 100, 'calls'))),
         ] : this.tab === 'Context' ? this.card('Context over time',
           'Inspect up to the latest 2,000 observations and 500 largest item changes. The timeline retains all data.', this.context(trace))
-          : this.card('Captured sessions', 'Expand a session for its details and subagent sessions. Pin a session as the baseline to see differences versus it. The Overview combines their activity.',
+          : this.card('Captured sessions', 'Sessions in this profile. Expand a session for its details and subagent sessions. Use the Profile menu above to switch profiles or set a baseline.',
           this.section('sessions', rows => this.section('capture_activity', seriesRows => [
-            this.baselineCaptureId !== undefined && m('p.ap-muted',
+            this.baselineCaptureId !== undefined && this.selectedProfileId !== this.baselineCaptureId && m('p.ap-muted',
               'Differences versus the baseline describe these recordings only; they are not evidence that one run was better.'),
             this.sessionTable(rows.filter(row => number(row.capture_id) === number(row.root_capture_id)),
               rows, trace, aligned, activitySeries(seriesRows)),
           ]))),
       );
+    const content = customTab !== undefined
+      ? m('.ap-content',
+          m('h1', customTab.title),
+          m('p.ap-intro', 'Custom cards created through the Intelletto assistant. Ask it to add, update, or remove cards on this tab.'),
+          m(CustomTabView, {trace, tab: customTab, onTabEmpty: () => this.closeCustomTab(trace, customTab)}))
+      : builtinContent;
     const splitTimelineOpen =
       splitEnabled && isWideViewport && currentRoutePage === '/viewer';
+    const isCurrentBaseline =
+      this.selectedProfileId !== undefined && this.baselineCaptureId === this.selectedProfileId;
     return m('main.ap-page', m('.ap-inner',
       m('header.ap-header',
         m('.ap-toolbar',
           m('.ap-selectors',
-            m('.ap-selector', m('span.ap-label', 'Analysing'),
-              m(PopupMenu, {trigger: m(Button, {
-                label: `Agent activity · ${this.tab}`, icon: 'analytics',
-                rightIcon: 'arrow_drop_down', variant: ButtonVariant.Outlined,
-              })}, tabs.map(([tab, icon]) => m(MenuItem, {
-                label: tab, icon, onclick: () => this.selectTab(tab),
-              })))),
-            m('.ap-selector', m('span.ap-label', 'Region of interest'),
-              m(PopupMenu, {trigger: m(Button, {
-                label: 'Full recording', icon: 'crop_free', rightIcon: 'arrow_drop_down',
-                variant: ButtonVariant.Outlined,
-                title: 'Analysis covers the full recording',
-              })}, m(MenuItem, {label: 'Full recording', icon: 'check', onclick: () => {}})))),
+            profiles !== undefined && profiles.length > 0 && selectedProfile &&
+              m('.ap-selector',
+                m('label.ap-label', {for: 'agentprof-profile'}, 'Profile'),
+                this.renderProfilePicker(profiles, selectedProfile))),
           m('.ap-toolbar-actions',
+            selectedProfile && ((profiles?.length ?? 0) > 1 || this.baselineCaptureId !== undefined) &&
+              m(Button, {
+                label: isCurrentBaseline ? 'Clear baseline' : 'Set as baseline',
+                icon: 'compare_arrows',
+                active: isCurrentBaseline,
+                variant: ButtonVariant.Outlined,
+                onclick: () => {
+                  this.baselineCaptureId = isCurrentBaseline ? undefined : number(selectedProfile.capture_id);
+                },
+              }),
             m(Button, {
               label: splitTimelineOpen ? 'Close timeline' : 'Open timeline',
               icon: 'timeline',
@@ -813,12 +1174,24 @@ export class Overview implements m.ClassComponent<Attrs> {
                 }
               },
             }))),
-        m('.ap-banner', m(Icon, {icon: 'smart_toy'}), `Recording ${trace.traceInfo.traceTitle || 'multiple traces'}`)),
-      this.baselineBar(),
-      m(Tabs, {className: 'ap-tabs', activeTabKey: this.tab,
-        onTabChange: key => this.selectTab(key as Tab),
-        tabs: tabs.map(([tab, icon]) => ({key: tab, title: tab, leftIcon: icon,
-          content: tab === this.tab ? content : undefined})),
+        (profiles?.length ?? 0) > 1 && this.baselineCaptureId === undefined &&
+          m('p.ap-baseline-hint',
+            'To compare profiles, select a profile, choose ',
+            m('strong', 'Set as baseline'),
+            ', then select another profile.'),
+        m('.ap-banner', m(Icon, {icon: 'smart_toy'}), `Recording ${trace.traceInfo.traceTitle || 'multiple traces'}`),
+        this.baselineBar()),
+      m(Tabs, {className: 'ap-tabs', activeTabKey: customTab?.key ?? this.tab,
+        onTabChange: key => {
+          if (isCustomTabKey(key)) this.selectCustomTab(key); else this.selectTab(key as Tab);
+        },
+        tabs: [
+          ...tabs.map(([tab, icon]) => ({key: tab, title: tab, leftIcon: icon,
+            content: customTab === undefined && tab === this.tab ? content : undefined})),
+          ...customTabs.map((custom) => ({key: custom.key, title: custom.title, leftIcon: custom.icon,
+            closeButton: true, onClose: () => this.closeCustomTab(trace, custom),
+            content: customTab?.key === custom.key ? content : undefined})),
+        ],
       }),
     ));
   }

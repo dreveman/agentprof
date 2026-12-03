@@ -12,6 +12,10 @@ spec.loader.exec_module(comparison)
 
 
 class ValidationTest(unittest.TestCase):
+    def test_pi_uses_the_catalog_alias_for_the_same_model(self):
+        self.assertEqual(comparison.pi_model('claude-haiku-4-5-20251001'), 'claude-haiku-4-5')
+        self.assertEqual(comparison.pi_model('other-model'), 'other-model')
+
     def test_three_variants_rotate_through_every_position(self):
         orders = [comparison.variant_order(comparison.VARIANTS, n, 0) for n in range(1, 4)]
         for position in range(3):
@@ -40,6 +44,65 @@ class ValidationTest(unittest.TestCase):
             output = root / 'run/capture-recovery'
             self.assertEqual([p.read_bytes() for p in output.rglob('*') if p.is_file()], [b'partial trace'])
             self.assertTrue(source.exists())
+
+    def test_classify_case_covers_empty_single_disjoint_and_overlapping(self):
+        self.assertEqual(comparison.CLASSIFICATIONS, {
+            'case-1': 'empty', 'case-2': 'empty', 'case-3': 'single', 'case-4': 'single',
+            'case-5': 'disjoint', 'case-6': 'disjoint', 'case-7': 'overlapping', 'case-8': 'overlapping'})
+        self.assertEqual(comparison.classify_case([[0, 5], [5, 10]]), 'disjoint')
+        self.assertEqual(comparison.classify_case([[0, 5], [5, 5], [5, 10]]), 'disjoint')
+
+    def test_coding_validation_requires_classification_and_luna_for_codemode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            _, expected, config, review, original = comparison.prepare(work, 'coding', 1)
+            (work / 'task' / 'intervals.mjs').write_text('''export function summarizeIntervals(intervals) {
+  const nonempty = intervals.filter(([s, e]) => e > s);
+  let activeMs = 0, peakConcurrency = 0;
+  const points = [...new Set(nonempty.flat())].sort((a, b) => a - b);
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [a, b] = [points[i], points[i + 1]];
+    const n = nonempty.filter(([s, e]) => s <= (a + b) / 2 && (a + b) / 2 < e).length;
+    if (n) { activeMs += b - a; peakConcurrency = Math.max(peakConcurrency, n); }
+  }
+  return {activeMs, peakConcurrency};
+}
+''')
+            (work / 'task' / 'additional.test.mjs').write_text('''import test from 'node:test';
+import assert from 'node:assert/strict';
+import {summarizeIntervals} from './intervals.mjs';
+test('simultaneous', () => assert.deepEqual(summarizeIntervals([[0, 2], [0, 2]]), {activeMs: 2, peakConcurrency: 2}));
+test('duplicated', () => assert.deepEqual(summarizeIntervals([[0, 1], [0, 1]]), {activeMs: 1, peakConcurrency: 2}));
+test('zero-length', () => assert.deepEqual(summarizeIntervals([[1, 1]]), {activeMs: 0, peakConcurrency: 0}));
+test('frozen', () => assert.deepEqual(summarizeIntervals(Object.freeze([Object.freeze([0, 1])])), {activeMs: 1, peakConcurrency: 1}));
+''')
+            (work / 'task' / 'classification.json').write_text(json.dumps(comparison.CLASSIFICATIONS))
+            script = 'const luna = await models.getModelOfType("classifier", "openai", "gpt-6-luna"); const result = await models.classify(luna, {state: {}, questions: {}}); const out = {}; for (const id of Object.keys(result.answers)) out[id] = result.answers[id].choice;'
+            event = {'type': 'message_end', 'message': {'role': 'assistant', 'content': [
+                {'type': 'toolCall', 'name': 'codemode', 'arguments': {'code': script}},
+                {'type': 'text', 'text': 'Done.'}]}}
+            started = [
+                {'type': 'tool_execution_start', 'toolName': 'codemode', 'toolCallId': 'script'},
+                {'type': 'tool_execution_start', 'toolName': 'read', 'toolCallId': 'read', 'parentToolCallId': 'script'},
+            ]
+            (work / 'events.jsonl').write_text(''.join(json.dumps(e) + '\n' for e in [*started, event]))
+            result = comparison.validate(work, 'pi', 'coding', expected, config, review, original, 'pi-codemode')
+            self.assertTrue(result['correct'])
+            # Node 16 counts test files, not tests, in the `# tests` line, so
+            # the 12-test count check can fire here without a real defect.
+            # Only the classification and Luna checks are asserted exactly.
+            self.assertNotIn('classification.json does not match the expected interval classifications', result['protocolIssues'])
+            self.assertNotIn('Pi codemode session did not classify with gpt-6-luna through result.answers', result['protocolIssues'])
+            (work / 'task' / 'classification.json').write_text(json.dumps({**comparison.CLASSIFICATIONS, 'case-1': 'single'}))
+            result = comparison.validate(work, 'pi', 'coding', expected, config, review, original, 'pi-codemode')
+            self.assertFalse(result['correct'])
+            self.assertIn('classification.json does not match the expected interval classifications', result['protocolIssues'])
+            (work / 'events.jsonl').write_text(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'Done.'}]}}) + '\n')
+            (work / 'task' / 'classification.json').write_text(json.dumps(comparison.CLASSIFICATIONS))
+            result = comparison.validate(work, 'pi', 'coding', expected, config, review, original, 'pi-codemode')
+            self.assertIn('Pi codemode session did not classify with gpt-6-luna through result.answers', result['protocolIssues'])
+            result = comparison.validate(work, 'pi', 'coding', expected, config, review, original)
+            self.assertNotIn('Pi codemode session did not classify with gpt-6-luna through result.answers', result['protocolIssues'])
 
     def test_correct_answer_without_tool_work_is_not_conformant(self):
         with tempfile.TemporaryDirectory() as directory:

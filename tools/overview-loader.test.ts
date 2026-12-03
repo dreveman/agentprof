@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {expect, test} from 'bun:test';
 import {OverviewLoader, TAB_QUERIES, createTurnSetup, type OverviewSection} from '../third_party/overlays/perfetto/ui/src/plugins/dev.agentprof.Agentprof/overview_loader.ts';
-import {OVERVIEW_QUERIES, OVERVIEW_SELECTS} from '../third_party/overlays/perfetto/ui/src/plugins/dev.agentprof.Agentprof/overview_queries.ts';
+import {OVERVIEW_QUERIES, OVERVIEW_SELECTS, overviewQueryFor, turnsPageQuery} from '../third_party/overlays/perfetto/ui/src/plugins/dev.agentprof.Agentprof/overview_queries.ts';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {Database} from 'bun:sqlite';
@@ -107,13 +107,13 @@ test('Overview shows unfinished tools and scripts without inventing durations', 
       db.exec('INSERT INTO dev_agentprof_script_children VALUES (104,105,1)');
     })();
     const slow = db.query(OVERVIEW_SELECTS.slow).all() as {id: number; duration_ms: number | null; incomplete: number}[];
-    expect(slow).toHaveLength(100);
+    expect(slow).toHaveLength(102);
     expect(slow.slice(0, 2).map(row => row.id).sort()).toEqual([101, 103]);
     expect(slow.filter(row => row.incomplete)).toHaveLength(2);
     expect(slow.find(row => row.id === 101)?.duration_ms).toBeNull();
     expect(slow.find(row => row.id === 103)?.duration_ms).toBeNull();
     expect(slow.find(row => row.id === 100)?.duration_ms).toBe(100);
-    expect(slow.find(row => row.id === 1)).toBeUndefined();
+    expect(slow.find(row => row.id === 1)?.duration_ms).toBe(1);
     const scripts = db.query(OVERVIEW_SELECTS.scripts).all() as {id: number; duration_ms: number | null; calls: number}[];
     expect(scripts.find(row => row.id === 102)).toMatchObject({duration_ms: null, calls: 2});
     expect(scripts.find(row => row.id === 104)?.duration_ms).toBe(5);
@@ -271,4 +271,19 @@ test('context detail queries are bounded while Summary keeps latest per capture'
   expect(OVERVIEW_QUERIES.context_history).toContain('LIMIT 2000');
   expect(OVERVIEW_QUERIES.context_changes).toContain('LIMIT 500');
   expect(OVERVIEW_QUERIES.context_compactions).toContain('LIMIT 500');
+});
+
+test('overviewQueryFor scopes every section to one profile including negative legacy capture IDs', () => {
+  for (const section of Object.keys(OVERVIEW_QUERIES) as OverviewSection[]) {
+    expect(overviewQueryFor(section)).toBe(OVERVIEW_QUERIES[section]);
+    const scoped = overviewQueryFor(section, 34);
+    expect(scoped).toContain('INCLUDE PERFETTO MODULE dev.agentprof.sessions;');
+    expect(scoped).toContain('34');
+    // Legacy traces synthesize negative capture IDs (-1 - upid).
+    const legacyScoped = overviewQueryFor(section, -5);
+    expect(legacyScoped).toContain('-5');
+  }
+  expect(overviewQueryFor('concurrency', 34)).toContain('WITH RECURSIVE');
+  expect(turnsPageQuery(200, 34)).toContain('root_capture_id = 34');
+  expect(() => overviewQueryFor('summary', Number.NaN)).toThrow();
 });
