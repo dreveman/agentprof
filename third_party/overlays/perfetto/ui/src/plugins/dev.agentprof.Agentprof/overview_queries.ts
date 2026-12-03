@@ -147,6 +147,13 @@ export const OVERVIEW_SELECTS = {
     ORDER BY script_id, ts, id`,
   sessions: `SELECT * FROM dev_agentprof_session_details`,
   health: `SELECT metric, MAX(value) AS value FROM dev_agentprof_capture_health GROUP BY metric_key, metric`,
+  system_summary: `SELECT * FROM dev_agentprof_system_profile_summary`,
+  system_processes: `SELECT * FROM dev_agentprof_system_process_summary
+    ORDER BY COALESCE(running_ms, 0) + COALESCE(uninterruptible_ms, 0) DESC, peak_rss_bytes DESC, depth ASC, pid ASC LIMIT 200`,
+  system_threads: `SELECT * FROM dev_agentprof_system_thread_summary
+    ORDER BY running_ms + runnable_ms + uninterruptible_ms DESC, utid ASC LIMIT 200`,
+  system_tools: `SELECT * FROM dev_agentprof_tool_system_activity
+    ORDER BY duration_ms DESC, tool_id ASC LIMIT 200`,
 } as const;
 
 const OVERVIEW_MODULES: Record<keyof typeof OVERVIEW_SELECTS, string> = {
@@ -172,6 +179,10 @@ const OVERVIEW_MODULES: Record<keyof typeof OVERVIEW_SELECTS, string> = {
   script_calls: 'dev.agentprof.tools',
   sessions: 'dev.agentprof.sessions',
   health: 'dev.agentprof.captures',
+  system_summary: 'dev.agentprof.system',
+  system_processes: 'dev.agentprof.system',
+  system_threads: 'dev.agentprof.system',
+  system_tools: 'dev.agentprof.system',
 };
 
 export const OVERVIEW_QUERIES = Object.fromEntries(
@@ -335,6 +346,20 @@ export function overviewQueryFor(
       return `${header}\nSELECT metric, MAX(value) AS value FROM dev_agentprof_capture_health
         WHERE capture_id IN (${inProfile})
         GROUP BY metric_key, metric`;
+    case 'system_summary':
+      return `${header}\nSELECT * FROM dev_agentprof_system_profile_summary WHERE root_capture_id = ${profileId}`;
+    case 'system_processes':
+      return `${header}\nSELECT * FROM dev_agentprof_system_process_summary
+        WHERE root_capture_id = ${profileId}
+        ORDER BY COALESCE(running_ms, 0) + COALESCE(uninterruptible_ms, 0) DESC, peak_rss_bytes DESC, depth ASC, pid ASC LIMIT 200`;
+    case 'system_threads':
+      return `${header}\nSELECT * FROM dev_agentprof_system_thread_summary
+        WHERE root_capture_id = ${profileId}
+        ORDER BY running_ms + runnable_ms + uninterruptible_ms DESC, utid ASC LIMIT 200`;
+    case 'system_tools':
+      return `${header}\nSELECT * FROM dev_agentprof_tool_system_activity
+        WHERE root_capture_id = ${profileId}
+        ORDER BY duration_ms DESC, tool_id ASC LIMIT 200`;
   }
 }
 

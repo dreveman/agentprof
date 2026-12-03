@@ -98,6 +98,13 @@ WITH RECURSIVE
       t.depth < 16
       AND p.machine_id IS t.machine_id
       AND instr(t.path, ',' || CAST(p.upid AS TEXT) || ',') = 0
+      AND COALESCE(p.name, '') NOT IN (
+        'tracebox',
+        'traced',
+        'traced_probes',
+        'traced_perf'
+      )
+      AND COALESCE(p.name, '') NOT GLOB '*/tracebox'
       AND (p.start_ts IS NULL
       OR t.cap_end_ts IS NULL
       OR p.start_ts <= t.cap_end_ts)

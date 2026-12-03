@@ -280,6 +280,10 @@
   .ap-custom-bar-row__tracks .ap-cellbar__track {width: 100%;}
   .ap-custom-bar-row__value {font-variant-numeric: tabular-nums; white-space: nowrap;}
   .ap-show-all {margin: 8px 0 0;}
+  .ap-system-badges {display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px;}
+  .ap-system-badge {display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 10px; font-size: var(--pf-font-size-xs); font-weight: 500; border: 1px solid var(--pf-color-border);}
+  .ap-system-badge--on {background: color-mix(in srgb, #16a34a 12%, transparent); border-color: color-mix(in srgb, #16a34a 40%, transparent); color: #16a34a;}
+  .ap-system-badge--off {color: var(--pf-color-text-muted); opacity: .7;}
   th.ap-sortable {cursor: pointer; user-select: none;}
   th.ap-sortable:hover {color: var(--pf-color-text);}
   th.ap-sortable:focus-visible {outline: 2px solid var(--pf-color-primary); outline-offset: -2px;}

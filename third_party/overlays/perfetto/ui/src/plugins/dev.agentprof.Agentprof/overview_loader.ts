@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type {OVERVIEW_QUERIES} from './overview_queries';
 
-export type OverviewTab = 'Summary' | 'Turns' | 'Tools' | 'Sessions' | 'Context';
+export type OverviewTab = 'Summary' | 'Turns' | 'Tools' | 'Sessions' | 'Context' | 'System';
 export type OverviewSection = keyof typeof OVERVIEW_QUERIES;
 export interface QueryState<Row> {
   rows?: Row[];
@@ -14,12 +14,13 @@ export interface TurnQueries<Row> {
 
 export const TAB_QUERIES: Record<OverviewTab, readonly OverviewSection[]> = {
   Summary: ['summary', 'headline', 'runs', 'session_activity', 'activity', 'context_latest',
-    'models', 'tools', 'concurrency', 'health'],
+    'models', 'tools', 'concurrency', 'health', 'system_summary'],
   Turns: ['summary', 'models', 'responses', 'turns', 'turn_unassigned'],
-  Tools: ['summary', 'tools', 'slow', 'scripts', 'script_calls'],
+  Tools: ['summary', 'tools', 'slow', 'scripts', 'script_calls', 'system_summary', 'system_processes'],
   Sessions: ['summary', 'sessions', 'capture_activity'],
   Context: ['summary', 'context_latest', 'context_snapshots', 'context_changes',
     'context_history', 'context_compactions'],
+  System: ['summary', 'system_summary', 'system_processes', 'system_threads', 'system_tools'],
 };
 
 export function createTurnSetup(query: () => Promise<unknown>) {
@@ -54,6 +55,9 @@ export class OverviewLoader<Row> {
       const summary = this.data.summary?.rows?.[0] as {scripts?: unknown} | undefined;
       if (tab === 'Tools' && (key === 'scripts' || key === 'script_calls') && summary &&
           Number(summary.scripts ?? 0) === 0) continue;
+      const sysSummary = this.data.system_summary?.rows?.[0] as {has_system_data?: unknown} | undefined;
+      if (tab === 'Tools' && key === 'system_processes' && sysSummary &&
+          Number(sysSummary.has_system_data ?? 0) === 0) continue;
       if (this.data[key] !== undefined) continue;
       this.data[key] = {};
       const generation = key === 'turns' || key === 'turn_unassigned' ? this.turnGeneration : undefined;

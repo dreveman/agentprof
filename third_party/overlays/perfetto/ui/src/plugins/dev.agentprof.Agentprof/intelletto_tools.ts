@@ -53,6 +53,9 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
   - \`dev_agentprof_captures\`, \`dev_agentprof_capture_runs\`, \`dev_agentprof_capture_health\` — capture identity, labels, configuration, and health counters (dropped events, lane overflows)
 - \`INCLUDE PERFETTO MODULE dev.agentprof.runtime;\`
   - \`dev_agentprof_runtime_summary\` and \`dev_agentprof_runtime_samples\` — process RSS/heap/CPU samples
+- \`INCLUDE PERFETTO MODULE dev.agentprof.system;\`
+  - \`dev_agentprof_system_coverage\`, \`dev_agentprof_system_profile_summary\`, \`dev_agentprof_system_host_summary\` — companion Linux system-trace coverage, host CPU/iowait/memory/page faults, and per-profile CPU/runnable/D-state rollups
+  - \`dev_agentprof_capture_process_tree\`, \`dev_agentprof_system_process_summary\`, \`dev_agentprof_system_thread_summary\`, \`dev_agentprof_tool_system_activity\` — harness + descendant tool process tree, thread scheduling states, peak RSS, and tool-level system activity (always check \`dev_agentprof_system_coverage\` first)
 Guidance: alias every selected expression with \`AS <col>\`, never invent columns, and prefer the *_ms / summary views above over raw \`slice\` rows. Durations from \`slice.dur\` are nanoseconds. Token counts are reported usage only; missing usage stays NULL. Do not present unattributed time, script/model-call intervals, or response-header time as waiting or as full request latency. Include \`slice_id\` (or \`id\` + \`ts\`/\`dur\`) if card rows or bars should link to timeline slices on click.
 `.trim();
 
