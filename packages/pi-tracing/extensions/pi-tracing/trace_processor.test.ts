@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 
 import { defaultConfig } from "./config.ts";
 import {
-  CLOCK_PI_CUSTOM,
+  CLOCK_BOOTTIME,
   TRACK_EVENT_BEGIN,
   TRACK_EVENT_END,
   buildTracePacket,
@@ -135,8 +135,8 @@ async function writeSyntheticTrace(args: {
     buildSnapshotPacket({
       seqId: args.seqId,
       machineId: args.machineId,
-      sourceClockId: CLOCK_PI_CUSTOM,
-      sourceNs: args.sourceNs,
+      sourceClockId: CLOCK_BOOTTIME,
+      sourceNs: args.boottimeNs,
       boottimeNs: args.boottimeNs,
       realtimeNs: args.realtimeNs,
     }),
@@ -149,8 +149,8 @@ async function writeSyntheticTrace(args: {
       },
       seqId: args.seqId,
       machineId: args.machineId,
-      clockId: CLOCK_PI_CUSTOM,
-      nowNs: args.sourceNs,
+      clockId: CLOCK_BOOTTIME,
+      nowNs: args.boottimeNs,
       counterSpecs: [],
     }),
   ];
@@ -158,7 +158,7 @@ async function writeSyntheticTrace(args: {
     framePacket(
       buildTracePacket({
         timestampNs,
-        clockId: CLOCK_PI_CUSTOM,
+        clockId: CLOCK_BOOTTIME,
         seqId: args.seqId,
         machineId: args.machineId,
         trackEvent: buildTrackEvent({
@@ -170,8 +170,8 @@ async function writeSyntheticTrace(args: {
       }),
     );
   records.push(
-    eventPacket(TRACK_EVENT_BEGIN, args.sourceNs + 10_000_000n, args.sliceName),
-    eventPacket(TRACK_EVENT_END, args.sourceNs + 20_000_000n),
+    eventPacket(TRACK_EVENT_BEGIN, args.boottimeNs + 10_000_000n, args.sliceName),
+    eventPacket(TRACK_EVENT_END, args.boottimeNs + 20_000_000n),
   );
   const path = join(args.dir, `${args.fileName}.pftrace`);
   await writeFile(path, Buffer.concat(records.map((record) => Buffer.from(record))));
@@ -212,12 +212,12 @@ goldenTest("generated trace imports with tracks, closed slices, and no clock pac
         JOIN machine m ON m.id = t.machine_id
         WHERE s.name = 'golden-slice' AND m.raw_id = 101
       ) AND
-      (SELECT int_value FROM metadata WHERE name = 'trace_time_clock_id') = 1 AND
+      (SELECT int_value FROM metadata WHERE name = 'trace_time_clock_id') = 6 AND
       EXISTS (
         SELECT 1
         FROM clock_snapshot
         GROUP BY machine_id, snapshot_id
-        HAVING SUM(clock_id = 1) > 0 AND SUM(clock_id = 6) > 0 AND SUM(clock_id = 64) > 0
+        HAVING SUM(clock_id = 1) > 0 AND SUM(clock_id = 6) > 0
       ) AND
       COALESCE((SELECT SUM(value) FROM stats WHERE name = 'clock_sync_failure_no_path'), 0) = 0 AND
       COALESCE((SELECT SUM(value) FROM stats WHERE name = 'clock_sync_failure_undeferrable_packet_loss'), 0) = 0

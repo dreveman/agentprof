@@ -9,8 +9,13 @@ import {mergePiTraces, type MergeInput} from './merge.ts';
 export class Recording {
   private cancelled = false;
   cancelPublication(): void {this.cancelled = true;}
-  private constructor(readonly directory: string, readonly output: string, readonly owner: boolean) {}
-  static async create(outDir: string, base: string, outputPath?: string): Promise<Recording> {
+  private constructor(
+    readonly directory: string,
+    readonly output: string,
+    readonly owner: boolean,
+    readonly bootOffsetNs?: bigint,
+  ) {}
+  static async create(outDir: string, base: string, outputPath?: string, bootOffsetNs?: bigint): Promise<Recording> {
     const directory = join(outDir, '.recordings', base);
     const output = outputPath ?? join(outDir, `${base}.pftrace`);
     await mkdir(dirname(output), {recursive: true});
@@ -23,14 +28,18 @@ export class Recording {
       }
     }
     await mkdir(directory, {recursive: true, mode: 0o700});
-    await writeFile(join(directory, 'recording.json'), JSON.stringify({output}), {mode: 0o600, flag: 'wx'});
+    const metadata = bootOffsetNs === undefined ? {output} : {output, bootOffsetNs: bootOffsetNs.toString()};
+    await writeFile(join(directory, 'recording.json'), JSON.stringify(metadata), {mode: 0o600, flag: 'wx'});
     await writeFile(join(directory, 'active'), '', {mode: 0o600, flag: 'wx'});
-    return new Recording(directory, output, true);
+    return new Recording(directory, output, true, bootOffsetNs);
   }
   static async join(directory: string): Promise<Recording> {
-    const {output} = JSON.parse(await readFile(join(directory, 'recording.json'), 'utf8'));
+    const parsed = JSON.parse(await readFile(join(directory, 'recording.json'), 'utf8'));
+    const output = parsed.output;
     if (typeof output !== 'string' || !existsSync(join(directory, 'active'))) throw new Error('parent recording has stopped');
-    return new Recording(directory, output, false);
+    const bootOffsetNs = typeof parsed.bootOffsetNs === 'string' && /^-?\d+$/.test(parsed.bootOffsetNs)
+      ? BigInt(parsed.bootOffsetNs) : undefined;
+    return new Recording(directory, output, false, bootOffsetNs);
   }
   active(): boolean {return existsSync(join(this.directory, 'active'));}
   async close(): Promise<void> {if (this.owner) await rm(join(this.directory, 'active'), {force: true});}

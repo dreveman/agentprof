@@ -354,9 +354,9 @@ export function randomFlowId(used: Set<string>): bigint {
 }
 
 /** ClockSnapshot is intentionally the first packet and has no outer timestamp.
- * Events retain a high-resolution monotonic/source clock. BOOTTIME is the
- * per-machine bridge. REALTIME is the primary trace clock so independently
- * recorded files share an epoch, including with older Trace Processor versions. */
+ * Events always use CLOCK_BOOTTIME (primary trace clock) so local traces and
+ * companion system traces share one monotonic clock domain. CLOCK_REALTIME is
+ * emitted only inside ClockSnapshot for cross-machine alignment. */
 export function buildSnapshotPacket(args: {
   seqId: number;
   machineId: number;
@@ -365,14 +365,14 @@ export function buildSnapshotPacket(args: {
   boottimeNs: bigint;
   realtimeNs: bigint;
 }): Uint8Array {
-  const clocks = [{ clockId: args.sourceClockId, timestampNs: args.sourceNs }];
+  const clocks = [{ clockId: CLOCK_BOOTTIME, timestampNs: args.boottimeNs }];
   if (args.sourceClockId !== CLOCK_BOOTTIME) {
-    clocks.push({ clockId: CLOCK_BOOTTIME, timestampNs: args.boottimeNs });
+    clocks.push({ clockId: args.sourceClockId, timestampNs: args.sourceNs });
   }
   if (args.sourceClockId !== CLOCK_REALTIME) {
     clocks.push({ clockId: CLOCK_REALTIME, timestampNs: args.realtimeNs });
   }
-  const snapshot = buildClockSnapshot(clocks, CLOCK_REALTIME);
+  const snapshot = buildClockSnapshot(clocks, CLOCK_BOOTTIME);
   return framePacket(
     buildTracePacket({
       seqId: args.seqId,

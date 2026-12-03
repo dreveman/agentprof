@@ -316,16 +316,17 @@ for (const session of ['agent-a', 'agent-b']) {
   await copyFile(manifest.path, resolve(logicalDir, `${session}.pftrace`));
 }
 // A generic agent track can also have no process association at all.
-const {buildTracePacket, buildTrackDescriptor, buildTrackEvent, framePacket, CLOCK_REALTIME,
+const {buildTracePacket, buildTrackDescriptor, buildTrackEvent, framePacket, CLOCK_BOOTTIME,
   TRACK_EVENT_INSTANT} = await import('../packages/pi-tracing/extensions/pi-tracing/encoder.ts');
 const {buildSnapshotPacket} = await import('../packages/pi-tracing/extensions/pi-tracing/tracks.ts');
 const now = BigInt(Date.now()) * 1_000_000n;
+const bootNow = 100_000_000_000n;
 const packet = (fields: Parameters<typeof buildTracePacket>[0]) => framePacket(buildTracePacket({
-  timestampNs: now, clockId: CLOCK_REALTIME, seqId: 333, machineId: 101, ...fields,
+  timestampNs: bootNow, clockId: CLOCK_BOOTTIME, seqId: 333, machineId: 101, ...fields,
 }));
 await writeFile(resolve(logicalDir, 'unattached.pftrace'), Buffer.concat([
-  buildSnapshotPacket({seqId: 333, machineId: 101, sourceClockId: CLOCK_REALTIME,
-    sourceNs: now, realtimeNs: now, boottimeNs: now}),
+  buildSnapshotPacket({seqId: 333, machineId: 101, sourceClockId: CLOCK_BOOTTIME,
+    sourceNs: bootNow, realtimeNs: now, boottimeNs: bootNow}),
   packet({trackDescriptor: buildTrackDescriptor({uuid: 9001n, name: 'agentprof.capture'})}),
   packet({trackDescriptor: buildTrackDescriptor({uuid: 9002n, name: 'agent.lifecycle', parentUuid: 9001n})}),
   packet({trackEvent: buildTrackEvent({trackUuid: 9002n, type: TRACK_EVENT_INSTANT,
@@ -375,8 +376,8 @@ console.log('PASS annotation compatibility: legacy and short names in the same t
 // cyclic sessions. All captures share one real process to exercise that case too.
 const hierarchyPath = resolve(logicalDir, 'hierarchy.pftrace');
 const hierarchyPackets: Uint8Array[] = [
-  buildSnapshotPacket({seqId: 333, machineId: 101, sourceClockId: CLOCK_REALTIME,
-    sourceNs: now, realtimeNs: now, boottimeNs: now}),
+  buildSnapshotPacket({seqId: 333, machineId: 101, sourceClockId: CLOCK_BOOTTIME,
+    sourceNs: bootNow, realtimeNs: now, boottimeNs: bootNow}),
   packet({trackDescriptor: buildTrackDescriptor({uuid: 10000n,
     process: {pid: 8765, processName: 'shared-host', labels: []}})}),
 ];
@@ -394,7 +395,7 @@ const hierarchyCaptures = [
 ];
 for (const [i, c] of hierarchyCaptures.entries()) {
   const root = 10100n + BigInt(i) * 10n;
-  const ts = (offset: number) => now + BigInt(offset) * 1_000_000n;
+  const ts = (offset: number) => bootNow + BigInt(offset) * 1_000_000n;
   hierarchyPackets.push(
     packet({trackDescriptor: buildTrackDescriptor({uuid: root, name: 'agentprof.capture',
       parentUuid: 10000n, siblingMergeBehavior: 2})}),

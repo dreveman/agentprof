@@ -484,13 +484,19 @@ function nowSourceNs() {
 function realtimeNowNs() {
   return BigInt(Date.now()) * 1000000n;
 }
-function boottimeNsForPlatform(platform, realtimeNs, uptimeSeconds) {
+function boottimeNsForPlatform(platform, realtimeNs, uptimeSeconds, sourceNs) {
   if (platform !== "linux")
     return realtimeNs;
   if (!Number.isFinite(uptimeSeconds) || uptimeSeconds < 0) {
     throw new Error("system uptime clock unavailable");
   }
-  return BigInt(Math.round(uptimeSeconds * 1e9));
+  const uptimeNs = BigInt(Math.round(uptimeSeconds * 1e9));
+  if (sourceNs !== undefined) {
+    const diff = uptimeNs >= sourceNs ? uptimeNs - sourceNs : sourceNs - uptimeNs;
+    if (diff < 50000000n)
+      return sourceNs;
+  }
+  return uptimeNs;
 }
 function linuxUptimeReading(readText = () => readFileSync2("/proc/uptime", "utf8"), fallback = uptime) {
   try {
@@ -507,15 +513,18 @@ function captureClockReadings() {
   const boot = process.platform === "linux" ? linuxUptimeReading() : { seconds: 0, resolutionNs: 0n };
   const realtimeAfter = realtimeNowNs();
   const sourceAfter = nowSourceNs();
+  const sourceNs = sourceBefore + (sourceAfter - sourceBefore) / 2n;
   const realtimeNs = realtimeBefore + (realtimeAfter - realtimeBefore) / 2n;
+  const boottimeNs = boottimeNsForPlatform(process.platform, realtimeNs, boot.seconds, sourceNs);
   const samplingUncertainty = (sourceAfter - sourceBefore) / 2n;
   const realtimeDelta = realtimeAfter >= realtimeBefore ? realtimeAfter - realtimeBefore : realtimeBefore - realtimeAfter;
   const realtimeUncertainty = realtimeDelta / 2n;
-  const quantizationUncertainty = boot.resolutionNs + 1000000n;
+  const bootResolutionNs = process.platform === "linux" && boottimeNs === sourceNs ? 0n : boot.resolutionNs;
+  const quantizationUncertainty = bootResolutionNs + 1000000n;
   const uncertaintyNs = quantizationUncertainty + samplingUncertainty + realtimeUncertainty;
   return {
-    sourceNs: sourceBefore + (sourceAfter - sourceBefore) / 2n,
-    boottimeNs: boottimeNsForPlatform(process.platform, realtimeNs, boot.seconds),
+    sourceNs,
+    boottimeNs,
     realtimeNs,
     uncertaintyNs
   };
@@ -554,25 +563,40 @@ function attachContext(slice, snapshot, counters, at = slice.start) {
 
 // packages/agent-tracing/trace.ts
 var compareTime = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+function realtimeToBoottime(realtimeNs, clocks) {
+  if (!clocks.length)
+    throw new Error("Missing boot/realtime clock snapshot");
+  let chosen = clocks[0];
+  for (const snapshot of clocks) {
+    if (snapshot.realtimeNs <= realtimeNs)
+      chosen = snapshot;
+    else
+      break;
+  }
+  const boottime = realtimeNs + (chosen.boottimeNs - chosen.realtimeNs);
+  return boottime < 0n ? 0n : boottime;
+}
 function writeTrace(options) {
   if (!options.capture || !Number.isInteger(options.pid) || options.pid <= 0)
     throw new Error("Missing process/capture identity");
   if (!options.clocks.length)
     throw new Error("Missing boot/realtime clock snapshot");
+  const sortedClocks = [...options.clocks].sort((a, b) => compareTime(a.realtimeNs, b.realtimeNs));
+  const toBoot = (at) => realtimeToBoottime(at, sortedClocks);
   const uuid = (key) => fnv1a64(`${options.capture}:${key}`) || 1n;
   const seqId = Number(uuid("sequence") & 0xffffffffn) || 1;
   const packets = [];
   const packet = (data, at) => packets.push(framePacket(buildTracePacket({
     seqId,
     machineId: options.machineId,
-    ...at === undefined ? {} : { timestampNs: at, clockId: CLOCK_REALTIME },
+    ...at === undefined ? {} : { timestampNs: toBoot(at), clockId: CLOCK_BOOTTIME },
     ...data
   })));
-  for (const clock of options.clocks)
+  for (const clock of sortedClocks)
     packet({ clockSnapshot: buildClockSnapshot([
-      { clockId: CLOCK_REALTIME, timestampNs: clock.realtimeNs },
-      { clockId: CLOCK_BOOTTIME, timestampNs: clock.boottimeNs }
-    ], CLOCK_REALTIME) });
+      { clockId: CLOCK_BOOTTIME, timestampNs: clock.boottimeNs },
+      { clockId: CLOCK_REALTIME, timestampNs: clock.realtimeNs }
+    ], CLOCK_BOOTTIME) });
   const process2 = uuid("process");
   packet({ trackDescriptor: buildTrackDescriptor({ uuid: process2, process: {
     pid: options.pid,

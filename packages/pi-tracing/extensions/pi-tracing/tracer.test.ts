@@ -44,6 +44,8 @@ describe("pi-tracing recorder safety", () => {
   });
   test("BOOTTIME matches Perfetto's platform clock convention", () => {
     expect(boottimeNsForPlatform("linux", 99n, 1.25)).toBe(1_250_000_000n);
+    expect(boottimeNsForPlatform("linux", 99n, 1.25, 1_253_456_789n)).toBe(1_253_456_789n);
+    expect(boottimeNsForPlatform("linux", 99n, 100.25, 1_253_456_789n)).toBe(100_250_000_000n);
     expect(boottimeNsForPlatform("darwin", 99n, 1.25)).toBe(99n);
     expect(() => boottimeNsForPlatform("linux", 99n, Number.NaN)).toThrow();
   });
@@ -72,7 +74,7 @@ describe("pi-tracing recorder safety", () => {
     await first.recorder.stop("test");
   });
 
-  test("every packet carries one machine id and snapshots use REALTIME", async () => {
+  test("every packet carries one machine id, events use BOOTTIME, and snapshots bridge REALTIME", async () => {
     const machineId = 0x10203040;
     const item = await recorder("machine", machineId);
     expect((await item.recorder.start()).started).toBe(true);
@@ -85,10 +87,17 @@ describe("pi-tracing recorder safety", () => {
     const packets = tracePackets(new Uint8Array(await readFile(manifest!.path)));
     expect(packets.length).toBeGreaterThan(1);
     for (const packet of packets) {
-      const ids = decodeFields(packet)
+      const fields = decodeFields(packet);
+      const ids = fields
         .filter((field) => field.number === 98)
         .map((field) => Number(field.value));
       expect(ids).toEqual([machineId]);
+      const clockIds = fields
+        .filter((field) => field.number === 58)
+        .map((field) => Number(field.value));
+      if (clockIds.length > 0) {
+        expect(clockIds).toEqual([CLOCK_BOOTTIME]);
+      }
     }
 
     const snapshots = packets.flatMap((packet) =>
@@ -103,7 +112,7 @@ describe("pi-tracing recorder safety", () => {
         fields
           .filter((field) => field.number === 2)
           .map((field) => Number(field.value)),
-      ).toEqual([CLOCK_REALTIME]);
+      ).toEqual([CLOCK_BOOTTIME]);
       const clockIds = fields
         .filter((field) => field.number === 1 && field.bytes !== undefined)
         .map((field) =>
@@ -112,7 +121,6 @@ describe("pi-tracing recorder safety", () => {
               ?.value,
           ),
         );
-      expect(clockIds).toContain(CLOCK_PI_CUSTOM);
       expect(clockIds).toContain(CLOCK_BOOTTIME);
       expect(clockIds).toContain(CLOCK_REALTIME);
     }
