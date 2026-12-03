@@ -1,13 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 import m from 'mithril';
 import {Button, ButtonVariant} from '../../widgets/button';
+import {Card} from '../../widgets/card';
 import type {Trace} from '../../public/trace';
 import type {SqlValue} from '../../trace_processor/query_result';
-import {deltaInfo, type DeltaMode} from './baseline';
+import {deltaInfo, type DeltaKind, type DeltaMode, type MetricPolarity} from './baseline';
 import {navigate} from './navigation';
 
 type Row = Record<string, SqlValue>;
-interface Attrs {trace: Trace; latest?: Row[]; snapshots: Row[]; changes: Row[]; history: Row[]; compactions: Row[]; detailed?: boolean}
+export interface ContextBaselineData {
+  latest: Row[];
+  snapshots: Row[];
+  history: Row[];
+  compactions: Row[];
+}
+interface Attrs {
+  trace: Trace;
+  latest?: Row[];
+  snapshots: Row[];
+  changes: Row[];
+  history: Row[];
+  compactions: Row[];
+  detailed?: boolean;
+  baseline?: ContextBaselineData;
+  deltaMode?: DeltaMode;
+}
 const CATEGORIES: Record<string, [string, string]> = {
   system: ['System instructions', '#639bdb'], rules: ['Rules and memory', '#9274ce'],
   skills: ['Skills', '#cd77af'], tools: ['Tool definitions', '#3da9a1'],
@@ -40,17 +57,110 @@ function latestBreakdown(snapshots: Row[]): {sessions: number; breakdown: Record
   return {sessions: latest.size, breakdown, total};
 }
 
-function renderContextDelta(current: number, baseline: number | undefined, mode: DeltaMode): m.Children {
-  if (baseline === undefined || mode === 'off') return undefined;
-  const info = deltaInfo(current, baseline, 'tokens', mode, 'lower_is_better');
+function renderDeltaSpan(
+  current: number | undefined,
+  baseline: number | undefined,
+  kind: DeltaKind,
+  mode: DeltaMode,
+  polarity: MetricPolarity,
+  baselineTitle?: string,
+): m.Children {
+  if (current === undefined || baseline === undefined || mode === 'off') return undefined;
+  const info = deltaInfo(current, baseline, kind, mode, polarity);
   if (info === undefined) return undefined;
   const toneClass = info.tone === 'better' ? 'ap-delta--better' :
     info.tone === 'worse' ? 'ap-delta--worse' : undefined;
   return m('span.ap-delta', {
     className: toneClass,
-    title: `Baseline value: ${format(baseline)} estimated tokens`,
+    title: baselineTitle,
     'aria-label': `difference versus baseline: ${info.text}`,
   }, `${info.text} vs base`);
+}
+
+function renderContextDelta(current: number, baseline: number | undefined, mode: DeltaMode): m.Children {
+  return renderDeltaSpan(
+    current, baseline, 'tokens', mode, 'lower_is_better',
+    baseline !== undefined ? `Baseline value: ${format(baseline)} estimated tokens` : undefined,
+  );
+}
+
+function parallelBars(
+  current: number,
+  baseline: number,
+  scale: number,
+  title: string,
+  currentColor?: string,
+): m.Children {
+  if (!(scale > 0)) return undefined;
+  const curPct = Math.min(100, Math.max(0, current / scale * 100));
+  const basePct = Math.min(100, Math.max(0, baseline / scale * 100));
+  return m('.ap-cellbar.ap-cellbar--stacked.ap-compare-bars', {
+    title, role: 'img', 'aria-label': title,
+  },
+    m('.ap-cellbar__track', m('.ap-cellbar__fill', {
+      style: {width: `${curPct.toFixed(1)}%`, ...(currentColor ? {background: currentColor} : {})},
+    })),
+    m('.ap-cellbar__track', m('.ap-cellbar__fill.ap-cellbar__fill--baseline', {
+      style: {width: `${basePct.toFixed(1)}%`},
+    })));
+}
+
+interface SessionSeries {
+  captureId: number;
+  samples: Row[];
+  totals: Row[];
+  compactions: Row[];
+  start: number;
+  end: number;
+  peak: number;
+}
+
+function extractSessionSeries(
+  latest: Row[],
+  snapshots: Row[],
+  history: Row[],
+  compactions: Row[],
+  preferredCaptureId?: number,
+): SessionSeries | undefined {
+  const sessions = new Map<number, Row>();
+  for (const row of [...latest, ...history, ...snapshots]) sessions.set(n(row.capture_id), row);
+  if (!sessions.size) return undefined;
+  let captureId = preferredCaptureId !== undefined && sessions.has(preferredCaptureId) ? preferredCaptureId : undefined;
+  if (captureId === undefined) {
+    const primary = [...sessions.values()].find(r => n(r.capture_id) === n(r.root_capture_id));
+    captureId = primary ? n(primary.capture_id) : sessions.keys().next().value!;
+  }
+  const retained = snapshots.filter(s => n(s.capture_id) === captureId);
+  const samples = retained.length ? retained : latest.filter(s => n(s.capture_id) === captureId);
+  const totals = history.filter(s => n(s.capture_id) === captureId);
+  const compact = compactions.filter(s => n(s.capture_id) === captureId);
+  const points = samples.length ? samples : totals;
+  const all = [...points, ...totals];
+  const start = all.length ? Math.min(...all.map(s => n(s.ts))) : 0;
+  const end = all.length ? Math.max(...all.map(s => n(s.ts))) : 0;
+  const peak = all.length
+    ? Math.max(0, ...all.map(s => Math.max(n(s.estimated_tokens), n(s.reported_tokens), n(s.tokens))))
+    : 0;
+  return {captureId, samples, totals, compactions: compact, start, end, peak};
+}
+
+function baselineReferenceSample(
+  base: SessionSeries | undefined,
+  selected: Row | undefined,
+  samples: Row[],
+  curStart: number,
+): {sample?: Row; label: string} {
+  if (!base || base.samples.length === 0) return {label: 'Baseline'};
+  const isLatest = selected === undefined || selected === samples.at(-1);
+  if (isLatest) return {sample: base.samples.at(-1), label: 'Baseline'};
+  const relT = Math.max(0, n(selected.ts) - curStart);
+  let match = base.samples[0];
+  for (const candidate of base.samples) {
+    if (n(candidate.ts) - base.start <= relT) match = candidate;
+    else break;
+  }
+  const matchSec = Math.max(0, (n(match.ts) - base.start) / 1e9).toFixed(2);
+  return {sample: match, label: `Baseline (${matchSec} s)`};
 }
 
 export function contextSummary(
@@ -111,7 +221,7 @@ export class ContextView implements m.ClassComponent<Attrs> {
   private readonly expanded = new Set<string>();
 
   view({attrs}: m.CVnode<Attrs>): m.Children {
-    const {trace, latest = [], snapshots, changes, history, compactions, detailed} = attrs;
+    const {trace, latest = [], snapshots, changes, history, compactions, detailed, baseline, deltaMode = 'both'} = attrs;
     const sessions = new Map<number, Row>();
     for (const row of [...latest, ...history, ...snapshots]) sessions.set(n(row.capture_id), row);
     if (!sessions.size) return m('p.ap-muted', 'Context usage was not recorded.');
@@ -126,14 +236,26 @@ export class ContextView implements m.ClassComponent<Attrs> {
     const compact = compactions.filter(s => n(s.capture_id) === this.capture);
     const selected = samples.find(s => n(s.event_id) === this.selected) ?? samples.at(-1);
     const points = samples.length ? samples : totals;
-    const start = points.length ? Math.min(...[...points, ...totals].map(s => n(s.ts))) : 0, end = points.length ? Math.max(...[...points, ...totals].map(s => n(s.ts))) : 0;
-    const peak = Math.max(1, ...[...points, ...totals].map(s => Math.max(n(s.estimated_tokens), n(s.reported_tokens), n(s.tokens))));
+    const allCur = [...points, ...totals];
+    const start = allCur.length ? Math.min(...allCur.map(s => n(s.ts))) : 0;
+    const end = allCur.length ? Math.max(...allCur.map(s => n(s.ts))) : 0;
+    const curPeak = allCur.length
+      ? Math.max(0, ...allCur.map(s => Math.max(n(s.estimated_tokens), n(s.reported_tokens), n(s.tokens))))
+      : 0;
+    const baseSeries = baseline
+      ? extractSessionSeries(baseline.latest, baseline.snapshots, baseline.history, baseline.compactions)
+      : undefined;
+    const curDuration = Math.max(0, end - start);
+    const baseDuration = baseSeries ? Math.max(0, baseSeries.end - baseSeries.start) : 0;
+    const spanDuration = Math.max(curDuration, baseDuration);
+    const peak = Math.max(1, curPeak, baseSeries?.peak ?? 0);
     const max = peak * 1.15;
-    const x = (ts: SqlValue | undefined) => end > start ? 40 + (n(ts) - start) / (end - start) * 920 : 500;
+    const xRel = (relNs: number) => spanDuration > 0 ? 40 + relNs / spanDuration * 920 : 500;
+    const x = (ts: SqlValue | undefined) => xRel(n(ts) - start);
     const y = (tokens: number) => 175 - tokens / max * 155;
-    const steps = (rows: Row[], field: string) => rows.flatMap((s, i) => {
-      const right = i + 1 < rows.length ? x(rows[i + 1].ts) : x(s.ts);
-      return [`${x(s.ts)},${y(n(s[field]))}`, `${right},${y(n(s[field]))}`];
+    const steps = (rows: Row[], field: string, origin = start) => rows.flatMap((s, i) => {
+      const right = i + 1 < rows.length ? xRel(n(rows[i + 1].ts) - origin) : xRel(n(s.ts) - origin);
+      return [`${xRel(n(s.ts) - origin)},${y(n(s[field]))}`, `${right},${y(n(s[field]))}`];
     }).join(' ');
     const keys = [...new Set(samples.flatMap(s => Object.keys(categories(s))))];
     const series = (key: string): string => {
@@ -147,9 +269,29 @@ export class ContextView implements m.ClassComponent<Attrs> {
       }
       return [...upper, ...lower].join(' ');
     };
+    const baseLineRows = baseSeries ? (baseSeries.totals.length ? baseSeries.totals : baseSeries.samples) : [];
+    const baseLineField = baseSeries && baseSeries.totals.length ? 'tokens' : 'estimated_tokens';
+    const baseLastPoint = baseLineRows.at(-1);
+    const baseRefInfo = baselineReferenceSample(baseSeries, selected, samples, start);
+    const baseRef = baseRefInfo.sample;
     const breakdown = selected ? categories(selected) : {};
+    const baseBreakdown = baseRef ? categories(baseRef) : {};
     const limit = n(selected?.window_tokens), estimate = n(selected?.estimated_tokens);
+    const baseLimit = n(baseRef?.window_tokens), baseEstimate = n(baseRef?.estimated_tokens);
+    const hasBaseSample = baseRef !== undefined && baseEstimate > 0;
     const sorted = Object.entries(breakdown).sort((a, b) => b[1] - a[1]);
+    const baseSorted = hasBaseSample
+      ? Object.entries(baseBreakdown).filter(([, amount]) => amount > 0).sort((a, b) => b[1] - a[1])
+      : [];
+    const comparedCategories: [string, number, number][] = hasBaseSample
+      ? [...new Set([...Object.keys(breakdown), ...Object.keys(baseBreakdown)])]
+        .map((k): [string, number, number] => [k, breakdown[k] ?? 0, baseBreakdown[k] ?? 0])
+        .filter(([, cur, base]) => cur > 0 || base > 0)
+        .sort((a, b) => Math.max(b[1], b[2]) - Math.max(a[1], a[2]))
+      : [];
+    const maxCategoryTokens = comparedCategories.length
+      ? Math.max(1, ...comparedCategories.map(([, cur, base]) => Math.max(cur, base)))
+      : 1;
     const additions = changes.filter(c => n(c.capture_id) === this.capture &&
       (!this.category || c.category === this.category) && (!this.selectedOnly || n(c.snapshot_id) === n(selected?.event_id)) &&
       (this.allChanges || (!n(c.baseline) && n(c.delta_tokens) > 0)))
@@ -157,11 +299,72 @@ export class ContextView implements m.ClassComponent<Attrs> {
       .slice(0, detailed ? 100 : 5);
     const quality = selected?.basis === 'native-summary' ? 'Harness estimates' : selected?.basis === 'native-bytes/4' ? 'Request text estimates (bytes ÷ 4)' : 'Text estimates (characters ÷ 4)';
     const transcript = selected?.stage === 'transcript-observed';
+    const curLatestTotal = selected ? estimate : (totals.length ? n(totals.at(-1)?.tokens) : undefined);
+    const baseLatestTotal = baseRef ? baseEstimate
+      : (baseSeries && baseSeries.totals.length ? n(baseSeries.totals.at(-1)?.tokens) : undefined);
+    const curShare = limit > 0 ? estimate / limit : undefined;
+    const baseShare = baseLimit > 0 ? baseEstimate / baseLimit : undefined;
+    const sameWindow = limit > 0 && baseLimit > 0 && limit === baseLimit;
+    const compareCards = baseSeries !== undefined && m('.ap-headline-row.ap-context-compare-row',
+      m(Card, {className: 'ap-headline-metric'},
+        m('.ap-headline-label', 'Peak context'),
+        m('strong', `${format(curPeak)} tokens`),
+        baseSeries.peak > 0 && parallelBars(curPeak, baseSeries.peak, Math.max(curPeak, baseSeries.peak),
+          `Peak ${format(curPeak)} vs baseline ${format(baseSeries.peak)} tokens`),
+        renderDeltaSpan(curPeak, baseSeries.peak, 'tokens', deltaMode, 'lower_is_better',
+          `Baseline peak: ${format(baseSeries.peak)} tokens`)),
+      m(Card, {className: 'ap-headline-metric'},
+        m('.ap-headline-label', selected === samples.at(-1) ? 'Latest context' : 'Selected context'),
+        m('strong', curLatestTotal !== undefined ? `${format(curLatestTotal)} tokens` : 'Not recorded'),
+        curLatestTotal !== undefined && baseLatestTotal !== undefined &&
+          parallelBars(curLatestTotal, baseLatestTotal, Math.max(curLatestTotal, baseLatestTotal),
+            `${format(curLatestTotal)} vs baseline ${format(baseLatestTotal)} tokens`),
+        renderDeltaSpan(curLatestTotal, baseLatestTotal, 'tokens', deltaMode, 'lower_is_better',
+          baseLatestTotal !== undefined ? `Baseline: ${format(baseLatestTotal)} tokens` : undefined)),
+      m(Card, {className: 'ap-headline-metric'},
+        m('.ap-headline-label', 'Window usage'),
+        m('strong', curShare !== undefined ? `${(curShare * 100).toFixed(1)}%` : 'Not recorded'),
+        curShare !== undefined && sameWindow && baseShare !== undefined &&
+          parallelBars(curShare, baseShare, 1,
+            `${(curShare * 100).toFixed(1)}% vs baseline ${(baseShare * 100).toFixed(1)}% of ${format(limit)}-token window`),
+        curShare !== undefined && baseShare !== undefined && !sameWindow && deltaMode !== 'off'
+          ? m('span.ap-delta', {title: `Current window: ${format(limit)}, baseline window: ${format(baseLimit)}`}, 'different windows')
+          : sameWindow ? renderDeltaSpan(curShare, baseShare, 'share', deltaMode, 'lower_is_better',
+            baseShare !== undefined ? `Baseline: ${(baseShare * 100).toFixed(1)}%` : undefined) : undefined),
+      m(Card, {className: 'ap-headline-metric'},
+        m('.ap-headline-label', 'Compactions'),
+        m('strong', String(compact.length)),
+        renderDeltaSpan(compact.length, baseSeries.compactions.length, 'count', deltaMode, 'lower_is_better',
+          `Baseline compactions: ${baseSeries.compactions.length}`)),
+    );
+    const capacityScale = hasBaseSample ? Math.max(1, estimate, baseEstimate) : Math.max(1, limit, estimate);
+    const capacityBar = (entries: [string, number][], barTotal: number, ariaLabel: string) =>
+      m('.ap-context-capacity', {
+        role: 'img',
+        'aria-label': ariaLabel,
+        style: hasBaseSample && barTotal < capacityScale
+          ? {width: `${Math.max(2, barTotal / capacityScale * 100).toFixed(1)}%`}
+          : undefined,
+      }, entries.map(([k, amount]) => m('span', {
+        style: {width: `${amount / (hasBaseSample ? Math.max(1, barTotal) : capacityScale) * 100}%`, background: CATEGORIES[k]?.[1] ?? '#979a9e'},
+        title: `${CATEGORIES[k]?.[0] ?? k}: ${format(amount)} estimated tokens`,
+      })));
     return m('.ap-context',
+      compareCards,
       m('.ap-context-controls',
-        m('label', 'Session ', m('select', {value: this.capture, 'aria-label': 'Context session', onchange: (e: Event) => {
-          this.capture = Number((e.target as HTMLSelectElement).value); this.selected = undefined;
-        }}, [...sessions.entries()].map(([id, s]) => m('option', {value: id},
+        m('label', 'Session ', m('select', {
+          value: String(this.capture),
+          'aria-label': 'Context session',
+          onupdate: ({dom}) => {
+            const el = dom as HTMLSelectElement;
+            if (this.capture !== undefined && el.value !== String(this.capture)) {
+              el.value = String(this.capture);
+            }
+          },
+          onchange: (e: Event) => {
+            this.capture = Number((e.target as HTMLSelectElement).value); this.selected = undefined;
+          },
+        }, [...sessions.entries()].map(([id, s]) => m('option', {value: String(id), selected: id === this.capture},
           `${s.harness ? `${s.harness} · ` : ''}${String(s.session).slice(0, 20)}${String(s.session).length > 20 ? '…' : ''}${n(s.root_capture_id) !== id ? ' · subagent' : ''}`)))),
         selected && m('span.ap-muted', `${quality} · ${selected.coverage === 'complete' ? 'Complete' : 'Partial attribution'}`)),
       !retained.length && samples.length > 0 && m('p.ap-muted', 'Only the latest sample is shown for this session; older detail is outside the bounded overview.'),
@@ -173,6 +376,15 @@ export class ContextView implements m.ClassComponent<Attrs> {
         points.some(s => n(s.window_tokens) > 0 && n(s.window_tokens) <= max) && m('polyline', {points: points.map(s => `${x(s.ts)},${y(n(s.window_tokens))}`).join(' '), fill: 'none', stroke: 'currentColor', 'stroke-dasharray': '5 4', opacity: 0.45}),
         totals.length > 0 && m('polyline', {points: steps(totals, 'tokens'), fill: 'none', stroke: 'currentColor', 'stroke-width': 2,
           opacity: 0.7}),
+        baseSeries && baseLineRows.length > 1 && m('polyline.ap-context-chart__baseline-line', {
+          points: steps(baseLineRows, baseLineField, baseSeries.start),
+          fill: 'none', stroke: '#22c55e', 'stroke-width': 2.5, 'stroke-dasharray': '6 3', opacity: 0.95,
+        }),
+        baseSeries && baseLastPoint && m('circle.ap-context-chart__baseline-dot', {
+          cx: xRel(n(baseLastPoint.ts) - baseSeries.start),
+          cy: y(n(baseLastPoint[baseLineField])),
+          r: 4, fill: '#22c55e',
+        }, m('title', `Baseline: ${format(baseLastPoint[baseLineField])} tokens at ${((n(baseLastPoint.ts) - baseSeries.start) / 1e9).toFixed(2)} s`)),
         compact.filter(c => n(c.ts) >= start && n(c.ts) <= end).map(c => m('line', {x1: x(c.ts), x2: x(c.ts), y1: 20, y2: 175,
           stroke: 'currentColor', 'stroke-dasharray': '2 4'}, m('title', 'Compaction'))),
         samples.map(s => m('g', {onclick: () => {this.selected = n(s.event_id);}, role: 'button', tabindex: 0,
@@ -182,21 +394,44 @@ export class ContextView implements m.ClassComponent<Attrs> {
           m('circle', {cx: x(s.ts), cy: y(n(s.estimated_tokens)), r: 12, fill: 'transparent'},
             m('title', `${format(s.estimated_tokens)} estimated tokens · ${((n(s.ts) - start) / 1e9).toFixed(2)} s`)))),
         m('text', {x: 40, y: 200, fill: 'currentColor'}, '0 s'),
-        m('text', {x: 960, y: 200, 'text-anchor': 'end', fill: 'currentColor'}, `${((end - start) / 1e9).toFixed(2)} s`),
+        m('text', {x: 960, y: 200, 'text-anchor': 'end', fill: 'currentColor'}, `${(spanDuration / 1e9).toFixed(2)} s`),
         m('text', {x: 40, y: 14, fill: 'currentColor'}, `${Math.round(max).toLocaleString('en-US')} tokens`)),
-      m('p.ap-muted', 'Line: recorded total context. Colors: estimated composition. Chart scaled to observed usage.'),
+      m('p.ap-muted', baseSeries && baseLineRows.length > 0
+        ? 'Solid line: current total context. Green dashed line: baseline total context (aligned at t = 0 s). Colors: current estimated composition.'
+        : 'Line: recorded total context. Colors: estimated composition. Chart scaled to observed usage.'),
       selected && [
-        m('.ap-context-heading', m('strong', `${format(selected.estimated_tokens)} estimated tokens${limit ? ` of ${format(limit)} (${(estimate / limit * 100).toFixed(1)}%)` : ''}`),
+        m('.ap-context-heading',
+          m('.ap-compare-headline',
+            m('strong', `${format(selected.estimated_tokens)} estimated tokens${limit ? ` of ${format(limit)} (${(estimate / limit * 100).toFixed(1)}%)` : ''}`),
+            hasBaseSample && renderContextDelta(estimate, baseEstimate, deltaMode)),
           eventLink(trace, n(selected.event_id), selected.stage === 'capture-start' ? 'Capture' : selected.stage === 'post-compaction' ? 'Compaction' : selected.stage === 'transcript-observed' ? 'Response' : 'Request')),
         selected.reported_tokens !== null && selected.reported_tokens !== undefined && m('p.ap-muted', `${format(selected.reported_tokens)} reported request input tokens. Category estimates may differ.`),
         selected.effective_window_tokens !== null && selected.effective_window_tokens !== undefined && n(selected.effective_window_tokens) !== limit && m('p.ap-muted', `Effective compaction window: ${format(selected.effective_window_tokens)} tokens.`),
         selected.compact_threshold_tokens !== null && selected.compact_threshold_tokens !== undefined && m('p.ap-muted', `Compaction threshold: ${format(selected.compact_threshold_tokens)} tokens.`),
-        m('.ap-context-capacity', {role: 'img', 'aria-label': 'Estimated context composition'}, sorted.map(([k, amount]) => m('span', {
-          style: {width: `${amount / Math.max(1, limit, estimate) * 100}%`, background: CATEGORIES[k]?.[1] ?? '#979a9e'},
-          title: `${CATEGORIES[k]?.[0] ?? k}: ${format(amount)} estimated tokens` }))),
-        m('.ap-context-legend', sorted.map(([k, amount]) => m('.ap-context-category',
-          m('i', {style: {background: CATEGORIES[k]?.[1] ?? '#979a9e'}}), m('span', CATEGORIES[k]?.[0] ?? k),
-          m('strong', format(amount)), m('span.ap-muted', limit ? `${(amount / limit * 100).toFixed(1)}%` : '')))),
+        hasBaseSample ? m('.ap-compare-bars-stack',
+          m('.ap-compare-bar-row',
+            m('span.ap-compare-bar-row__label', 'Current'),
+            m('.ap-compare-bar-row__track', capacityBar(sorted, estimate, 'Estimated context composition')),
+            m('span.ap-compare-bar-row__value', format(estimate))),
+          m('.ap-compare-bar-row.ap-compare-bar-row--baseline',
+            m('span.ap-compare-bar-row__label', m('span.ap-baseline-swatch', {'aria-hidden': 'true'}), baseRefInfo.label),
+            m('.ap-compare-bar-row__track', capacityBar(baseSorted, baseEstimate, 'Baseline estimated context composition')),
+            m('span.ap-compare-bar-row__value', format(baseEstimate))))
+          : capacityBar(sorted, estimate, 'Estimated context composition'),
+        hasBaseSample
+          ? m('.ap-context-legend', comparedCategories.map(([k, amount, baseAmount]) => m('.ap-context-category.ap-context-category--compare',
+            m('.ap-context-category__row',
+              m('i', {style: {background: CATEGORIES[k]?.[1] ?? '#979a9e'}}),
+              m('span', CATEGORIES[k]?.[0] ?? k),
+              m('strong', format(amount)),
+              m('span.ap-muted', limit ? `${(amount / limit * 100).toFixed(1)}%` : `${(amount / Math.max(1, estimate) * 100).toFixed(1)}%`)),
+            parallelBars(amount, baseAmount, maxCategoryTokens,
+              `${CATEGORIES[k]?.[0] ?? k}: ${format(amount)} vs baseline ${format(baseAmount)} tokens`,
+              CATEGORIES[k]?.[1] ?? '#979a9e'),
+            renderContextDelta(amount, baseAmount, deltaMode))))
+          : m('.ap-context-legend', sorted.map(([k, amount]) => m('.ap-context-category',
+            m('i', {style: {background: CATEGORIES[k]?.[1] ?? '#979a9e'}}), m('span', CATEGORIES[k]?.[0] ?? k),
+            m('strong', format(amount)), m('span.ap-muted', limit ? `${(amount / limit * 100).toFixed(1)}%` : '')))),
         n(selected.omitted_changes) > 0 && m('p.ap-muted', `${format(selected.omitted_changes)} smaller item changes omitted; category totals include them.`),
       ],
       m('.ap-context-heading', m('h3', this.allChanges ? 'Recorded changes' : 'Largest additions'), detailed &&

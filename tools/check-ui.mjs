@@ -1103,7 +1103,32 @@ try {
     await page.getByRole('menuitemradio', {name: profilePattern}).click();
     await page.locator('.ap-context-chart polygon').first().waitFor();
     assert.ok(await page.locator('.ap-context-category').count() > 0, 'Every harness exposes measured composition');
+    const selectedLabel = await page.getByLabel('Context session', {exact: true})
+      .evaluate(el => el.selectedOptions[0]?.textContent?.trim() ?? '');
+    assert.ok(selectedLabel.length > 0, 'Context session selector keeps an active option after profile switch');
   }
+  // Comparing on the Context tab shows headline deltas, baseline trajectory overlay, and parallel category bars.
+  await page.getByRole('button', {name: 'Set as baseline'}).click();
+  await page.locator('#agentprof-profile').click();
+  await page.getByRole('menuitemradio', {name: /Profile 2/}).click();
+  await page.locator('.ap-context-compare-row').waitFor({timeout: 60000});
+  await page.locator('.ap-context-chart__baseline-line').waitFor({timeout: 60000});
+  assert.equal(await page.locator('.ap-context-compare-row .ap-headline-metric').count(), 4);
+  assert.equal(await page.locator('.ap-context .ap-compare-bars-stack .ap-context-capacity').count(), 2);
+  assert.ok(await page.locator('.ap-context-category--compare').count() > 0, 'Context categories show parallel comparison bars');
+  assert.ok(await page.locator('.ap-context .ap-delta--better').count() > 0, 'Context comparison shows green better deltas');
+  assert.ok(await page.locator('.ap-context .ap-delta--worse').count() > 0, 'Context comparison shows red worse deltas');
+  for (const width of [1440, 1024, 768, 480]) {
+    await page.setViewportSize({width, height: 1000});
+    const extra = await page.locator('.ap-context').evaluate(el => el.scrollWidth - el.clientWidth);
+    assert.ok(extra <= 1, `Context comparison fits ${width}px without horizontal scrolling`);
+  }
+  await page.setViewportSize({width: 1440, height: 1000});
+  await page.getByRole('button', {name: 'Clear baseline'}).click();
+  await page.locator('.ap-baseline-bar').waitFor({state: 'detached'});
+  await page.locator('#agentprof-profile').click();
+  await page.getByRole('menuitemradio', {name: /Profile 1/}).click();
+  await page.locator('.ap-context-chart polygon').first().waitFor();
   await page.getByLabel('Context category', {exact: true}).selectOption('results');
   await page.getByLabel('Context order', {exact: true}).selectOption('time');
   await page.getByLabel('Selected observation only').check();

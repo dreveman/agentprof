@@ -429,7 +429,7 @@
   .ap-compare-headline__value {font-size: var(--pf-font-size-l); font-weight: 600; font-variant-numeric: tabular-nums;}
   .ap-compare-headline .ap-delta {display: inline;}
   .ap-compare-bars-stack {display: flex; flex-direction: column; gap: 6px; min-width: 0;}
-  .ap-compare-bar-row {display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0;}
+  .ap-compare-bar-row {display: grid; grid-template-columns: minmax(74px, auto) minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0;}
   .ap-compare-bar-row__label {display: inline-flex; align-items: center; gap: 6px; font-size: var(--pf-font-size-s); color: var(--pf-color-text-muted); white-space: nowrap;}
   .ap-compare-bar-row__track {min-width: 0;}
   .ap-compare-bar-row__value {font-size: var(--pf-font-size-s); font-variant-numeric: tabular-nums; color: var(--pf-color-text-muted); white-space: nowrap;}
@@ -462,7 +462,7 @@
     .ap-table-scroll .ap-cellbar--stacked, .ap-table-scroll .ap-rate {width: min(112px, 100%); margin-left: 0;}
     .ap-table-scroll .ap-window-cell {min-width: 0; width: min(140px, 100%);}
   }
-  @container agentprof-overview (max-width: 1068px) {.ap-headline-row {grid-template-columns: repeat(2, minmax(0, 1fr));}}
+  @container agentprof-overview (max-width: 1068px) {.ap-headline-row, .ap-context-compare-row {grid-template-columns: repeat(2, minmax(0, 1fr));}}
   @container agentprof-overview (min-width: 1019px) {
     .ap-session-table > tbody > .ap-session-row--expanded > td {border-bottom: 0;}
   }
@@ -483,7 +483,7 @@
     .ap-session-table > tbody > .ap-session-row {grid-template-columns: minmax(0, 1fr);}
     .ap-session-details > .ap-session-fact:first-child {grid-column: 1 / -1;}
   }
-  @container agentprof-overview (max-width: 768px) {.ap-inner {width: 100%;} .ap-header, .ap-content {padding: 16px;} .ap-tabs > .pf-tab-strip {padding-inline: 10px;} .ap-headline-row {grid-template-columns: 1fr;}}
+  @container agentprof-overview (max-width: 768px) {.ap-inner {width: 100%;} .ap-header, .ap-content {padding: 16px;} .ap-tabs > .pf-tab-strip {padding-inline: 10px;} .ap-headline-row, .ap-context-compare-row {grid-template-columns: 1fr;}}
 }
 
 .ap-profile-menu .pf-menu {max-width: min(36rem, 90vw); max-height: min(24rem, 60vh); overflow: auto;}
@@ -499,6 +499,7 @@
 
 .ap-context {
   min-width: 0;
+  .ap-context-compare-row { margin: 4px 0 12px; }
   .ap-context-controls, .ap-context-heading {
     display: flex;
     align-items: center;
@@ -535,6 +536,19 @@
     > span:first-of-type { flex: 1; }
     strong { font-weight: 500; }
     .ap-muted { min-width: 42px; text-align: right; }
+  }
+  .ap-context-category--compare {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    .ap-context-category__row {
+      display: flex; align-items: center; gap: 8px; min-width: 0;
+      > span:first-of-type { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    }
+    .ap-compare-bars {
+      width: 100%; min-width: 0; max-width: none; margin-left: 0;
+    }
+    .ap-delta { display: block; margin-left: 0; }
   }
   .ap-context-table { width: 100%; table-layout: fixed; }
   .ap-context-table th:first-child { width: 40%; }
