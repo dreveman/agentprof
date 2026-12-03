@@ -551,7 +551,7 @@ export class Overview implements m.ClassComponent<Attrs> {
       return undefined;
     }
     const entry = this.ensureProfileCache(this.baselineCaptureId);
-    if (this.tab === 'Summary' || this.tab === 'Turns' || this.tab === 'Tools') {
+    if (this.tab === 'Summary' || this.tab === 'Turns' || this.tab === 'Tools' || this.tab === 'Context') {
       entry.loader.open(this.tab);
     }
     return entry.data;
@@ -808,11 +808,21 @@ export class Overview implements m.ClassComponent<Attrs> {
     return render(state.rows);
   }
 
-  private context(trace: Trace): m.Children {
+  private context(trace: Trace, baselineData?: Partial<Record<Section, State>>): m.Children {
+    const baseline = baselineData && (baselineData.context_latest?.rows || baselineData.context_snapshots?.rows ||
+      baselineData.context_history?.rows) ? {
+        latest: baselineData.context_latest?.rows ?? [],
+        snapshots: baselineData.context_snapshots?.rows ?? [],
+        history: baselineData.context_history?.rows ?? [],
+        compactions: baselineData.context_compactions?.rows ?? [],
+      } : undefined;
     return this.section('context_latest', latest => this.section('context_snapshots', snapshots =>
       this.section('context_changes', changes => this.section('context_history', history =>
         this.section('context_compactions', compactions =>
-          m(ContextView, {trace, latest, snapshots, changes, history, compactions, detailed: true}), true), true), true), true), true);
+          m(ContextView, {
+            trace, latest, snapshots, changes, history, compactions,
+            detailed: true, baseline, deltaMode: this.deltaMode,
+          }), true), true), true), true), true);
   }
 
   private card(title: string, description: string, body: m.Children, tab?: Tab): m.Children {
@@ -1520,7 +1530,7 @@ export class Overview implements m.ClassComponent<Attrs> {
               return this.table(mergedRows, columns, trace, true, undefined, undefined, 'slow', 100, 'calls');
             })),
         ] : this.tab === 'Context' ? this.card('Context over time',
-          'Inspect up to the latest 2,000 observations and 500 largest item changes. The timeline retains all data.', this.context(trace))
+          'Inspect up to the latest 2,000 observations and 500 largest item changes. The timeline retains all data.', this.context(trace, baselineData))
           : this.tab === 'System' ? [
             this.card('Companion system overview', `Host and OS process telemetry aligned to ${scope}. Missing data sources remain Not recorded rather than zero.`,
               this.section('system_summary', ([sys]) => {
