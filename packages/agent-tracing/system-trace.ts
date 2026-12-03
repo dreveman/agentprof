@@ -106,6 +106,7 @@ export interface StartSystemTraceResult {
   warning?: string;
 }
 
+const TRUE_VALUES = new Set(['1', 'true', 'on', 'yes']);
 const FALSE_VALUES = new Set(['0', 'false', 'off', 'no']);
 const TRACEFS_CANDIDATES = ['/sys/kernel/tracing', '/sys/kernel/debug/tracing'];
 
@@ -115,6 +116,15 @@ export function systemTraceEnabled(env: NodeJS.ProcessEnv = process.env): boolea
   const raw = env.AGENTPROF_SYSTEM_TRACE?.trim().toLowerCase();
   if (!raw) return true;
   return !FALSE_VALUES.has(raw);
+}
+
+/** CPU callstack sampling via linux.perf is opt-in (AGENTPROF_SYSTEM_TRACE_PERF=1
+ * or --profile-cpu) to avoid per-CPU unwinding overhead and trace bloat when
+ * scheduling and resource counters suffice. */
+export function systemTracePerfEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.AGENTPROF_SYSTEM_TRACE_PERF?.trim().toLowerCase();
+  if (!raw) return false;
+  return TRUE_VALUES.has(raw);
 }
 
 /** Derive the companion system trace path next to an agent trace path. */
@@ -254,7 +264,9 @@ export function probeSystemTraceCapabilities(deps: ProbeDependencies = {}): Syst
     // Procfs entry unavailable.
   }
   const uid = (deps.getuid ?? process.getuid)?.();
-  const perfAvailable = uid === 0 || (perfEventParanoid !== null && perfEventParanoid <= 1);
+  // Perfetto's traced_perf opens per-CPU perf_event_open handles, which require
+  // root (CAP_PERFMON) or perf_event_paranoid <= 0 on Linux.
+  const perfAvailable = uid === 0 || (perfEventParanoid !== null && perfEventParanoid <= 0);
   return {
     supported: true,
     platform,
@@ -402,7 +414,10 @@ export function resolveTiers(
 export async function startSystemTrace(options: StartSystemTraceOptions = {}): Promise<StartSystemTraceResult> {
   const env = options.env ?? process.env;
   const capabilities = probeSystemTraceCapabilities({env, cwd: options.cwd});
-  const tiers = resolveTiers(capabilities, {enableIo: options.enableIo, enablePerf: options.enablePerf});
+  const tiers = resolveTiers(capabilities, {
+    enableIo: options.enableIo,
+    enablePerf: options.enablePerf ?? systemTracePerfEnabled(env),
+  });
   if (!capabilities.supported || !capabilities.collector) {
     return {started: false, capabilities, tiers, warning: capabilities.reason};
   }
@@ -612,7 +627,10 @@ export function startDetachedSystemTraceSync(
     };
   }
   const capabilities = probeSystemTraceCapabilities({env, cwd: options.cwd});
-  const tiers = resolveTiers(capabilities, {enableIo: options.enableIo, enablePerf: options.enablePerf});
+  const tiers = resolveTiers(capabilities, {
+    enableIo: options.enableIo,
+    enablePerf: options.enablePerf ?? systemTracePerfEnabled(env),
+  });
   if (!capabilities.supported || !capabilities.collector) {
     return {started: false, tiers, warning: capabilities.reason};
   }

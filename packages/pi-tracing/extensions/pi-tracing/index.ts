@@ -764,17 +764,31 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("context", (event, ctx) => {
     withSession(ctx, (state) => {
+      const track = mainThreadTrack();
+      const span = track !== null ? state.recorder.beginSlice({
+        cat: "agent", trackUuid: track, name: "context-accounting",
+        annotations: { "kind": "thread-work" },
+      }) : null;
       const messages = (event as { messages?: unknown }).messages;
       // This is the count observed by our context hook, before later handlers
       // may transform the transcript. Reuse it for retries of this context.
       state.contextMessages = Array.isArray(messages) ? messages.length : undefined;
       state.contextItems = transcriptItems(messages);
+      if (span !== null) state.recorder.emitEnd(span);
     });
   });
 
   // The full context hook includes system sections. Observation never rewrites it.
   pi.on("context_with_system", (event, ctx) => {
-    withSession(ctx, state => {state.contextItems = transcriptItems(event.messages);});
+    withSession(ctx, state => {
+      const track = mainThreadTrack();
+      const span = track !== null ? state.recorder.beginSlice({
+        cat: "agent", trackUuid: track, name: "context-accounting",
+        annotations: { "kind": "thread-work" },
+      }) : null;
+      state.contextItems = transcriptItems(event.messages);
+      if (span !== null) state.recorder.emitEnd(span);
+    });
   });
 
   // -- tools: canonical span = execution start -> end --

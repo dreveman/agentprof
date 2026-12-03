@@ -38,6 +38,7 @@ export class AgentprofEmbedder implements Embedder {
     'dev.perfetto.ProcessSummary',
     'dev.perfetto.CpuFreq',
     'dev.perfetto.LinuxPerf',
+    'dev.perfetto.StackSamples',
     'dev.perfetto.CriticalPath',
     'dev.perfetto.TraceProcessorTrack',
     'dev.perfetto.Llm',

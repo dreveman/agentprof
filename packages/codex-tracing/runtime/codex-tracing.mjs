@@ -563,6 +563,7 @@ function stampMachineIdInBytes(bytes, machineId) {
 }
 
 // packages/agent-tracing/system-trace.ts
+var TRUE_VALUES = new Set(["1", "true", "on", "yes"]);
 var FALSE_VALUES = new Set(["0", "false", "off", "no"]);
 var TRACEFS_CANDIDATES = ["/sys/kernel/tracing", "/sys/kernel/debug/tracing"];
 function systemTraceEnabled(env = process.env) {
@@ -570,6 +571,12 @@ function systemTraceEnabled(env = process.env) {
   if (!raw)
     return true;
   return !FALSE_VALUES.has(raw);
+}
+function systemTracePerfEnabled(env = process.env) {
+  const raw = env.AGENTPROF_SYSTEM_TRACE_PERF?.trim().toLowerCase();
+  if (!raw)
+    return false;
+  return TRUE_VALUES.has(raw);
 }
 function companionSystemTracePath(agentTracePath) {
   if (agentTracePath.endsWith(".system.pftrace"))
@@ -696,7 +703,7 @@ function probeSystemTraceCapabilities(deps = {}) {
       perfEventParanoid = parsed;
   } catch {}
   const uid = (deps.getuid ?? process.getuid)?.();
-  const perfAvailable = uid === 0 || perfEventParanoid !== null && perfEventParanoid <= 1;
+  const perfAvailable = uid === 0 || perfEventParanoid !== null && perfEventParanoid <= 0;
   return {
     supported: true,
     platform,
@@ -806,7 +813,10 @@ function startDetachedSystemTraceSync(stateDir, options = {}) {
     };
   }
   const capabilities = probeSystemTraceCapabilities({ env, cwd: options.cwd });
-  const tiers = resolveTiers(capabilities, { enableIo: options.enableIo, enablePerf: options.enablePerf });
+  const tiers = resolveTiers(capabilities, {
+    enableIo: options.enableIo,
+    enablePerf: options.enablePerf ?? systemTracePerfEnabled(env)
+  });
   if (!capabilities.supported || !capabilities.collector) {
     return { started: false, tiers, warning: capabilities.reason };
   }
@@ -1331,6 +1341,15 @@ function writeTrace(options) {
     processName: options.processName,
     labels: [options.processLabel]
   } }) });
+  const mainThreadSlices = options.mainThread ? options.slices.filter((s) => s.onMainThread === true) : [];
+  const mainThreadUuid = options.mainThread && mainThreadSlices.length > 0 ? uuid(`thread:${options.mainThread.tid}`) : undefined;
+  if (mainThreadUuid !== undefined && options.mainThread) {
+    packet({ trackDescriptor: buildTrackDescriptor({ uuid: mainThreadUuid, thread: {
+      pid: options.pid,
+      tid: options.mainThread.tid,
+      threadName: options.mainThread.name ?? options.processName
+    } }) });
+  }
   const events = [];
   const event = (at, rank, trackUuid, type, name, attrs, flows, counterValue) => {
     events.push({ at, rank, data: buildTrackEvent({
@@ -1343,6 +1362,22 @@ function writeTrace(options) {
       counterValue
     }) });
   };
+  if (mainThreadUuid !== undefined) {
+    let cursor = -1n;
+    for (const slice of [...mainThreadSlices].sort((a, b) => compareTime(a.start, b.start))) {
+      const start = cursor >= 0n && slice.start < cursor ? cursor : slice.start;
+      const rawEnd = slice.end;
+      const attrs = { ...slice.attrs, capture_id: uuid(`capture:${slice.session}`).toString(16) };
+      if (rawEnd === undefined) {
+        event(start, -1, mainThreadUuid, TRACK_EVENT_INSTANT, slice.name, attrs, [...new Set(slice.flows)]);
+      } else {
+        const end = rawEnd < start ? start : rawEnd;
+        event(start, 0, mainThreadUuid, TRACK_EVENT_BEGIN, slice.name, attrs, [...new Set(slice.flows)]);
+        event(end, end === start ? 1 : -2, mainThreadUuid, TRACK_EVENT_END);
+        cursor = end;
+      }
+    }
+  }
   for (const session of options.sessions) {
     const root = uuid(`capture:${session.id}`), profile = uuid(`profile:${session.id}`);
     packet({ trackDescriptor: buildTrackDescriptor({ uuid: root, parentUuid: process2, name: "agentprof.capture", siblingMergeBehavior: SIBLING_MERGE_NONE }) });
@@ -1350,7 +1385,7 @@ function writeTrace(options) {
     event(session.start, -4, profile, TRACK_EVENT_BEGIN, "profile (1)", { ...session.attrs, kind: "capture", schema_version: 1, session_id: session.id, capture_id: root.toString(16) });
     event(session.end, 4, profile, TRACK_EVENT_END);
     const groups = new Map;
-    for (const slice of options.slices.filter((s) => s.session === session.id)) {
+    for (const slice of options.slices.filter((s) => s.session === session.id && !(mainThreadUuid !== undefined && s.onMainThread === true))) {
       const group = groups.get(slice.track) ?? [];
       group.push(slice);
       groups.set(slice.track, group);

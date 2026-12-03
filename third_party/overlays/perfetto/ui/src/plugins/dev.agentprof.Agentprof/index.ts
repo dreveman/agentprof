@@ -37,6 +37,7 @@ import ProcessThreadGroupsPlugin from '../dev.perfetto.ProcessThreadGroups';
 import SchedPlugin from '../dev.perfetto.Sched';
 import CpuFreqPlugin from '../dev.perfetto.CpuFreq';
 import LinuxPerfPlugin from '../dev.perfetto.LinuxPerf';
+import StackSamplesPlugin from '../dev.perfetto.StackSamples';
 import TraceProcessorTrackPlugin from '../dev.perfetto.TraceProcessorTrack';
 import {trackDisplayName} from './track_names';
 import {EXAMPLE_TRACE_BASE64} from './example_trace';
@@ -57,6 +58,7 @@ export default class implements PerfettoPlugin {
     SchedPlugin,
     CpuFreqPlugin,
     LinuxPerfPlugin,
+    StackSamplesPlugin,
     TraceProcessorTrackPlugin,
   ];
 
@@ -357,20 +359,29 @@ export default class implements PerfettoPlugin {
         // 2. Attach each harness process's native OS thread-state, memory, and
         // perf tracks directly inside its process group (skipping raw
         // agentprof.capture track_event subtrees already organized above).
+        // When a headless /thread_<utid> group also contains a thread slice
+        // track already added to processGroup, replace the standalone track
+        // with the complete /thread_<utid> group so ThreadStateTrack sits
+        // directly above the thread's slices (and any perf callstacks).
         for (const [upid, processGroup] of processes) {
           const nativeProc = processTracks.getGroupForProcess(upid);
           if (!nativeProc || nativeProc.children.length === 0) continue;
-          const existingUris = new Set<string>();
+          const existingByUri = new Map<string, TrackNode>();
           for (const node of processGroup.flatTracks) {
-            if (node.uri) existingUris.add(node.uri);
+            if (node.uri) existingByUri.set(node.uri, node);
           }
           for (const child of nativeProc.children) {
             if (child.name === 'agentprof.capture') continue;
-            if (child.uri && existingUris.has(child.uri)) continue;
+            if (child.uri && existingByUri.has(child.uri)) continue;
             const cloned = cloneDeep(child, !child.headless);
             if (child.headless) {
-              // Place OS thread state tracks right at the top of the process
-              // group alongside any OS thread slice tracks, just like Perfetto.
+              for (const sub of cloned.children) {
+                const dup = sub.uri ? existingByUri.get(sub.uri) : undefined;
+                if (dup && dup.parent === processGroup) {
+                  processGroup.removeChild(dup);
+                  existingByUri.delete(sub.uri!);
+                }
+              }
               processGroup.addChildInOrder(cloned);
             } else {
               // Group process_memory counters neatly under Runtime.

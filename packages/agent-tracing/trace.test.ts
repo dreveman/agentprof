@@ -119,3 +119,39 @@ test('writeTrace emits CLOCK_BOOTTIME on all events and CLOCK_REALTIME only in C
   expect(snapshotCount).toBe(1);
   expect(timestampedEventCount).toBeGreaterThan(0);
 });
+
+test('writeTrace emits thread-bound mainThread descriptor for onMainThread slices', () => {
+  const realBase = 1_700_000_000_000_000_000n;
+  const bootBase = 50_000_000_000n;
+  const bytes = writeTrace({
+    capture: 'main-thread-test',
+    pid: 7777,
+    machineId: 101,
+    processName: 'claude',
+    processLabel: 'Claude Code',
+    category: 'claude',
+    mainThread: {tid: 7777, name: 'claude'},
+    clocks: [{realtimeNs: realBase, boottimeNs: bootBase}],
+    sessions: [{id: 's1', start: realBase, end: realBase + 5_000_000_000n, attrs: {}}],
+    slices: [{
+      id: 'tw-1',
+      session: 's1',
+      track: 'Main thread',
+      name: 'tool-prepare:Bash',
+      start: realBase + 100_000_000n,
+      end: realBase + 105_000_000n,
+      attrs: {kind: 'thread-work'},
+      flows: [],
+      onMainThread: true,
+    }],
+    counters: [],
+  });
+  const packets = decodeFields(bytes)
+    .filter(f => f.number === 1 && f.bytes !== undefined)
+    .map(f => decodeFields(f.bytes!));
+  const threadDescriptors = packets
+    .flatMap(p => p.filter(f => f.number === 60 && f.bytes !== undefined))
+    .map(d => decodeFields(d.bytes!))
+    .filter(d => d.some(f => f.number === 4)); // TrackDescriptor.thread = field 4
+  expect(threadDescriptors).toHaveLength(1);
+});
