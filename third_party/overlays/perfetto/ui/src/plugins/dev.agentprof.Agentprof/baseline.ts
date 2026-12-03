@@ -1,15 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-// Difference of one session metric relative to a baseline session. Sessions
-// may be completely different tasks, so a delta only describes the two
-// recordings; it is never a verdict about which run was better.
+// Difference of one session or profile metric relative to a baseline.
+// Directional tones highlight metrics where lower (latency, tokens, context
+// share, errors) or higher (throughput) is generally preferable, while
+// remaining descriptive only across profiles that may cover different tasks.
 
 export type DeltaKind = 'duration' | 'tokens' | 'count' | 'rate' | 'share';
 export type DeltaMode = 'both' | 'percent' | 'off';
+export type MetricPolarity = 'higher_is_better' | 'lower_is_better' | 'neutral';
+export type DeltaTone = 'better' | 'worse' | 'neutral';
 
 export interface Delta {
   difference: number;
   /** Signed percent of |baseline|; undefined when the baseline is 0. */
   percent?: number;
+}
+
+export interface DeltaInfo {
+  text: string;
+  tone: DeltaTone;
 }
 
 function numeric(value: unknown): number | undefined {
@@ -23,6 +31,24 @@ export function computeDelta(value: unknown, baseline: unknown): Delta | undefin
   if (current === undefined || base === undefined) return undefined;
   const difference = current - base;
   return {difference, percent: base !== 0 ? difference / Math.abs(base) * 100 : undefined};
+}
+
+/** Classify whether a metric delta is better, worse, or neutral given its
+ * polarity. Differences below sameThresholdPct (default 1%) stay neutral. */
+export function classifyDelta(
+  value: unknown,
+  baseline: unknown,
+  polarity: MetricPolarity = 'neutral',
+  sameThresholdPct = 1,
+): DeltaTone {
+  if (polarity === 'neutral') return 'neutral';
+  const current = numeric(value), base = numeric(baseline);
+  if (current === undefined || base === undefined || current === base) return 'neutral';
+  const relPct = base !== 0 ? Math.abs(current - base) / Math.abs(base) * 100 : Infinity;
+  if (relPct < sameThresholdPct) return 'neutral';
+  return polarity === 'higher_is_better'
+    ? (current > base ? 'better' : 'worse')
+    : (current < base ? 'better' : 'worse');
 }
 
 const sign = (n: number) => n > 0 ? '+' : n < 0 ? '−' : '';
@@ -64,4 +90,18 @@ export function deltaText(value: unknown, baseline: unknown, kind: DeltaKind,
   }
   return delta.percent === undefined ? formatAbsolute(delta.difference, kind)
     : `${formatAbsolute(delta.difference, kind)} (${formatPercent(delta.percent)})`;
+}
+
+/** Formatted delta together with its directional tone. */
+export function deltaInfo(
+  value: unknown,
+  baseline: unknown,
+  kind: DeltaKind,
+  mode: DeltaMode = 'both',
+  polarity: MetricPolarity = 'neutral',
+  sameThresholdPct = 1,
+): DeltaInfo | undefined {
+  const text = deltaText(value, baseline, kind, mode);
+  if (text === undefined) return undefined;
+  return {text, tone: classifyDelta(value, baseline, polarity, sameThresholdPct)};
 }

@@ -3,6 +3,7 @@ import m from 'mithril';
 import {Button, ButtonVariant} from '../../widgets/button';
 import type {Trace} from '../../public/trace';
 import type {SqlValue} from '../../trace_processor/query_result';
+import {deltaInfo, type DeltaMode} from './baseline';
 import {navigate} from './navigation';
 
 type Row = Record<string, SqlValue>;
@@ -25,30 +26,78 @@ function eventLink(trace: Trace, id: number, label: string): m.Children {
     }});
 }
 
-export function contextSummary(snapshots: Row[]): m.Children {
+function latestBreakdown(snapshots: Row[]): {sessions: number; breakdown: Record<string, number>; total: number} {
   const latest = new Map<number, Row>();
   for (const row of snapshots) {
     const id = n(row.capture_id), previous = latest.get(id);
     if (!previous || n(row.ts) >= n(previous.ts)) latest.set(id, row);
   }
-  if (!latest.size) return m('p.ap-muted', 'Category breakdown not recorded. Explore Context for total usage.');
   const breakdown: Record<string, number> = {};
   for (const row of latest.values()) for (const [key, amount] of Object.entries(categories(row))) {
     breakdown[key] = (breakdown[key] ?? 0) + amount;
   }
-  const sorted = Object.entries(breakdown).filter(([, amount]) => amount > 0).sort((a, b) => b[1] - a[1]);
-  const total = sorted.reduce((sum, [, amount]) => sum + amount, 0);
+  const total = Object.values(breakdown).reduce((sum, amount) => sum + (amount > 0 ? amount : 0), 0);
+  return {sessions: latest.size, breakdown, total};
+}
+
+function renderContextDelta(current: number, baseline: number | undefined, mode: DeltaMode): m.Children {
+  if (baseline === undefined || mode === 'off') return undefined;
+  const info = deltaInfo(current, baseline, 'tokens', mode, 'lower_is_better');
+  if (info === undefined) return undefined;
+  const toneClass = info.tone === 'better' ? 'ap-delta--better' :
+    info.tone === 'worse' ? 'ap-delta--worse' : undefined;
+  return m('span.ap-delta', {
+    className: toneClass,
+    title: `Baseline value: ${format(baseline)} estimated tokens`,
+    'aria-label': `difference versus baseline: ${info.text}`,
+  }, `${info.text} vs base`);
+}
+
+export function contextSummary(
+  snapshots: Row[],
+  baselineSnapshots?: Row[],
+  deltaMode: DeltaMode = 'both',
+): m.Children {
+  const current = latestBreakdown(snapshots);
+  if (!current.sessions) return m('p.ap-muted', 'Category breakdown not recorded. Explore Context for total usage.');
+  const sorted = Object.entries(current.breakdown).filter(([, amount]) => amount > 0).sort((a, b) => b[1] - a[1]);
+  const total = current.total;
   if (!total) return m('p.ap-muted', 'No category estimates recorded.');
+  const base = baselineSnapshots ? latestBreakdown(baselineSnapshots) : undefined;
+  const hasBase = base !== undefined && base.sessions > 0 && base.total > 0;
+  const baseSorted = hasBase
+    ? Object.entries(base.breakdown).filter(([, amount]) => amount > 0).sort((a, b) => b[1] - a[1])
+    : [];
+  const scale = hasBase ? Math.max(total, base.total) : total;
+  const bar = (entries: [string, number][], barTotal: number, ariaLabel: string) =>
+    m('.ap-context-capacity', {
+      role: 'img',
+      'aria-label': ariaLabel,
+      style: scale > 0 && barTotal < scale ? {width: `${Math.max(2, barTotal / scale * 100).toFixed(1)}%`} : undefined,
+    }, entries.map(([key, amount]) => m('span', {
+      style: {width: `${amount / barTotal * 100}%`, background: CATEGORIES[key]?.[1] ?? '#979a9e'},
+      title: `${CATEGORIES[key]?.[0] ?? key}: ${format(amount)} estimated tokens (${(amount / barTotal * 100).toFixed(1)}%)`,
+    })));
   return m('.ap-context.ap-context-summary',
-    m('.ap-context-capacity', {role: 'img', 'aria-label': 'Aggregated estimated context composition'},
-      sorted.map(([key, amount]) => m('span', {
-        style: {width: `${amount / total * 100}%`, background: CATEGORIES[key]?.[1] ?? '#979a9e'},
-        title: `${CATEGORIES[key]?.[0] ?? key}: ${format(amount)} estimated tokens`,
-      }))),
+    hasBase ? [
+      m('.ap-compare-headline',
+        m('strong.ap-compare-headline__value', `${format(total)} tokens`),
+        renderContextDelta(total, base.total, deltaMode)),
+      m('.ap-compare-bars-stack',
+        m('.ap-compare-bar-row',
+          m('span.ap-compare-bar-row__label', 'Current'),
+          m('.ap-compare-bar-row__track', bar(sorted, total, 'Aggregated estimated context composition')),
+          m('span.ap-compare-bar-row__value', format(total))),
+        m('.ap-compare-bar-row.ap-compare-bar-row--baseline',
+          m('span.ap-compare-bar-row__label', m('span.ap-baseline-swatch', {'aria-hidden': 'true'}), 'Baseline'),
+          m('.ap-compare-bar-row__track', bar(baseSorted, base.total, 'Baseline estimated context composition')),
+          m('span.ap-compare-bar-row__value', format(base.total)))),
+    ] : bar(sorted, total, 'Aggregated estimated context composition'),
     m('.ap-context-legend', sorted.map(([key, amount]) => m('.ap-context-category',
       m('i', {style: {background: CATEGORIES[key]?.[1] ?? '#979a9e'}}), m('span', CATEGORIES[key]?.[0] ?? key),
-      m('strong', format(amount)), m('span.ap-muted', `${(amount / total * 100).toFixed(1)}%`)))),
-    m('p.ap-muted', `Latest recorded estimates from ${latest.size} session${latest.size === 1 ? '' : 's'}. Percentages show the share of measured context.`),
+      m('strong', format(amount)), m('span.ap-muted', `${(amount / total * 100).toFixed(1)}%`),
+      hasBase ? renderContextDelta(amount, base.breakdown[key] ?? 0, deltaMode) : undefined))),
+    m('p.ap-muted', `Latest recorded estimates from ${current.sessions} session${current.sessions === 1 ? '' : 's'}. Percentages show the share of measured context.`),
   );
 }
 
