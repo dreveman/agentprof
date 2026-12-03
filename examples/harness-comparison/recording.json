@@ -6,13 +6,19 @@
   "piVersion": "1.0.3",
   "claudeVersion": "2.1.289 (Claude Code)",
   "description": "Two sessions performing the same coding task with the same model: Pi codemode and Claude Code.",
-  "bundledFile": "comparison.pftrace",
-  "sha256": "6c054c3f82d1e073f302fc16a0b3af9abcacb357700445152f8cdeadcd99712d",
+  "bundle": "tar",
+  "bundledFiles": [
+    "pi-codemode.pftrace",
+    "claude-code.pftrace"
+  ],
+  "tarSha256": "faa3572d81bc331fee15c7bfec8e1257946d2b0b29b4d9d3e55a532832b8c97c",
   "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
   "oracleCases": 500,
-  "merge": "Packet sequence IDs made unique; original clocks, timestamps and event payloads preserved.",
+  "merge": "The two recordings were combined into one file by concatenating packets with unique sequence IDs; this bundle splits that merged file back into one file per recording by capture root, preserving packet bytes except for per-file sequence renumbering. Original clocks, timestamps and event payloads preserved.",
   "recordings": [
     {
+      "file": "pi-codemode.pftrace",
+      "sha256": "715c2b345ecbf167cc4a3f1e6db4172745575a45718eefd609ab8bef2fefd4eb",
       "harness": "pi",
       "variant": "pi-codemode",
       "sessionId": "64993226-fc29-4f75-b8ab-d858973eae4f",
@@ -36,6 +42,8 @@
       "convertedTraceSha256": "dc2d28a5fff0a82e227327127739a174af1520080f4815c2a585117b68a545d4"
     },
     {
+      "file": "claude-code.pftrace",
+      "sha256": "8d03234ae0b63d6836fea948b9f9dabab803e40588910c172f800b03f3c849aa",
       "harness": "claude-code",
       "variant": "claude-code",
       "sessionId": "27bf59a7-adec-48ad-964d-00ab0504a0cd",

@@ -116,10 +116,15 @@ Direct capture records:
 
 - Prompts, streamed response intervals, first content/text latency and per-response
   input/output/cache usage. Response timing includes request retries.
-- Tool arguments, reported execution duration, errors and the full dispatch
+- Tool arguments, execution duration, errors and the full dispatch
   interval. Dispatch includes permission and hook delays; execution excludes
   them. Execution is positioned at the observed post-tool hook using its reported
-  duration, so its absolute placement is approximate.
+  duration (`timing = reported-execution-duration`), so its absolute placement is approximate.
+  When the classic `PostToolUse` hook is not delivered — for example when
+  another plugin runs first and forwards the event before this plugin's
+  classic handlers run — the tool-call
+  wrapper measures the execution itself instead
+  (`timing = mod-measured-duration`), ending at the same observed completion.
 - Subagent prompts, responses and tools as logical sessions in the actual Claude
   process, with a flow from the launching tool to the child prompt.
 - Compaction duration, trigger, outcome, reported token usage and before/after

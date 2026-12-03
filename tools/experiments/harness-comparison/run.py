@@ -18,6 +18,52 @@ import uuid
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
 CASES = ['serial', 'parallel', 'coding', 'reviewer']
+
+# Provider-catalog spellings of the same model. Pi's model catalog does
+# not carry the dated Claude Code id, so Pi addresses Haiku 4.5 by its
+# catalog alias; Claude Code keeps the dated id. The underlying model
+# is the same; only the id string Pi records differs. See the experiment
+# README for the exact equivalence claim.
+PI_MODEL_ALIASES = {'claude-haiku-4-5-20251001': 'claude-haiku-4-5'}
+
+
+def pi_model(model):
+    return PI_MODEL_ALIASES.get(model, model)
+
+# Fixed interval cases for the coding diagnostic's classification step.
+# Categories are defined by the union of the nonempty intervals: 'empty'
+# (no interval with end > start), 'single' (exactly one), 'disjoint'
+# (at least two, none overlapping under half-open semantics), and
+# 'overlapping' (peak concurrency at least two). Touching endpoints
+# ([0,5),[5,10)) are disjoint, and duplicated or zero-length intervals
+# do not change the category on their own.
+CLASSIFICATION_CASES = [
+    {'id': 'case-1', 'intervals': []},
+    {'id': 'case-2', 'intervals': [[2, 2], [5, 5]]},
+    {'id': 'case-3', 'intervals': [[0, 10]]},
+    {'id': 'case-4', 'intervals': [[3, 3], [1, 4], [4, 4]]},
+    {'id': 'case-5', 'intervals': [[0, 5], [5, 10]]},
+    {'id': 'case-6', 'intervals': [[-4, -1], [0, 2], [5, 9]]},
+    {'id': 'case-7', 'intervals': [[0, 5], [4, 9]]},
+    {'id': 'case-8', 'intervals': [[0, 3], [0, 3], [2, 2]]},
+]
+
+
+def classify_case(intervals):
+    nonempty = [[a, b] for a, b in intervals if b > a]
+    if not nonempty:
+        return 'empty'
+    if len(nonempty) == 1:
+        return 'single'
+    points = sorted({p for interval in nonempty for p in interval})
+    peak = 0
+    for a, b in zip(points, points[1:]):
+        if b > a:
+            peak = max(peak, sum(x <= (a + b) / 2 < y for x, y in nonempty))
+    return 'overlapping' if peak >= 2 else 'disjoint'
+
+
+CLASSIFICATIONS = {case['id']: classify_case(case['intervals']) for case in CLASSIFICATION_CASES}
 VARIANTS = ['pi', 'pi-codemode', 'claude-code']
 
 
@@ -129,9 +175,31 @@ When all four finish, return only {"sum":NUMBER}, adding the four returned value
     elif case == 'coding':
         for name in ['intervals.mjs', 'intervals.test.mjs']:
             shutil.copyfile(ROOT / 'examples/pi-opus-5/task' / name, task / name)
+        cases_text = json.dumps(CLASSIFICATION_CASES)
         prompt = '''Bounded coding diagnostic. Fix summarizeIntervals in intervals.mjs. It accepts finite half-open intervals [start, end), end >= start, and returns their union duration as activeMs and maximum simultaneous nonempty intervals as peakConcurrency. Do not mutate the input.
 Read the source and existing tests. Run `node --test` once to see the baseline. Fix the implementation and create additional.test.mjs containing exactly FOUR regression tests: simultaneous starts/ends, duplicated intervals, zero-length intervals, and frozen input. Run the tests and correct failures if needed.
-Only modify intervals.mjs and additional.test.mjs. Do not modify intervals.test.mjs, write documentation or temporary files, delegate, or inspect anything outside this directory. Once all tests pass, stop. Keep progress text brief and the final response to at most 80 words.
+'''
+        prompt += ('Then classify the eight interval cases in ' + cases_text + '. If your harness '
+            'provides a decision/classification model, you MUST use it for this step and MUST NOT '
+            'compute the categories yourself. In a Pi codemode script, await every call and use this '
+            'exact pattern, answering all eight questions in one models.classify call and using '
+            "each returned choice as that case's category: const luna = await "
+            "models.getModelOfType('classifier', 'openai', 'gpt-6-luna'); const result = await "
+            "models.classify(luna, {state: {cases: [...]}, questions: {'case-1': {type: 'choice', "
+            "instructions: 'Classify this interval case.', criteria: {empty: 'No interval with end > start', "
+            "single: 'Exactly one interval with end > start', disjoint: 'At least two intervals with end > "
+            "start and no two nonempty intervals overlap', overlapping: 'At least two nonempty intervals "
+            "overlap'}}, ...}}); then build the file from the returned answers, never from literal "
+            "categories: const classification = {}; for (const id of Object.keys(result.answers)) "
+            "classification[id] = result.answers[id].choice; text('Luna answers: ' + "
+            "JSON.stringify(result.answers)); write classification.json from classification. "
+            "Otherwise classify them yourself. Each case is a list of [start, end) "
+            'intervals. Classify it as exactly one of: empty (no interval with end > start), single '
+            '(exactly one interval with end > start), disjoint (at least two intervals with end > start '
+            'and no two nonempty intervals overlap), overlapping (at least two nonempty intervals '
+            'overlap). Write classification.json in this directory containing a single JSON object '
+            'mapping "case-1" through "case-8" to their categories, and nothing else.\n')
+        prompt += '''Use relative paths only (for example intervals.mjs, not an absolute path) in every tool argument and shell command. Only modify intervals.mjs, additional.test.mjs and classification.json. Do not modify intervals.test.mjs, write documentation or temporary files, delegate, or inspect anything outside this directory. Once all tests pass, stop. Keep progress text brief and the final response to at most 80 words.
 '''
     else:
         left = [{'id': f'd{i:02}', 'limit': 10 + i} for i in range(8)]
@@ -148,7 +216,8 @@ Collect its result before finishing. The reviewer has only a read tool. Do not r
     if review:
         (work / 'review-prompt.txt').write_text(review)
     original = {p.name: digest(p) for p in task.iterdir() if p.is_file()}
-    save(work / 'inputs.json', {'sha256': original, 'expected': expected, 'config': config})
+    save(work / 'inputs.json', {'sha256': original, 'expected': expected, 'config': config,
+                               'classifications': CLASSIFICATIONS if case == 'coding' else None})
     return prompt, expected, config, review, original
 
 
@@ -186,6 +255,14 @@ def validate(work, harness, case, expected, config, review, original, variant=No
             issues.append('Codemode did not execute nested tools')
         if any(c['name'] != 'codemode' for c in calls):
             issues.append('Codemode-only variant used a direct tool')
+        # The prompt names the Luna decision model explicitly; the script
+        # source in the assistant's own codemode calls must show it was
+        # used, not merely that the prompt mentioned it. Search call
+        # arguments only, never the prompt text itself.
+        codemode_sources = [json.dumps(c['args']) for m in primary for c in tool_calls(m) if c['name'] == 'codemode']
+        if not any('models.classify' in source and 'gpt-6-luna' in source and 'answers' in source
+                   and 'choice' in source for source in codemode_sources):
+            issues.append('Pi codemode session did not classify with gpt-6-luna through result.answers')
     text = answer(primary[-1]) if primary else ''
     (work / 'answer.txt').write_text(text + '\n')
     correct = parse_answer(text) == expected if expected is not None else False
@@ -233,9 +310,17 @@ def validate(work, harness, case, expected, config, review, original, variant=No
         match = re.search(r'^# tests (\d+)$', checked.stdout, re.M)
         test_count = int(match.group(1)) if match else None
         correct = checked.returncode == 0 and oracle(task, work / 'oracle.log')
+        classification = None
+        try:
+            classification = json.loads((task / 'classification.json').read_text())
+        except (OSError, json.JSONDecodeError):
+            classification = None
+        if classification != CLASSIFICATIONS:
+            issues.append('classification.json does not match the expected interval classifications')
+        correct = correct and classification == CLASSIFICATIONS
         if (task / 'intervals.test.mjs').exists() and digest(task / 'intervals.test.mjs') != original['intervals.test.mjs']:
             issues.append('Original tests were modified')
-        if set(changed) - {'intervals.mjs'} or set(created) - {'additional.test.mjs'}:
+        if set(changed) - {'intervals.mjs'} or set(created) - {'additional.test.mjs', 'classification.json'}:
             issues.append('Files outside the allowed deliverables were changed')
         if not (task / 'additional.test.mjs').exists() or test_count != 12:
             issues.append(f'Expected four added regression tests (12 total); found {test_count}')
@@ -281,7 +366,7 @@ def record(batch, round_number, case, variant, args, agent_dir):
         allowed = 'bash' if case in ['serial', 'parallel'] else 'read,bash,edit,write' if case == 'coding' else 'subagent,wait_subagents'
         if variant == 'pi-codemode':
             allowed += ',codemode'
-        command = ['pi', '--provider', 'anthropic', '--model', args.model, '--thinking', 'off',
+        command = ['pi', '--provider', 'anthropic', '--model', pi_model(args.model), '--thinking', 'off',
             '--no-extensions', '-e', str(ROOT / 'packages/pi-tracing/extensions/pi-tracing/index.ts'),
             '--no-skills', '--no-context-files', '--no-prompt-templates', '--no-themes', '--approve',
             '--tools', allowed, '--session-dir', str(work / 'sessions'), '--session-id', session,
@@ -328,7 +413,7 @@ def record(batch, round_number, case, variant, args, agent_dir):
         while not (work / 'trace.pftrace').exists() and time.monotonic() < deadline:
             time.sleep(0.1)
     if harness == 'pi':
-        traces = list((agent_dir / 'pi-tracing').glob(f'{session[:8]}-*.pftrace'))
+        traces = [p for p in (agent_dir / 'pi-tracing').glob(f'*{session[:8]}*.pftrace') if p.suffix == '.pftrace']
         if len(traces) == 1:
             shutil.copyfile(traces[0], work / 'trace.pftrace')
         else:
@@ -338,6 +423,7 @@ def record(batch, round_number, case, variant, args, agent_dir):
     validation = validate(work, harness, case, expected, config, review, original, variant)
     trace = work / 'trace.pftrace'
     result = {'case': case, 'round': round_number, 'harness': harness, 'variant': variant, 'sessionId': session,
+              'piModel': pi_model(args.model) if harness == 'pi' else None,
               'path': str(work.relative_to(batch)), 'exitCode': code, 'timedOut': timed_out,
               'processWallSeconds': elapsed, 'promptSha256': digest(work / 'prompt.txt'),
               'traceSha256': digest(trace) if trace.exists() else None, **validation}
@@ -369,8 +455,9 @@ def main():
         batch.mkdir(parents=True, exist_ok=False)
         os.chmod(batch, 0o700)
         shutil.copytree(HERE, batch / 'source', ignore=shutil.ignore_patterns('__pycache__'))
-        manifest = {'model': args.model, 'thinking': 'off', 'rounds': args.rounds, 'cases': args.cases, 'variants': args.variants,
-                'seed': args.seed, 'piVersion': subprocess.check_output(['pi', '--version'], text=True).strip(),
+        manifest = {'model': args.model, 'piModel': pi_model(args.model), 'thinking': 'off', 'rounds': args.rounds, 'cases': args.cases, 'variants': args.variants,
+                'seed': args.seed, 'classificationModel': 'openai/gpt-6-luna' if 'pi-codemode' in args.variants else None,
+                'piVersion': subprocess.check_output(['pi', '--version'], text=True).strip(),
                 'claudeVersion': subprocess.check_output(['claude', '--version'], text=True).strip(),
                 'recordings': [], 'notes': ['All outcomes retained; no retries to replace failed runs.',
                     'Fresh sessions; rotating sequential order; natural provider cache state and latency.',

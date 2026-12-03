@@ -96,6 +96,19 @@ test('direct capture imports with measured work, compaction usage, child flows a
     (SELECT COUNT(*) FROM stats WHERE severity='error' AND value>0) = 0;`)).toBe(Array(15).fill('1').join(','));
 }, 30000);
 
+test('tool durations fall back to the wrapper measurement when PostToolUse is not delivered', () => {
+  const rows = fixture().filter(r => r.data.event !== 'execution');
+  for (const r of rows.filter(r => r.data.event === 'tool' && r.data.phase === 'end')) {
+    r.data.duration_ms = r.data.id === 'launch' ? 550 : 20;
+  }
+  expect(convertObservations(rows).summary).toMatchObject({tools: 3, measuredTools: 3});
+  expect(query(rows, `SELECT
+    (SELECT COUNT(*) FROM agentprof_tool_calls WHERE timing = 'mod-measured-duration') = 3,
+    (SELECT COUNT(*) FROM agentprof_tool_calls WHERE timing = 'reported-execution-duration') = 0,
+    (SELECT SUM(dur) FROM agentprof_tool_calls) = 590000000,
+    (SELECT COUNT(*) FROM agentprof_slices WHERE incomplete) = 0;`)).toBe('1,1,1,1');
+}, 30000);
+
 test('partial capture does not invent usage, execution time or a child completion', () => {
   const rows = fixture().filter(r => !(r.data.phase === 'end' && ['response', 'execution', 'prompt', 'session'].includes(String(r.data.event))));
   expect(query(rows, `SELECT

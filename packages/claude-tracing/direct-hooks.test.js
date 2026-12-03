@@ -74,6 +74,21 @@ test('observation preserves streamed chunks and final usage without per-tool pro
   expect(JSON.stringify(rows)).not.toContain('answer');
 });
 
+test('tool execution is measured by the wrapper when PostToolUse is not delivered', async () => {
+  const r = await recorder();
+  await r.tool('start');
+  await r.call('tool.call', {tool: 'Bash', tool_use_id: 'measured', command: 'pwd'}, async () => {
+    await Bun.sleep(5);
+    return {result: 'done'};
+  });
+  await r.tool('stop');
+  const rows = await r.finish();
+  const end = rows.find(row => row.data.event === 'tool' && row.data.phase === 'end' && row.data.id === 'measured');
+  expect(typeof end.data.duration_ms).toBe('number');
+  expect(end.data.duration_ms).toBeGreaterThanOrEqual(0);
+  expect(rows.some(row => row.data.event === 'execution')).toBe(false);
+});
+
 test('content opt-out excludes prompt and tool values from rows and persisted host state', async () => {
   const shared = {};
   const r = await recorder({AGENTPROF_TRACE_FILE: '/recording.pftrace', AGENTPROF_CAPTURE_CONTENTS: '0'}, shared);

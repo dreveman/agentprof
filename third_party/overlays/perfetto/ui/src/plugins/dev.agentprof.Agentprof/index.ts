@@ -31,6 +31,8 @@ import {SourceDataset} from '../../trace_processor/dataset';
 import {LONG, NUM, NUM_NULL, STR, STR_NULL} from '../../trace_processor/query_result';
 import QueryPagePlugin from '../dev.perfetto.QueryPage';
 import TrackEventPlugin from '../dev.perfetto.TrackEvent';
+import IntellettoPlugin from '../dev.perfetto.Intelletto';
+import {registerAgentProfIntellettoTools} from './intelletto_tools';
 import ProcessThreadGroupsPlugin from '../dev.perfetto.ProcessThreadGroups';
 import {trackDisplayName} from './track_names';
 import {EXAMPLE_TRACE_BASE64} from './example_trace';
@@ -43,7 +45,7 @@ import {EXAMPLES} from './examples';
 export default class implements PerfettoPlugin {
   static readonly id = 'dev.agentprof.Agentprof';
   static readonly description = 'Agent timelines and analysis for coding harness recordings';
-  static readonly dependencies = [QueryPagePlugin, TrackEventPlugin];
+  static readonly dependencies = [QueryPagePlugin, TrackEventPlugin, IntellettoPlugin];
 
   static onActivate(app: App): void {
     try {
@@ -97,6 +99,14 @@ export default class implements PerfettoPlugin {
   }
 
   async onTraceLoad(trace: Trace): Promise<void> {
+    try {
+      const intelletto = trace.plugins?.getPlugin?.(IntellettoPlugin);
+      if (intelletto !== undefined) {
+        registerAgentProfIntellettoTools(intelletto, trace);
+      }
+    } catch {
+      // Ignore when IntellettoPlugin is not active in test/minimal environments.
+    }
     const detected = await trace.engine.query(DETECT_QUERY);
     if (detected.firstRow({count: NUM}).count === 0) return;
     setOverviewCollapsed(false);

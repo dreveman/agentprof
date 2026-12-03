@@ -34,7 +34,11 @@ python3 tools/experiments/harness-comparison/run.py --rounds 3
 node_modules/.bin/bun tools/experiments/harness-comparison/analyse.ts artifacts/experiments/harness-comparison-<id>
 ```
 
-The default model is `claude-haiku-4-5-20251001`. `--model`, `--cases serial parallel
+The default model is `claude-haiku-4-5-20251001`. Pi addresses the same
+Haiku 4.5 model by its catalog alias `claude-haiku-4-5` (recorded as
+`piModel` in the manifest); Pi's catalog does not carry the dated id, and
+sending it makes Pi fall back to a custom model whose 128,000-token cap
+the provider rejects. `--model`, `--cases serial parallel
 coding reviewer`, `--rounds`, `--timeout` and `--output` can narrow or repeat the
 experiment. The output directory must be new. Runs are sequential and alternate
 which harness goes first; no failed run is silently replaced. A process failure
@@ -50,6 +54,19 @@ python3 tools/experiments/harness-comparison/run.py --cases coding --rounds 3 \
 
 This uses codemode's `only` setting: the same read, edit, write and shell tools
 are available through scripts. The user prompt and starting files stay identical.
+The coding prompt also requires classifying eight fixed interval cases and
+writing `classification.json`; the Pi variant must classify them with the
+GPT-6 Luna decision model (`openai/gpt-6-luna`, via `models.classify` in
+codemode), while Claude Code classifies them with its chat model. The main
+model (`--model`, default `claude-haiku-4-5-20251001`) is the same for both
+harnesses. Recording the codemode variant therefore needs Luna credentials:
+`OPENAI_API_KEY` set and the `openai` provider logged out of Pi (an
+`openai` login hides Luna even when the key is set). Validation checks the
+classification file against a deterministic oracle and requires Luna
+`models.classify` evidence in the Pi codemode transcript (the script must
+read `result.answers`); the trace analysis additionally requires recorded
+Luna model-call spans that completed. Pi publishes only lifecycle snapshots
+for model calls, so answers and usage are not on the span itself.
 Three variants rotate through all three execution positions across three rounds.
 The report separates script wrappers from their nested tool calls and verifies
 those counts against the trace. Codemode is limited to the coding diagnostic;

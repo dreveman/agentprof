@@ -148,15 +148,25 @@ export function convertDirectObservations(rows: Observation[]): {trace: Uint8Arr
   for (const r of events.filter(r => r.data.event === 'tool' && r.data.phase === 'begin')) {
     const d = r.data, close = ends.get(key(d));
     const execution = executions.get(`${scope(d)}:${d.id}`);
-    const duration = value(execution?.data.duration_ms), dispatchStart = BigInt(r.timestamp);
+    // Prefer the host-reported duration from the PostToolUse execution
+    // event. The classic PostToolUse hook is not delivered when another
+    // plugin runs first and the host skips this plugin's classic
+    // handlers, so fall back to the duration the tool.call wrapper
+    // measured itself and recorded on the tool end record. Both are
+    // placed ending at the observed completion, with a distinct timing
+    // label so the two measurements are never confused.
+    const reportedDuration = value(execution?.data.duration_ms);
+    const wrapperDuration = value(close?.data.duration_ms);
+    const duration = reportedDuration ?? wrapperDuration, dispatchStart = BigInt(r.timestamp);
     const dispatchEnd = close ? BigInt(close.timestamp) : captureEnd(d);
     // Host duration has millisecond precision; allow rounding, not arbitrary
-    // intervals outside the observed dispatch. Placement ends at PostToolUse.
-    const measured = duration !== undefined && execution !== undefined && ms(duration) <= dispatchEnd - dispatchStart + ms(1);
-    const end = measured ? BigInt(execution.timestamp) : dispatchEnd;
+    // intervals outside the observed dispatch. Placement ends at PostToolUse,
+    // or at the tool end record when the wrapper measured it.
+    const measured = duration !== undefined && ms(duration) <= dispatchEnd - dispatchStart + ms(1);
+    const end = measured ? BigInt((reportedDuration !== undefined ? execution : close)!.timestamp) : dispatchEnd;
     const start = measured ? end - ms(duration) : dispatchStart;
     const attrs: Attrs = {kind: 'tool-execution', call_id: text(d.id), ...toolArgumentAnnotations(d.arguments, captureContents),
-      timing: measured ? 'reported-execution-duration' : 'dispatch-only',
+      timing: measured ? (reportedDuration !== undefined ? 'reported-execution-duration' : 'mod-measured-duration') : 'dispatch-only',
       ...(d.content_omitted ? {content_omitted: true} : {}),
       ...(!measured || !close || close.data.incomplete ? {incomplete: true} : {}),
       ...(close ? {is_error: Boolean(close.data.is_error)} : execution ? {is_error: Boolean(execution.data.is_error)} : {})};

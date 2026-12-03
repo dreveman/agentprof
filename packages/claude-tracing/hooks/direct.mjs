@@ -465,14 +465,22 @@ export function register(on, options) {
       await retain($, s.capture);
     let completed = false;
     try {
+      // Measure the execution here, in the wrapper that brackets every
+      // tool call. The classic PostToolUse hook that reports host
+      // duration may not be delivered when another plugin runs first and
+      // forwards the event before this plugin's classic handlers run;
+      // without this fallback, every tool interval falls back to
+      // dispatch-only with unknown duration.
+      const startedAt = performance.now();
       const result = await next(e); completed = true;
+      const durationMs = performance.now() - startedAt;
       if (captureContents && !agentId && s.capture?.active) try {
         const output = result.result;
         const chars = typeof output === 'string' ? output.length : JSON.stringify(output ?? '').length;
         observe(s, {id: `result:${id}`, category: 'results', chars, tokens: Math.ceil(chars / 4),
           source_id: id, source_kind: 'tool', label: 'Tool result'});
       } catch { /* Results are never modified by profiling. */ }
-      if (record(s, 'tool', 'end', id, {is_error: result.isError === true || Boolean(result.deny), denied: Boolean(result.deny)}))
+      if (record(s, 'tool', 'end', id, {is_error: result.isError === true || Boolean(result.deny), denied: Boolean(result.deny), duration_ms: durationMs}))
         await retain($, s.capture);
       return result;
     } finally {

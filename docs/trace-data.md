@@ -26,7 +26,13 @@ direct mod streams use `timing = mod-request-including-retries`. Both boundaries
 differ from Pi's message spans. Direct capture measures first content/text from
 the request start to the corresponding streamed chunk. Tools use the reported
 execution duration, positioned at the post-tool hook; `Tool dispatch` preserves
-the observed interval including permission and hook delays. Compaction usage
+the observed interval including permission and hook delays. When the classic
+`PostToolUse` hook is not delivered — for example when another plugin runs
+first and forwards the event before this plugin's classic handlers run —
+the tool-call wrapper measures
+the execution itself and the interval carries
+`timing = mod-measured-duration` instead of `reported-execution-duration`;
+both end at the observed completion and are never confused with each other. Compaction usage
 contributes to token counters without counting as assistant turns. Main-session
 context limits come from Claude's session API and are not assigned to subagents.
 Claude's recording continues across clear/resume/branch as separate capture
@@ -96,6 +102,23 @@ Each capture has a unique `agentprof.capture` parent track containing its
 asynchronous activity and counters, with sibling merging disabled. OS-thread
 events belong to their capture through the enclosing `profile (N)` span, where
 N counts recordings started by that recorder. Older `tracing` spans remain readable.
+
+A capture, a session, and a file are three different things, and none
+implies the others: a capture is one recording window; a session is a
+harness conversation identity; a file is a storage unit. One file can hold
+several captures (merged recordings, descendant spools, or successive
+recording windows), one capture can hold several sessions (an owner plus
+descendants recorded in the same window), and one session can span
+several captures (resume, clear/branch, or repeated start/stop cycles).
+`dev_agentprof_captures` therefore lists every distinct session id seen
+on a capture's markers in `sessions`, with `session_id` naming only the
+recording owner, and `dev_agentprof_root_sessions` reports one row per
+root capture group using the owner's session rather than fanning out
+one row per session in the capture. The recorder-assigned capture id
+(`recorded_id`) is random per recording start; it carries no file or run
+identity, and the trace-local `capture_id` is only stable within one
+loaded trace. Do not assume one file equals one capture, or one capture
+equals one session, in UI or SQL code.
 Only real OS processes receive process descriptors and PIDs. Pi's
 main agent and subprocess workers use their actual process tracks, with
 `process_labels` (imported as `chrome.process_label`) describing the session and
