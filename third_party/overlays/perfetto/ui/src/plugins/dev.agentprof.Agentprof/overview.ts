@@ -55,6 +55,7 @@ const SUBPAGE_TABS: Readonly<Record<string, Tab>> = {
   '/tools': 'Tools',
   '/context': 'Context',
   '/sessions': 'Sessions',
+  '/system': 'System',
 };
 
 function tabFromSubpage(subpage?: string): Tab | undefined {
@@ -75,6 +76,31 @@ function duration(v: SqlValue | undefined): string {
   if (v === null || v === undefined) return 'Not recorded';
   const ms = Number(v);
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms.toFixed(1)} ms`;
+}
+function formatBytes(v: SqlValue | undefined): string {
+  if (v === null || v === undefined) return 'Not recorded';
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 'Not recorded';
+  if (n >= 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KiB`;
+  return `${Math.round(n)} B`;
+}
+function formatPct(v: SqlValue | undefined): string {
+  if (v === null || v === undefined) return 'Not recorded';
+  const n = Number(v);
+  return Number.isFinite(n) ? `${n.toFixed(1)}%` : 'Not recorded';
+}
+function systemCoverageBadges(sys: Row): m.Children {
+  const pills: [string, boolean][] = [
+    ['Kernel sched', number(sys.has_sched) > 0 || number(sys.has_thread_state) > 0],
+    ['Process stats', number(sys.has_process_stats) > 0],
+    ['Host stats', number(sys.has_sys_stats) > 0],
+    ['CPU stacks', number(sys.has_perf_samples) > 0],
+  ];
+  return m('.ap-system-badges',
+    pills.map(([label, present]) =>
+      m('span.ap-system-badge', {className: present ? 'ap-system-badge--on' : 'ap-system-badge--off'}, label)));
 }
 type SortDirection = 'asc' | 'desc';
 interface TableSortState {column: string; direction: SortDirection;}
@@ -743,13 +769,13 @@ export class Overview implements m.ClassComponent<Attrs> {
         [key === 'description' ? invocationDescription(row) :
         key === 'prompt_text' ? trace ? sessionName(row, trace) :
           m('span.ap-prompt-fallback', sessionExcerpt(row.prompt_text, row.session)) :
-          index === 0 && trace && row.id !== undefined ? m(Button, {
+          index === 0 && trace && (row.id !== undefined || row.tool_id !== undefined) ? m(Button, {
           label: value(row[key]), 'aria-label': value(row[key]), title: value(row[key]),
           rightIcon: 'open_in_new', compact: true, shrink: true,
           variant: ButtonVariant.Minimal, className: 'ap-table-link',
           onclick: () => {
             navigate(trace, '/viewer');
-            trace.selection.selectSqlEvent('slice', number(row.id), {scrollToSelection: true});
+            trace.selection.selectSqlEvent('slice', number(row.id ?? row.tool_id), {scrollToSelection: true});
           },
         }) : key === 'context_share' ? shareBar(row[key],
           `Highest recorded context share in this session and its subagent sessions`, true) :
@@ -762,6 +788,9 @@ export class Overview implements m.ClassComponent<Attrs> {
           key === 'duration_ms' && seriesByCapture ? recordedWindow(row[key],
             seriesByCapture.get(number(row.capture_id)), clockAligned) :
           key.endsWith('_ms') ? duration(row[key]) :
+          key.endsWith('_bytes') ? formatBytes(row[key]) :
+          key.endsWith('_pct') ? formatPct(row[key]) :
+          key === 'is_main_thread' && row[key] !== null && row[key] !== undefined ? (number(row[key]) ? 'Yes' : 'No') :
           key.endsWith('_tokens') || key === 'peak_context' ? tokens(row[key]) :
           key === 'harness' ? harnessIcons(row[key]) :
           key === 'model' ? modelIdentity(row) :
@@ -910,9 +939,14 @@ export class Overview implements m.ClassComponent<Attrs> {
     const currentRoutePage = trace.getCurrentRoute?.()?.page ?? '/agentprof';
     const isWideViewport = isWideSplitViewport();
     const splitEnabled = isSplitSecondaryEnabled(trace.settings);
+    const systemSummary = this.data.system_summary?.rows?.[0];
+    const hasSystemData = number(systemSummary?.has_system_data) === 1;
+    const unalignedSystem = number(systemSummary?.unaligned_system_machine) === 1;
+    const showSystemTab = hasSystemData || unalignedSystem || this.tab === 'System';
     const tabs: [Tab, string][] = [
       ['Summary', 'dashboard'], ['Turns', 'forum'],
       ['Tools', 'build'], ['Context', 'data_usage'], ['Sessions', 'account_tree'],
+      ...(showSystemTab ? [['System', 'memory'] as [Tab, string]] : []),
     ];
     if (isWideViewport && isOverviewCollapsed()) {
       const expandOverview = () => {
@@ -1080,6 +1114,39 @@ export class Overview implements m.ClassComponent<Attrs> {
                 m('p.ap-muted', 'Peak concurrent tools in each of 40 equal windows, from first to last measured activity.'),
               ]),
             ])),
+          (hasSystemData || unalignedSystem) && systemSummary && this.card(
+            'How did the host and processes perform?',
+            `Companion Linux system trace aligned to ${scope}.`,
+            [
+              systemCoverageBadges(systemSummary),
+              unalignedSystem && answer(
+                'A system trace was loaded on a different machine ID than this capture. Stamp machine_id (or capture with AgentProf’s tracebox collector) to align processes and scheduling.'),
+              hasSystemData && m('.ap-headline-row',
+                headlineMetric('HARNESS CPU',
+                  number(systemSummary.has_thread_state) > 0 ? duration(systemSummary.harness_cpu_ms) : 'Not recorded',
+                  'CPU running time of the harness process across the capture window (requires kernel scheduling).'),
+                headlineMetric('CHILD TOOL CPU',
+                  number(systemSummary.has_thread_state) > 0 ? duration(systemSummary.child_cpu_ms) : 'Not recorded',
+                  'CPU running time of spawned tool child and descendant processes.',
+                  m('span.ap-muted', `${value(systemSummary.child_processes)} spawned child process${number(systemSummary.child_processes) === 1 ? '' : 'es'}`)),
+                headlineMetric('RUNNABLE + I/O WAIT',
+                  number(systemSummary.has_thread_state) > 0
+                    ? duration(number(systemSummary.runnable_delay_ms) + number(systemSummary.uninterruptible_ms))
+                    : 'Not recorded',
+                  'Time threads waited in the CPU run queue or in uninterruptible sleep (D-state).',
+                  number(systemSummary.has_thread_state) > 0
+                    ? m('span.ap-muted', `Runnable ${duration(systemSummary.runnable_delay_ms)} · D-state ${duration(systemSummary.uninterruptible_ms)}`)
+                    : undefined),
+                headlineMetric('HOST CPU & MEMORY',
+                  formatPct(systemSummary.host_cpu_busy_pct),
+                  'Host-wide CPU busy percentage across the capture window and peak process-tree RSS.',
+                  m('span.ap-muted', [
+                    systemSummary.peak_tree_rss_bytes !== null && systemSummary.peak_tree_rss_bytes !== undefined
+                      ? `Tree RSS ${formatBytes(systemSummary.peak_tree_rss_bytes)}` : undefined,
+                    systemSummary.min_mem_available_pct !== null && systemSummary.min_mem_available_pct !== undefined
+                      ? `Min free ${formatPct(systemSummary.min_mem_available_pct)}` : undefined,
+                  ].filter(Boolean).join(' · ') || 'Host counters'))),
+            ], 'System'),
           this.card('Is the recording complete?', `Capture health across ${scope}. Missing measurements remain unknown; incomplete operations are separate from observed errors.`, [
             summary && number(summary.machines) > 1 && m('p.ap-muted', 'Cross-machine timing uses recorded wall clocks and depends on the hosts’ clock synchronization.'),
             summary && answer(`${value(summary.incomplete)} incomplete operations recorded.${aligned ? '' : ' Clock conversion errors were reported.'}`),
@@ -1114,11 +1181,83 @@ export class Overview implements m.ClassComponent<Attrs> {
               children.some(child => child.kind === 'model-call') && m('p.ap-muted',
                 'Model-call intervals may include queue time; they are excluded from model-response speed and busy metrics. Calls first seen completed have no recorded start: their duration is not recorded, but the classifier answers, usage, and cost are.'),
             ], true))),
+          hasSystemData && this.section('system_processes', rows => {
+            const children = rows.filter(r => number(r.depth) >= 1);
+            if (children.length === 0) return null;
+            return this.card('Spawned tool processes',
+              'Child and descendant OS processes launched by the harness during this profile.',
+              this.table(children, [
+                ['process_name', 'Process'], ['pid', 'PID'], ['relation', 'Relation'],
+                ['thread_count', 'Threads'], ['running_ms', 'CPU running'],
+                ['runnable_ms', 'Runnable'], ['uninterruptible_ms', 'D-state'],
+                ['peak_rss_bytes', 'Peak RSS'],
+              ], undefined, true, undefined, undefined, 'tools-children', 50, 'processes'));
+          }, true),
           this.card('Slow and incomplete calls', 'Up to 500 calls, slowest 100 shown by default. Unfinished durations are not recorded; partial calls show only the observed interval.',
             this.section('slow', rows => this.table(rows, [['tool', 'Tool'], ['description', 'Description'],
               ['duration_ms', 'Observed duration'], ['is_error', 'Error'], ['incomplete', 'Incomplete']], trace, true, undefined, undefined, 'slow', 100, 'calls'))),
         ] : this.tab === 'Context' ? this.card('Context over time',
           'Inspect up to the latest 2,000 observations and 500 largest item changes. The timeline retains all data.', this.context(trace))
+          : this.tab === 'System' ? [
+            this.card('Companion system overview', `Host and OS process telemetry aligned to ${scope}. Missing data sources remain Not recorded rather than zero.`,
+              this.section('system_summary', ([sys]) => {
+                if (!sys || (number(sys.has_system_data) === 0 && number(sys.unaligned_system_machine) === 0)) {
+                  return m('p.ap-muted', 'No companion system trace data is loaded for this profile. Open a .system.pftrace file alongside the agent trace to inspect CPU scheduling, child processes, and host stats.');
+                }
+                return [
+                  systemCoverageBadges(sys),
+                  number(sys.unaligned_system_machine) > 0 && answer(
+                    'A system trace was loaded on a different machine ID than this capture. Stamp machine_id (or capture with AgentProf’s tracebox collector) to align processes and scheduling.'),
+                  number(sys.has_system_data) > 0 && [
+                    m('.ap-headline-row',
+                      headlineMetric('HARNESS CPU',
+                        number(sys.has_thread_state) > 0 ? duration(sys.harness_cpu_ms) : 'Not recorded',
+                        'CPU running time of the harness process across the capture window.'),
+                      headlineMetric('CHILD TOOL CPU',
+                        number(sys.has_thread_state) > 0 ? duration(sys.child_cpu_ms) : 'Not recorded',
+                        'CPU running time of spawned tool child and descendant processes.',
+                        m('span.ap-muted', `${value(sys.child_processes)} spawned child process${number(sys.child_processes) === 1 ? '' : 'es'}`)),
+                      headlineMetric('RUNNABLE DELAY',
+                        number(sys.has_thread_state) > 0 ? duration(sys.runnable_delay_ms) : 'Not recorded',
+                        'Time process-tree threads waited in the CPU run queue.'),
+                      headlineMetric('UNINTERRUPTIBLE (D)',
+                        number(sys.has_thread_state) > 0 ? duration(sys.uninterruptible_ms) : 'Not recorded',
+                        'Time process-tree threads spent in uninterruptible sleep (often disk/filesystem I/O).',
+                        number(sys.has_thread_state) > 0 ? m('span.ap-muted', `I/O wait ${duration(sys.io_wait_ms)}`) : undefined)),
+                    m('.ap-metrics',
+                      metric('Host CPU busy', formatPct(sys.host_cpu_busy_pct)),
+                      metric('Host I/O wait', formatPct(sys.host_cpu_iowait_pct)),
+                      metric('Peak tree RSS', formatBytes(sys.peak_tree_rss_bytes)),
+                      metric('Min free memory', formatPct(sys.min_mem_available_pct)),
+                      metric('Host forks', value(sys.host_forks)),
+                      metric('Major page faults', value(sys.major_page_faults))),
+                  ],
+                ];
+              }, true)),
+            this.card('Harness and spawned processes', 'Process tree rooted at the harness capture on the same machine, bounded to the capture window.',
+              this.section('system_processes', rows => this.table(rows, [
+                ['process_name', 'Process'], ['pid', 'PID'], ['relation', 'Relation'],
+                ['thread_count', 'Threads'], ['running_ms', 'CPU running'],
+                ['runnable_ms', 'Runnable'], ['uninterruptible_ms', 'D-state'],
+                ['peak_rss_bytes', 'Peak RSS'], ['perf_samples', 'Perf samples'],
+              ], undefined, true, undefined, undefined, 'system-processes', 50, 'processes'))),
+            number(systemSummary?.has_thread_state) > 0 && this.card('Hot threads',
+              'Threads in the harness and spawned process tree ranked by active scheduling time.',
+              this.section('system_threads', rows => this.table(rows, [
+                ['process_name', 'Process'], ['thread_name', 'Thread'], ['is_main_thread', 'Main'],
+                ['running_ms', 'CPU running'], ['runnable_ms', 'Runnable'],
+                ['uninterruptible_ms', 'D-state'], ['io_wait_ms', 'I/O wait'],
+                ['max_runnable_ms', 'Max runnable'], ['top_blocked_function', 'Top blocked'],
+              ], undefined, true, undefined, undefined, 'system-threads', 50, 'threads'))),
+            hasSystemData && this.card('Tool system activity',
+              'Completed tool calls correlated with overlapping process-tree CPU, scheduling delay, and newly spawned child processes. When concurrent_tools > 0, overlapping tool windows share process-tree activity.',
+              this.section('system_tools', rows => this.table(rows, [
+                ['tool', 'Tool'], ['duration_ms', 'Duration'], ['concurrent_tools', 'Concurrent'],
+                ['harness_running_ms', 'Harness CPU'], ['child_running_ms', 'Child CPU'],
+                ['runnable_ms', 'Runnable'], ['uninterruptible_ms', 'D-state'],
+                ['spawned_children', 'Children'], ['child_processes', 'Child processes'],
+              ], trace, true, undefined, undefined, 'system-tools', 50, 'calls'))),
+          ]
           : this.card('Captured sessions', 'Sessions in this profile. Expand a session for its details and subagent sessions. Use the Profile menu above to switch profiles or set a baseline.',
           this.section('sessions', rows => this.section('capture_activity', seriesRows => [
             this.baselineCaptureId !== undefined && this.selectedProfileId !== this.baselineCaptureId && m('p.ap-muted',

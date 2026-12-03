@@ -22,6 +22,30 @@ incomplete spans; **Turns** retains model-response usage and stream timing detai
 The default Perfetto workspace remains available for runtime counters and the
 full original track hierarchy.
 
+## Inspect companion system traces
+
+On Linux hosts where Perfetto `tracebox` is available (`PATH`, `AGENTPROF_TRACEBOX`,
+or built with `python3 tools/perfetto build-tracebox`), AgentProf automatically
+records a companion `<base>.system.pftrace` file alongside `<base>.pftrace` on
+`CLOCK_BOOTTIME` with matching `machine_id` (disable with `AGENTPROF_SYSTEM_TRACE=0`,
+or record standalone with `bun tools/record-system.ts`). Open both files together
+via **Open recordings** (or pack them into one TAR) to unlock:
+
+- **Summary → How did the host and processes perform?** and the **System** tab:
+  coverage badges (`Kernel sched`, `Process stats`, `Host stats`, `CPU stacks`),
+  harness vs. spawned tool-child CPU time, runnable delay, uninterruptible (`D`-state)
+  I/O wait, process-tree RSS, hot threads, tool-level system correlation, and host
+  CPU/memory/page-fault metrics.
+- **Tools → Spawned tool processes**: descendant OS processes launched during the
+  capture window.
+- **Timeline workspace**: top-level **CPU Scheduling**, **CPU Frequency**,
+  **Memory**, **System**, and **Scheduler** groups, inline OS thread-state
+  (`Running` / `Runnable` / `D`-state) tracks inside each harness process,
+  process memory counters under **Runtime**, and a **Tool child processes**
+  group listing spawned descendant processes alongside the agent tracks.
+
+Agent-only recordings leave the **System** tab and system track groups hidden.
+
 ## Inspect turns
 
 A turn is a recorded prompt interaction, not one model response or native

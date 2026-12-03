@@ -29,27 +29,31 @@ test('Overview fetches only visible tabs and caches shared/in-flight sections', 
   expect(requested.filter(key => key === 'responses')).toHaveLength(1);
   expect(['context_snapshots', 'context_changes', 'context_history', 'context_compactions']
     .every(key => requested.includes(key as OverviewSection))).toBe(true);
-  loader.open('Sessions'); loader.open('Tools');
+  loader.open('Sessions'); loader.open('Tools'); loader.open('System');
   await turn();
   expect(new Set(requested)).toEqual(new Set(Object.keys(OVERVIEW_QUERIES)));
   for (const [key, finish] of pending) finish([key]);
   await turn();
   expect(loader.data.responses?.rows).toEqual(['responses']);
-  loader.open('Summary'); loader.open('Tools');
+  loader.open('Summary'); loader.open('Tools'); loader.open('System');
   await turn();
   expect(requested).toHaveLength(Object.keys(OVERVIEW_QUERIES).length);
 });
 
-test('Tools avoids script queries when Summary confirms no scripts', async () => {
+test('Tools avoids script and system queries when Summary confirms neither exists', async () => {
   const requested: OverviewSection[] = [];
-  const loader = new OverviewLoader<{scripts?: number}>(async key => {
-    requested.push(key); return [{scripts: key === 'summary' ? 0 : undefined}];
+  const loader = new OverviewLoader<{scripts?: number; has_system_data?: number}>(async key => {
+    requested.push(key);
+    if (key === 'summary') return [{scripts: 0}];
+    if (key === 'system_summary') return [{has_system_data: 0}];
+    return [{}];
   }, () => {});
   loader.open('Summary'); await turn();
   loader.open('Tools'); await turn();
   expect(requested).toContain('slow');
   expect(requested).not.toContain('scripts');
   expect(requested).not.toContain('script_calls');
+  expect(requested).not.toContain('system_processes');
 });
 
 test('Overview isolates failures and ignores late results after disposal', async () => {

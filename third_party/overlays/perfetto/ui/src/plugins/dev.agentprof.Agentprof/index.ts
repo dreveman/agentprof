@@ -34,6 +34,10 @@ import TrackEventPlugin from '../dev.perfetto.TrackEvent';
 import IntellettoPlugin from '../dev.perfetto.Intelletto';
 import {registerAgentProfIntellettoTools} from './intelletto_tools';
 import ProcessThreadGroupsPlugin from '../dev.perfetto.ProcessThreadGroups';
+import SchedPlugin from '../dev.perfetto.Sched';
+import CpuFreqPlugin from '../dev.perfetto.CpuFreq';
+import LinuxPerfPlugin from '../dev.perfetto.LinuxPerf';
+import TraceProcessorTrackPlugin from '../dev.perfetto.TraceProcessorTrack';
 import {trackDisplayName} from './track_names';
 import {EXAMPLE_TRACE_BASE64} from './example_trace';
 import {COMPARISON_EXAMPLE_TRACE_BASE64} from './comparison_example_trace';
@@ -45,7 +49,16 @@ import {EXAMPLES} from './examples';
 export default class implements PerfettoPlugin {
   static readonly id = 'dev.agentprof.Agentprof';
   static readonly description = 'Agent timelines and analysis for coding harness recordings';
-  static readonly dependencies = [QueryPagePlugin, TrackEventPlugin, IntellettoPlugin];
+  static readonly dependencies = [
+    QueryPagePlugin,
+    TrackEventPlugin,
+    IntellettoPlugin,
+    ProcessThreadGroupsPlugin,
+    SchedPlugin,
+    CpuFreqPlugin,
+    LinuxPerfPlugin,
+    TraceProcessorTrackPlugin,
+  ];
 
   static onActivate(app: App): void {
     try {
@@ -178,6 +191,7 @@ export default class implements PerfettoPlugin {
       'Requests': 5, 'Responses': 10, 'Tools': 20, 'Compaction': 25,
       'Context size': 30, 'Context window': 31,
       'Token usage': 40, 'Context': 45, 'Runtime': 60, 'Tracing': 70,
+      'System & OS threads': 80,
     };
     const groups = new Map<TrackNode, Map<string, TrackNode>>();
     const collapsedGroup = (parent: TrackNode, name: string): TrackNode => {
@@ -290,6 +304,110 @@ export default class implements PerfettoPlugin {
         if (row.group_name !== null) group = collapsedGroup(group, row.group_name);
         group.addChildInOrder(new TrackNode({uri: track.uri, name: row.name, sortOrder: order[row.name]}));
       }
+    }
+    // Surface companion system-trace tracks using Perfetto's familiar Timeline
+    // layout when system data is present, without modifying agent-only traces.
+    try {
+      const sysCheck = await trace.engine.query(`
+        INCLUDE PERFETTO MODULE dev.agentprof.system;
+        SELECT COALESCE(MAX(has_system_data), 0) AS has_sys FROM dev_agentprof_system_coverage;
+      `);
+      if (sysCheck.firstRow({has_sys: NUM}).has_sys === 1) {
+        // Never collapse headless TrackNodes (such as ProcessThreadGroups'
+        // /thread_<utid> wrappers): collapsing a headless node hides its
+        // ThreadStateTrack children with no UI toggle to expand them.
+        const cloneDeep = (node: TrackNode, collapseGroup = false): TrackNode => {
+          const copy = node.clone();
+          if (node.headless) copy.expand();
+          else if (collapseGroup) copy.collapse();
+          for (const child of node.children) {
+            copy.addChildLast(cloneDeep(child, child.collapsed));
+          }
+          return copy;
+        };
+
+        // 1. Place familiar host-level Perfetto groups (CPU Scheduling,
+        // Scheduler, CPU Frequency, Memory, System) at the top of the Timeline
+        // just like a standard Perfetto trace.
+        const allProcessGroupIds = new Set<string>();
+        const allUpidsRes = await trace.engine.query('SELECT upid FROM process');
+        for (const it = allUpidsRes.iter({upid: NUM}); it.valid(); it.next()) {
+          const g = processTracks.getGroupForProcess(it.upid);
+          if (g) allProcessGroupIds.add(g.id);
+        }
+        const hostTopGroups: TrackNode[] = [];
+        for (const child of trace.defaultWorkspace.children) {
+          if (allProcessGroupIds.has(child.id)) continue;
+          const lower = child.name.toLowerCase();
+          if (lower.includes('cpu') || lower.includes('sched') || lower.includes('mem') ||
+              lower.includes('stat') || lower.includes('system') || lower.includes('freq') ||
+              lower.includes('perf')) {
+            // Keep CPU Scheduling expanded at the top (matching Perfetto's default),
+            // and keep secondary host counter groups collapsed.
+            const expand = lower === 'cpu scheduling' || lower === 'cpus';
+            const cloned = cloneDeep(child, !expand);
+            if (expand) cloned.expand();
+            hostTopGroups.push(cloned);
+          }
+        }
+        for (const group of hostTopGroups.reverse()) {
+          workspace.addChildFirst(group);
+        }
+
+        // 2. Attach each harness process's native OS thread-state, memory, and
+        // perf tracks directly inside its process group (skipping raw
+        // agentprof.capture track_event subtrees already organized above).
+        for (const [upid, processGroup] of processes) {
+          const nativeProc = processTracks.getGroupForProcess(upid);
+          if (!nativeProc || nativeProc.children.length === 0) continue;
+          const existingUris = new Set<string>();
+          for (const node of processGroup.flatTracks) {
+            if (node.uri) existingUris.add(node.uri);
+          }
+          for (const child of nativeProc.children) {
+            if (child.name === 'agentprof.capture') continue;
+            if (child.uri && existingUris.has(child.uri)) continue;
+            const cloned = cloneDeep(child, !child.headless);
+            if (child.headless) {
+              // Place OS thread state tracks right at the top of the process
+              // group alongside any OS thread slice tracks, just like Perfetto.
+              processGroup.addChildInOrder(cloned);
+            } else {
+              // Group process_memory counters neatly under Runtime.
+              const target = child.name.startsWith('mem.')
+                ? collapsedGroup(processGroup, 'Runtime')
+                : processGroup;
+              target.addChildInOrder(cloned);
+            }
+          }
+        }
+
+        // 3. Add spawned tool child/descendant processes as standard Perfetto
+        // process rows (collapsed by default; expanding any child immediately
+        // reveals its ThreadStateTrack running/runnable/D-state bars + memory).
+        const childRes = await trace.engine.query(`
+          INCLUDE PERFETTO MODULE dev.agentprof.system;
+          SELECT DISTINCT upid FROM dev_agentprof_capture_process_tree
+          WHERE depth >= 1 ORDER BY depth, pid LIMIT 64;
+        `);
+        const childNodes: TrackNode[] = [];
+        for (const it = childRes.iter({upid: NUM}); it.valid(); it.next()) {
+          if (processes.has(it.upid)) continue;
+          const nativeChild = processTracks.getGroupForProcess(it.upid);
+          if (nativeChild) childNodes.push(cloneDeep(nativeChild, true));
+        }
+        if (childNodes.length > 0) {
+          const toolChildrenGroup = new TrackNode({
+            name: 'Tool child processes',
+            isSummary: true,
+            collapsed: false,
+          });
+          for (const node of childNodes) toolChildrenGroup.addChildLast(node);
+          workspace.addChildLast(toolChildrenGroup);
+        }
+      }
+    } catch {
+      // System module or companion tables unavailable; leave agent workspace untouched.
     }
     trace.workspaces.switchWorkspace(workspace);
     for (const [title, query] of Object.entries(COMMAND_QUERIES)) {

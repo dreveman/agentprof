@@ -622,8 +622,8 @@ function probeSystemTraceCapabilities(deps = {}) {
 function buildSystemTraceConfig(options = {}) {
   const bufferSizeKb = Math.max(4096, Math.round(options.bufferSizeKb ?? 32768));
   const maxFileBytes = Math.max(4 * 1024 * 1024, Math.round(options.maxFileBytes ?? 256 * 1024 * 1024));
-  const fileWritePeriodMs = Math.max(200, Math.round(options.fileWritePeriodMs ?? 1000));
-  const processStatsPollMs = Math.max(100, Math.round(options.processStatsPollMs ?? 500));
+  const fileWritePeriodMs = Math.max(200, Math.round(options.fileWritePeriodMs ?? 500));
+  const processStatsPollMs = Math.max(100, Math.round(options.processStatsPollMs ?? 250));
   const sysStatsPollMs = Math.max(100, Math.round(options.sysStatsPollMs ?? 250));
   const scanAll = options.scanAllProcessesOnStart ?? true;
   const enableFtrace = options.enableFtrace ?? false;
@@ -647,7 +647,7 @@ function buildSystemTraceConfig(options = {}) {
     '    name: "linux.process_stats"',
     "    process_stats_config: {",
     `      scan_all_processes_on_start: ${scanAll ? "true" : "false"}`,
-    "      record_thread_names: true",
+    "      record_thread_names: false",
     `      proc_stats_poll_ms: ${processStatsPollMs}`,
     "    }",
     "  }",
