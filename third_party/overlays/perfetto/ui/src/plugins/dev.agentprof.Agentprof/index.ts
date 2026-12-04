@@ -191,9 +191,10 @@ export default class implements PerfettoPlugin {
     const threadTracks = new Set<number>();
     const mergedSliceTracks = new Set<string>();
     const order: Record<string, number> = {
-      'Turns': 5, 'Steps': 8, 'Requests': 10, 'Responses': 15, 'Tools': 20, 'Compaction': 25,
+      'Turns': 5, 'Steps': 8, 'Requests': 10, 'Responses': 15, 'Tools': 20,
+      'Tool dispatch': 22, 'Inputs': 24, 'Compaction': 25,
       'Context size': 30, 'Context window': 31,
-      'Token usage': 40, 'Context': 45, 'Runtime': 60, 'Capture': 65, 'Tracing': 70,
+      'Token usage': 40, 'Context': 45, 'Runtime': 60, 'Tracing': 70,
       'System & OS threads': 80,
     };
     const groups = new Map<TrackNode, Map<string, TrackNode>>();
@@ -216,7 +217,8 @@ export default class implements PerfettoPlugin {
     await trace.engine.query('INCLUDE PERFETTO MODULE dev.agentprof.models;');
     for (const row = tracks.iter({track_id: NUM, capture_id: NUM, upid: NUM_NULL, utid: NUM_NULL,
       session: STR, capture: STR, capture_label: STR_NULL, track_name: STR, process_captures: NUM, single_agent: NUM_NULL, is_subagent: NUM, all_subagents: NUM,
-      has_prompts: NUM, capture_only: NUM, steps_only: NUM, mirrors_responses: NUM});
+      has_prompts: NUM, capture_only: NUM, steps_only: NUM, mirrors_responses: NUM,
+      dispatch_has_overhead: NUM, inputs_has_delegation: NUM});
       row.valid(); row.next()) {
       let processGroup = row.upid === null ? undefined : processes.get(row.upid);
       if (processGroup === undefined && row.upid !== null) {
@@ -251,18 +253,19 @@ export default class implements PerfettoPlugin {
         : row.track_name === 'Tracing' ? 'Configuration'
         : trackDisplayName(row.track_name);
       const name = normalized;
-      // Tuck capture-boundary and secondary dispatch tracks into a collapsed
-      // Capture group so Turns, Responses, Tools, and OS threads stay adjacent.
-      const secondaryCaptureTrack = row.utid === null && (
-        row.capture_only === 1 ||
+      // Omit redundant Timeline tracks: 1:1 response duplicates on Steps,
+      // root-session Inputs dots without delegation flows, and Tool dispatch
+      // brackets that add <= 50 ms overhead over Tools.
+      if (row.utid === null && (
         (row.steps_only === 1 && row.mirrors_responses === 1) ||
-        name === 'Inputs' ||
-        name === 'Tool dispatch'
-      );
+        (name === 'Inputs' && row.inputs_has_delegation === 0) ||
+        (name === 'Tool dispatch' && row.dispatch_has_overhead === 0)
+      )) {
+        continue;
+      }
       // Physical threads remain unique even when a process hosts several captures.
       const parent = row.utid !== null ? (processGroup ?? group)
-        : name === 'Configuration' ? collapsedGroup(group, 'Tracing')
-        : secondaryCaptureTrack ? collapsedGroup(group, 'Capture')
+        : (name === 'Configuration' || row.capture_only === 1) ? collapsedGroup(group, 'Tracing')
         : group;
       if (['Tools', 'Child workflows'].includes(name)) {
         // The native TrackEvent renderer honors sibling merging and lays out

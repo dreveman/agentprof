@@ -104,7 +104,21 @@ export const WORKSPACE_TRACKS_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.ses
             WHERE r.capture_id = s.capture_id AND r.kind = 'assistant-message'
               AND r.ts = s.ts AND r.dur = s.dur
           )
-      )) AS mirrors_responses
+      )) AS mirrors_responses,
+    EXISTS (
+      SELECT 1 FROM dev_agentprof_slices d
+      WHERE d.track_id = t.track_id AND d.kind = 'tool-dispatch'
+        AND (d.dur - COALESCE((
+          SELECT MAX(ex.dur) FROM dev_agentprof_slices ex
+          WHERE ex.capture_id = d.capture_id AND ex.kind = 'tool-execution'
+            AND EXTRACT_ARG(ex.arg_set_id, 'debug.call_id') = EXTRACT_ARG(d.arg_set_id, 'debug.call_id')
+        ), 0)) > 50000000
+    ) AS dispatch_has_overhead,
+    EXISTS (
+      SELECT 1 FROM dev_agentprof_slices inp
+      JOIN flow f ON f.slice_in = inp.id
+      WHERE inp.track_id = t.track_id AND inp.name = 'prompt-input'
+    ) AS inputs_has_delegation
   FROM dev_agentprof_tracks t`;
 
 export const WORKSPACE_COUNTERS_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.captures;
