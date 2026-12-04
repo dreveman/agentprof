@@ -473,6 +473,7 @@ function profilePickerOption(row: Row, index: number): {description: string; con
 export class Overview implements m.ClassComponent<Attrs> {
   private tab: Tab = 'Summary';
   private customTabKey: string | undefined;
+  private lastSubpage: string | undefined;
   private trace?: Trace;
   private loadTurns?: () => Promise<unknown>;
   private disposed = false;
@@ -494,9 +495,11 @@ export class Overview implements m.ClassComponent<Attrs> {
   oninit({attrs}: m.Vnode<Attrs>) {
     this.trace = attrs.trace;
     this.loadTurns = attrs.loadTurns;
-    const initial = tabFromSubpage(overviewSubpage(attrs.trace, attrs.subpage));
+    const initialSubpage = overviewSubpage(attrs.trace, attrs.subpage);
+    this.lastSubpage = initialSubpage;
+    const initial = tabFromSubpage(initialSubpage);
     if (initial !== undefined) this.tab = initial;
-    const initialCustom = customTabKeyFromSubpage(overviewSubpage(attrs.trace, attrs.subpage));
+    const initialCustom = customTabKeyFromSubpage(initialSubpage);
     if (initialCustom !== undefined) this.customTabKey = initialCustom;
     void this.readRows(PROFILES_QUERY).then((rows) => {
       if (this.disposed) return;
@@ -1123,6 +1126,8 @@ export class Overview implements m.ClassComponent<Attrs> {
   view({attrs: {trace, subpage}}: m.CVnode<Attrs>): m.Children {
     this.trace = trace;
     const effectiveSubpage = overviewSubpage(trace, subpage);
+    const subpageChanged = effectiveSubpage !== this.lastSubpage;
+    this.lastSubpage = effectiveSubpage;
     const routeTab = tabFromSubpage(effectiveSubpage);
     const routeCustomKey = customTabKeyFromSubpage(effectiveSubpage);
     if (routeCustomKey !== undefined) {
@@ -1137,6 +1142,10 @@ export class Overview implements m.ClassComponent<Attrs> {
         this.tab = routeTab;
         this.loader?.open(routeTab);
       }
+    } else if (subpageChanged && effectiveSubpage === '' && (this.tab !== 'Summary' || this.customTabKey !== undefined)) {
+      this.customTabKey = undefined;
+      this.tab = 'Summary';
+      this.loader?.open('Summary');
     }
     const customTabs = getCustomTabStore(trace).listTabs();
     const customTab = this.customTabKey !== undefined

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Sat, 14 Nov 2026 12:11:06 -0800
-Subject: [PATCH 10/12] ui: Support opening secondary pages in a split pane
+Subject: [PATCH 10/13] ui: Support opening secondary pages in a split pane
  alongside primary page
 
 ---
