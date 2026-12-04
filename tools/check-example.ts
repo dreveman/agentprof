@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { Recorder } from "../packages/pi-tracing/extensions/pi-tracing/tracer.ts";
 import { defaultConfig } from "../packages/pi-tracing/extensions/pi-tracing/config.ts";
@@ -66,7 +65,8 @@ await mkdir(scriptDir, {recursive: true});
 const scriptConfig = defaultConfig();
 scriptConfig.sampleHz = 0;
 scriptConfig.finalizeDeadlineMs = 5000;
-const scriptRecorder = new Recorder({config: scriptConfig, outDir: scriptDir, sessionTag: 'script',
+// Retention runs asynchronously; keep recorder output away from named UI fixtures.
+const scriptRecorder = new Recorder({config: scriptConfig, outDir: resolve(scriptDir, 'captures'), sessionTag: 'script',
   identity: {pid: 432, processName: 'pi', labels: ['session:script-session']}, machineId: 101});
 scriptRecorder.setRunConfiguration({model: 'fixture', provider: 'synthetic', sessionLabels: ['codemode']});
 if (!(await scriptRecorder.start()).started) throw new Error('Script fixture failed');
@@ -216,12 +216,12 @@ console.log('PASS session activity series: measured model/tool union across the 
 // counters reset or a configuration field is missing. Keep files for the UI test.
 const comparisonDir = resolve('artifacts/examples/comparison');
 await mkdir(comparisonDir, {recursive: true});
-const comparisonCopies: {source: string; target: string}[] = [];
 for (const [i, label] of ['code-mode', 'classic', 'unknown'].entries()) {
   const config = defaultConfig();
   config.sampleHz = 0;
   if (i === 2) config.categories.llm = false;
-  const recorder = new Recorder({config, outDir: comparisonDir, sessionTag: 'comparison',
+  // Retention runs asynchronously; keep recorder output away from named UI fixtures.
+  const recorder = new Recorder({config, outDir: resolve(comparisonDir, 'captures'), sessionTag: 'comparison',
     identity: {pid: 1234, processName: 'pi', labels: [i === 2 ? 'session:other-session' : 'session:comparison-session'],
       mainThread: {tid: 1234, name: 'pi'}},
     machineId: i === 2 ? 202 : 101});
@@ -241,11 +241,7 @@ for (const [i, label] of ['code-mode', 'classic', 'unknown'].entries()) {
   if (!manifest) throw new Error('Capture did not complete');
   const file = resolve(comparisonDir, `${label}.pftrace`);
   await copyFile(manifest.path, file);
-  comparisonCopies.push({source: manifest.path, target: file});
 }
-// Ensure the named copies still exist after all synthetic recorders have
-// finished; an overlapping fixture cleanup can remove an earlier copy.
-for (const {source, target} of comparisonCopies) if (!existsSync(target)) await copyFile(source, target);
 const mergedPath = resolve(comparisonDir, 'comparison.tar');
 const tar = spawnSync('tar', ['-cf', mergedPath, '-C', comparisonDir, 'code-mode.pftrace', 'classic.pftrace', 'unknown.pftrace']);
 if (tar.status !== 0) throw new Error(String(tar.stderr));
