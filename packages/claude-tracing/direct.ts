@@ -113,7 +113,7 @@ export function convertDirectObservations(rows: Observation[]): {trace: Uint8Arr
     const d = r.data, session = getSession(r), close = ends.get(key(d));
     const promptEnd = close ? BigInt(close.timestamp) : d.event === 'agent' ? session.end : captureEnd(d);
     const input = add(r, 'Inputs', 'prompt-input', BigInt(r.timestamp), undefined, {source: d.agent_id ? 'agent' : 'user'}, ':input');
-    const prompt = add(r, 'Session', 'prompt', BigInt(r.timestamp), promptEnd,
+    const prompt = add(r, 'Turns', 'prompt', BigInt(r.timestamp), promptEnd,
       {kind: 'prompt', ...promptAnnotations(d.prompt, captureContents), ...(tokens(d.prompt_length) !== undefined ? {length: tokens(d.prompt_length)!} : {}),
         ...(d.content_omitted ? {content_omitted: true} : {}),
         ...(d.started_before_capture ? {started_before_capture: true, incomplete: true} : {}),
@@ -142,7 +142,7 @@ export function convertDirectObservations(rows: Observation[]): {trace: Uint8Arr
     const response = add(r, 'Responses', 'response', start, end, attrs); responses.push(response);
     if (d.context && !d.agent_id) contextSamples.push({slice: response, input: object(d.context), model,
       stage: 'request-input', at: start, reported: tokens(attrs.context_tokens)});
-    add(r, 'Turns', 'turn', start, end, {kind: 'turn', ...(attrs.incomplete ? {incomplete: true} : {})}, ':turn');
+    add(r, 'Steps', 'step', start, end, {kind: 'turn', ...(attrs.incomplete ? {incomplete: true} : {})}, ':turn');
     edge(prompts.get(`${session.id}:${d.turn_id}`) ?? slices.find(s => s.session === session.id && s.attrs.kind === 'prompt' && s.start <= start && s.end! >= start), response);
   }
   for (const r of events.filter(r => r.data.event === 'tool' && r.data.phase === 'begin')) {

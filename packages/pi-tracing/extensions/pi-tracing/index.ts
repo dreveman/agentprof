@@ -106,7 +106,7 @@ interface SessionState {
   /** Env presence/values at session start, so child-env mirroring restores
    * exactly what the user had instead of clobbering explicit settings. */
   initialEnv: { piTracing: string | undefined; subagentExtensions: string | undefined; recordingDirectory: string | undefined };
-  messageStreams: Map<string, { span: number; startNs: bigint; firstUpdateNs: bigint | null; updates: number; bytes: number }>;
+  messageStreams: Map<string, { span: number; startNs: bigint; firstUpdateNs: bigint | null; updates: number; bytes: number; flowId?: bigint }>;
   promptData: ReturnType<typeof promptAnnotations>;
   promptInputFlow: bigint | undefined;
   childPromptPending: boolean;
@@ -560,7 +560,7 @@ export default function (pi: ExtensionAPI) {
     withSession(ctx, (state) => {
       const track = mainThreadTrack();
       if (track === null) return;
-      state.turnSpan = state.recorder.beginSlice({ cat: "agent", trackUuid: track, name: "turn",
+      state.turnSpan = state.recorder.beginSlice({ cat: "agent", trackUuid: track, name: "step",
         annotations: { "kind": "turn", "index": event.turnIndex } });
     });
   });
@@ -591,14 +591,33 @@ export default function (pi: ExtensionAPI) {
           "incomplete": true}, startNs);
       }
       state.messageStreams.clear();
+      const mainTrack = mainThreadTrack();
+      let flowId: bigint | undefined;
+      if (mainTrack !== null) {
+        try {
+          flowId = randomFlowId(tracks.used);
+          state.recorder.emitInstant({
+            cat: "llm",
+            trackUuid: mainTrack,
+            name: "model-request",
+            tNs: startNs > 0n ? startNs - 1n : startNs,
+            flowIds: [flowId],
+            annotations: { kind: "thread-work" },
+          });
+        } catch {
+          flowId = undefined;
+        }
+      }
       const span = state.recorder.beginSlice({cat: "llm", trackUuid: tracks.responseUuid,
-        name: "response", tNs: startNs, annotations: {"kind": "assistant-message"}});
+        name: "response", tNs: startNs, flowIds: flowId === undefined ? undefined : [flowId],
+        annotations: {"kind": "assistant-message"}});
       if (span === null) return;
       state.messageStreams.set(msgId(message), {
         span, startNs,
         firstUpdateNs: null,
         updates: 0,
         bytes: 0,
+        flowId,
       });
     });
   });
@@ -646,6 +665,17 @@ export default function (pi: ExtensionAPI) {
       const annotations = assistantAnnotations(message, stream, endNs);
       if (stream !== undefined) {
         state.recorder.emitEnd(stream.span, annotations, endNs);
+        const mainTrack = mainThreadTrack();
+        if (mainTrack !== null && stream.flowId !== undefined) {
+          state.recorder.emitInstant({
+            cat: "llm",
+            trackUuid: mainTrack,
+            name: "response-complete",
+            tNs: endNs + 1n,
+            terminatingFlowIds: [stream.flowId],
+            annotations: { kind: "thread-work" },
+          });
+        }
       } else {
         const track = state.recorder.trackSet()?.responseUuid;
         if (track !== undefined) state.recorder.emitInstant({cat: "llm", trackUuid: track,
@@ -952,6 +982,7 @@ export default function (pi: ExtensionAPI) {
       if (toolName === "codemode" && span !== undefined) {
         codemodeCalls.observe(state.recorder, toolCallId, span, result, true, canCapture);
       }
+      const toolFlow = state.toolFlows.get(toolCallId);
       state.toolSpans.delete(toolCallId);
       state.toolLastPartialBytes.delete(toolCallId);
       state.toolFlows.delete(toolCallId);
@@ -967,6 +998,17 @@ export default function (pi: ExtensionAPI) {
         "is_error": isError === true,
         ...(childSession === null ? {} : {child_session: childSession}),
       }, endedNs, childFlow === undefined ? undefined : [childFlow]);
+      const mainTrack = mainThreadTrack();
+      if (mainTrack !== null && toolFlow !== undefined) {
+        state.recorder.emitInstant({
+          cat: "tools",
+          trackUuid: mainTrack,
+          name: `tool-complete:${typeof toolName === "string" ? toolName : "tool"}`,
+          tNs: endedNs + 1n,
+          terminatingFlowIds: [toolFlow.flowId],
+          annotations: { kind: "thread-work", call_id: toolCallId },
+        });
+      }
       if (launch !== undefined) {
         state.recorder.noteChildLaunch({task: launch.task, childSession, correlation: launch.correlation});
       }

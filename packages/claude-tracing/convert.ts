@@ -158,7 +158,7 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
   for (const s of ordered) {
     const scope = spanScope(s);
     if (s.name === 'claude_code.interaction') {
-      const prompt = add(s.key, scope, 'Session', 'prompt', s.start, s.end,
+      const prompt = add(s.key, scope, 'Turns', 'prompt', s.start, s.end,
         {kind: 'prompt', ...promptAnnotations(s.attrs.user_prompt, captureContents)});
       mapped.set(s.key, prompt);
       const input = add(`${s.key}:input`, scope, 'Inputs', 'prompt-input', s.start, undefined, {source: 'user', timing: 'interaction-start'});
@@ -178,7 +178,7 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
       mapped.set(s.key, response);
       if (attrs.kind === 'assistant-message') {
         responses++;
-        add(`${s.key}:turn`, scope, 'Turns', 'turn', s.start, s.end, {kind: 'turn'});
+        add(`${s.key}:turn`, scope, 'Steps', 'step', s.start, s.end, {kind: 'turn'});
       }
       if (attrs.model && !scope.attrs.model) scope.attrs.model = attrs.model;
       if (attrs.provider) scope.attrs.provider = attrs.provider;

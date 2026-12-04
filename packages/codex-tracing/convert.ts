@@ -143,7 +143,7 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
     if (log) usedPrompts.add(log);
     const start = log?.at ?? turn.start;
     const input = add(id, `${turn.key}:input`, 'Inputs', 'prompt-input', start, undefined, {source: id === rootSession ? 'user' : 'agent'});
-    const prompt = add(id, turn.key, 'Session', 'prompt', start, turn.end, {kind: 'prompt',
+    const prompt = add(id, turn.key, 'Turns', 'prompt', start, turn.end, {kind: 'prompt',
       turn_id: string(turn.attrs['turn.id']), ...(turn.attrs['capture.incomplete'] ? {incomplete: true} : {}),
       ...promptAnnotations(log?.attrs.prompt === '[REDACTED]' ? undefined : log?.attrs.prompt, captureContents),
       ...(integer(log?.attrs.prompt_length) !== undefined ? {length: integer(log?.attrs.prompt_length)!} : {})});
@@ -152,7 +152,7 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
   for (const log of logs.filter(l => l.attrs['event.name'] === 'codex.user_prompt' && !usedPrompts.has(l))) {
     const id = string(log.attrs['conversation.id']); if (!sessions.has(id)) continue;
     const input = add(id, `${log.key}:input`, 'Inputs', 'prompt-input', log.at, undefined, {source: 'user'});
-    const prompt = add(id, log.key, 'Session', 'prompt', log.at, getSession(id).end,
+    const prompt = add(id, log.key, 'Turns', 'prompt', log.at, getSession(id).end,
       {kind: 'prompt', incomplete: true, ...promptAnnotations(log.attrs.prompt, captureContents),
         ...(integer(log.attrs.prompt_length) !== undefined ? {length: integer(log.attrs.prompt_length)!} : {})});
     edge(input, prompt); prompts.push(prompt); inputs.set(id, input);
@@ -200,7 +200,7 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
     if (attrs.input_tokens !== undefined) attrs.context_tokens = attrs.input_tokens;
     if (compaction) {compactionResponses.push(slice); continue;}
     responses.push(slice);
-    add(id, `${log.key}:turn`, 'Turns', 'turn', start, end, {kind: 'turn', ...(request ? {} : {incomplete: true})});
+    add(id, `${log.key}:turn`, 'Steps', 'step', start, end, {kind: 'turn', ...(request ? {} : {incomplete: true})});
     edge(ownerPrompt(slice), slice);
   }
   if (plugin && !nativeTelemetry) for (const [id, samples] of tokenMetadata) for (const sample of samples) {
@@ -229,7 +229,7 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
     if (compact) compactionResponses.push(response);
     else {
       responses.push(response);
-      add(id, `${response.id}:turn`, 'Turns', 'turn', sample.at, sample.at, {kind: 'turn', incomplete: true});
+      add(id, `${response.id}:turn`, 'Steps', 'step', sample.at, sample.at, {kind: 'turn', incomplete: true});
       edge(ownerPrompt(response), response);
     }
   }
@@ -343,7 +343,9 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
     if (operation) attachContext(operation, record.payload as ContextSnapshot, counters, at);
   }
   const trace = writeTrace({capture, pid, machineId: integer(processStart.data.machineId) ?? 0,
-    processName: 'codex', processLabel: 'Codex', category: 'codex', sessions: [...sessions.values()].filter(s => s.end >= s.start), slices, counters,
+    processName: 'codex', processLabel: 'Codex', category: 'codex',
+    mainThread: pid > 0 ? {tid: pid, name: 'codex'} : undefined,
+    sessions: [...sessions.values()].filter(s => s.end >= s.start), slices, counters,
     clocks: rows.filter(r => r.source === 'clock_snapshot').map(r => {
       const realtimeNs = ns(r.data.realtimeNs), boottimeNs = ns(r.data.boottimeNs);
       if (realtimeNs === undefined || boottimeNs === undefined) throw new Error('Invalid clock snapshot');
