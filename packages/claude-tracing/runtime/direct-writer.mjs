@@ -1279,9 +1279,21 @@ function writeTrace(options) {
     packet({ trackDescriptor: buildTrackDescriptor({ uuid: root, parentUuid: process2, name: "agentprof.capture", siblingMergeBehavior: SIBLING_MERGE_NONE }) });
     packet({ trackDescriptor: buildTrackDescriptor({ uuid: profile, parentUuid: root, name: "Session" }) });
     event(session.start, -4, profile, TRACK_EVENT_BEGIN, "profile (1)", { ...session.attrs, kind: "capture", schema_version: 1, session_id: session.id, capture_id: root.toString(16) });
+    const configSlices = options.slices.filter((s) => s.session === session.id && s.name === "run-configuration").sort((a, b) => compareTime(a.start, b.start));
+    for (const cfg of configSlices) {
+      const start = cfg.start < session.start ? session.start : cfg.start;
+      const rawEnd = cfg.end;
+      if (rawEnd === undefined || rawEnd <= start) {
+        event(start, -1, profile, TRACK_EVENT_INSTANT, cfg.name, cfg.attrs);
+      } else {
+        const end = rawEnd > session.end ? session.end : rawEnd;
+        event(start, 0, profile, TRACK_EVENT_BEGIN, cfg.name, cfg.attrs);
+        event(end, -2, profile, TRACK_EVENT_END);
+      }
+    }
     event(session.end, 4, profile, TRACK_EVENT_END);
     const groups = new Map;
-    for (const slice of options.slices.filter((s) => s.session === session.id && !(mainThreadUuid !== undefined && s.onMainThread === true))) {
+    for (const slice of options.slices.filter((s) => s.session === session.id && s.name !== "run-configuration" && !(mainThreadUuid !== undefined && s.onMainThread === true))) {
       const group = groups.get(slice.track) ?? [];
       group.push(slice);
       groups.set(slice.track, group);
@@ -1670,7 +1682,8 @@ function convertDirectObservations(rows) {
       session.attrs.model = firstModel;
     }
     const usageWork = slices.filter((s) => s.session === session.id && ["assistant-message", "compaction"].includes(text(s.attrs.kind))).sort((a, b) => compareTime(a.end, b.end));
-    let config, previous = "";
+    const configs = [];
+    let previous = "";
     for (const response of work) {
       const attrs = { harness: "claude-code" };
       for (const k of ["model", "provider", "effort", "context_window_tokens"])
@@ -1679,11 +1692,18 @@ function convertDirectObservations(rows) {
       const current = JSON.stringify(attrs);
       if (current === previous)
         continue;
-      if (config)
-        config.end = response.start;
-      config = { ...response, id: `config:${response.id}`, track: "Configuration", name: "run-configuration", end: session.end, attrs, flows: [] };
-      slices.push(config);
+      if (configs.length > 0)
+        configs.at(-1).end = response.start;
+      configs.push({ ...response, id: `config:${response.id}`, track: "Session", name: "run-configuration", end: session.end, attrs, flows: [] });
       previous = current;
+    }
+    if (configs.length === 1) {
+      for (const k of ["model", "provider", "effort", "context_window_tokens"]) {
+        if (session.attrs[k] === undefined && configs[0].attrs[k] !== undefined)
+          session.attrs[k] = configs[0].attrs[k];
+      }
+    } else if (configs.length > 1) {
+      slices.push(...configs);
     }
     for (const [name, field] of [["Input tokens", "input_tokens"], ["Output tokens", "output_tokens"], ["Context size", "context_tokens"], ["Context window", "context_window_tokens"]]) {
       const cumulative = field === "input_tokens" || field === "output_tokens";

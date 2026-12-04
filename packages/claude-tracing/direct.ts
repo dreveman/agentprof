@@ -252,14 +252,22 @@ export function convertDirectObservations(rows: Observation[]): {trace: Uint8Arr
     }
     const usageWork = slices.filter(s => s.session === session.id && ['assistant-message', 'compaction'].includes(text(s.attrs.kind)))
       .sort((a, b) => compareTime(a.end!, b.end!));
-    let config: Slice | undefined, previous = '';
+    const configs: Slice[] = [];
+    let previous = '';
     for (const response of work) {
       const attrs: Attrs = {harness: 'claude-code'};
       for (const k of ['model', 'provider', 'effort', 'context_window_tokens']) if (response.attrs[k] !== undefined) attrs[k] = response.attrs[k]!;
       const current = JSON.stringify(attrs); if (current === previous) continue;
-      if (config) config.end = response.start;
-      config = {...response, id: `config:${response.id}`, track: 'Configuration', name: 'run-configuration', end: session.end, attrs, flows: []};
-      slices.push(config); previous = current;
+      if (configs.length > 0) configs.at(-1)!.end = response.start;
+      configs.push({...response, id: `config:${response.id}`, track: 'Session', name: 'run-configuration', end: session.end, attrs, flows: []});
+      previous = current;
+    }
+    if (configs.length === 1) {
+      for (const k of ['model', 'provider', 'effort', 'context_window_tokens']) {
+        if (session.attrs[k] === undefined && configs[0]!.attrs[k] !== undefined) session.attrs[k] = configs[0]!.attrs[k]!;
+      }
+    } else if (configs.length > 1) {
+      slices.push(...configs);
     }
     for (const [name, field] of [['Input tokens', 'input_tokens'], ['Output tokens', 'output_tokens'], ['Context size', 'context_tokens'], ['Context window', 'context_window_tokens']] as const) {
       const cumulative = field === 'input_tokens' || field === 'output_tokens';

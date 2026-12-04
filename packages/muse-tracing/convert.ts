@@ -231,13 +231,22 @@ export function convert(capture: Capture, native: NativeSession[]) {
     }
     const peak = Math.max(0, ...responses.map(r => Number(r.attrs.context_tokens ?? 0)));
     if (responses.some(r => r.attrs.context_tokens !== undefined)) session.attrs.peak_context_tokens = peak;
+    const configs: {id: string; start: bigint; end: bigint; attrs: Attrs}[] = [];
     let previous = '';
     for (const r of responses) {
-      const attrs = {kind: 'configuration', harness: 'muse', model: r.attrs.model!, provider: r.attrs.provider!,
+      const attrs: Attrs = {kind: 'configuration', harness: 'muse', model: r.attrs.model!, provider: r.attrs.provider!,
         ...(r.attrs.effort ? {effort: r.attrs.effort} : {}),
         ...(r.attrs.context_window_tokens ? {context_window_tokens: r.attrs.context_window_tokens} : {})};
       const text = JSON.stringify(attrs); if (text === previous) continue; previous = text;
-      add(id, `${r.id}:configuration`, 'Configuration', 'run-configuration', r.start, r.start, attrs);
+      if (configs.length > 0) configs.at(-1)!.end = r.start;
+      configs.push({id: `${r.id}:configuration`, start: r.start, end: session.end, attrs});
+    }
+    if (configs.length === 1) {
+      for (const key of ['model', 'provider', 'effort', 'context_window_tokens']) {
+        if (session.attrs[key] === undefined && configs[0]!.attrs[key] !== undefined) session.attrs[key] = configs[0]!.attrs[key]!;
+      }
+    } else if (configs.length > 1) {
+      for (const cfg of configs) add(id, cfg.id, 'Session', 'run-configuration', cfg.start, cfg.end, cfg.attrs);
     }
   }
   for (const {slice, child} of delegates) edge(slice, inputs.get(child));

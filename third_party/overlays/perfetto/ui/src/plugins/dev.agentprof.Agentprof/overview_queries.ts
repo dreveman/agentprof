@@ -92,7 +92,7 @@ export const DETECT_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.captures;
 export const WORKSPACE_TRACKS_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.sessions;
   SELECT t.*,
     EXISTS (SELECT 1 FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.kind = 'prompt') AS has_prompts,
-    NOT EXISTS (SELECT 1 FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.kind != 'capture') AS capture_only,
+    NOT EXISTS (SELECT 1 FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.kind != 'capture' AND s.name != 'run-configuration') AS capture_only,
     (EXISTS (SELECT 1 FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.kind = 'turn')
       AND NOT EXISTS (SELECT 1 FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.kind NOT IN ('turn', 'compaction-step'))) AS steps_only,
     (EXISTS (SELECT 1 FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.kind = 'turn')
@@ -118,7 +118,8 @@ export const WORKSPACE_TRACKS_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.ses
       SELECT 1 FROM dev_agentprof_slices inp
       JOIN flow f ON f.slice_in = inp.id
       WHERE inp.track_id = t.track_id AND inp.name = 'prompt-input'
-    ) AS inputs_has_delegation
+    ) AS inputs_has_delegation,
+    (SELECT COUNT(*) FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.name = 'run-configuration') AS config_slice_count
   FROM dev_agentprof_tracks t`;
 
 export const WORKSPACE_COUNTERS_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.captures;
