@@ -126,6 +126,9 @@ export interface TrackEventArgs {
   /** Causal-link arrows in the Perfetto UI. Direction is inferred from
    * timestamps (earliest = source). Zero-cost beyond ~10 bytes per packet. */
   flowIds?: bigint[];
+  /** Terminating flow IDs (TrackEvent field 48) closing an async wait chain
+   * on the resuming thread event. */
+  terminatingFlowIds?: bigint[];
 }
 
 function encodeDoubleField(fieldNo: number, value: number): number[] {
@@ -174,6 +177,12 @@ export function buildTrackEvent(args: TrackEventArgs): Uint8Array {
     for (const flowId of args.flowIds) {
       if (flowId === 0n) throw new Error("pi-tracing encoder: flow id 0 is reserved");
       parts.push(encodeFixed64Field(47, flowId));
+    }
+  }
+  if (args.terminatingFlowIds !== undefined) {
+    for (const flowId of args.terminatingFlowIds) {
+      if (flowId === 0n) throw new Error("pi-tracing encoder: flow id 0 is reserved");
+      parts.push(encodeFixed64Field(48, flowId));
     }
   }
   if (args.debugAnnotations !== undefined) {

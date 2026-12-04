@@ -137,6 +137,13 @@ function buildTrackEvent(args) {
       parts.push(encodeFixed64Field(47, flowId));
     }
   }
+  if (args.terminatingFlowIds !== undefined) {
+    for (const flowId of args.terminatingFlowIds) {
+      if (flowId === 0n)
+        throw new Error("pi-tracing encoder: flow id 0 is reserved");
+      parts.push(encodeFixed64Field(48, flowId));
+    }
+  }
   if (args.debugAnnotations !== undefined) {
     for (const [name, value] of Object.entries(args.debugAnnotations)) {
       parts.push(encodeBytesField(4, buildDebugAnnotation(name, value)));
@@ -1172,7 +1179,62 @@ function writeTrace(options) {
     processName: options.processName,
     labels: [options.processLabel]
   } }) });
-  const mainThreadSlices = options.mainThread ? options.slices.filter((s) => s.onMainThread === true) : [];
+  const mainThreadSlices = options.mainThread ? options.slices.filter((s) => s.onMainThread === true).map((s) => ({
+    ...s,
+    flows: [...s.flows],
+    terminatingFlows: [...s.terminatingFlows ?? []]
+  })) : [];
+  const waitFlowsBySlice = new Map;
+  if (options.mainThread) {
+    const NEAR_NS = 5000000n;
+    for (const slice of options.slices) {
+      if (slice.onMainThread)
+        continue;
+      const kind = slice.attrs.kind;
+      if (kind !== "assistant-message" && kind !== "tool-execution")
+        continue;
+      if (slice.end === undefined || slice.end <= slice.start)
+        continue;
+      const flowId = uuid(`wait-flow:${slice.session}:${slice.id}`);
+      const list = waitFlowsBySlice.get(slice) ?? [];
+      list.push(flowId);
+      waitFlowsBySlice.set(slice, list);
+      const isTool = kind === "tool-execution";
+      const callId = typeof slice.attrs.call_id === "string" ? slice.attrs.call_id : undefined;
+      const existingOrigin = mainThreadSlices.find((m) => m.session === slice.session && (isTool && callId && m.attrs.call_id === callId && m.name.startsWith("tool-prepare:") || !isTool && m.name === "model-request" && m.start >= slice.start - NEAR_NS && m.start <= slice.start + NEAR_NS));
+      if (existingOrigin) {
+        existingOrigin.flows.push(flowId);
+      } else {
+        mainThreadSlices.push({
+          id: `origin:${slice.id}`,
+          session: slice.session,
+          track: "Main thread",
+          name: isTool ? `tool-dispatch:${slice.name}` : "model-request",
+          start: slice.start > 0n ? slice.start - 1n : slice.start,
+          attrs: { kind: "thread-work", ...callId ? { call_id: callId } : {} },
+          flows: [flowId],
+          onMainThread: true
+        });
+      }
+      const existingDone = mainThreadSlices.find((m) => m.session === slice.session && (isTool && callId && m.attrs.call_id === callId && m.name.startsWith("tool-ingest:") || !isTool && m.name === "response-finalize" && m.start >= slice.end - NEAR_NS && m.start <= slice.end + NEAR_NS));
+      if (existingDone) {
+        existingDone.terminatingFlows ??= [];
+        existingDone.terminatingFlows.push(flowId);
+      } else {
+        mainThreadSlices.push({
+          id: `complete:${slice.id}`,
+          session: slice.session,
+          track: "Main thread",
+          name: isTool ? `tool-complete:${slice.name}` : "response-complete",
+          start: slice.end + 1n,
+          attrs: { kind: "thread-work", ...callId ? { call_id: callId } : {} },
+          flows: [],
+          terminatingFlows: [flowId],
+          onMainThread: true
+        });
+      }
+    }
+  }
   const mainThreadUuid = options.mainThread && mainThreadSlices.length > 0 ? uuid(`thread:${options.mainThread.tid}`) : undefined;
   if (mainThreadUuid !== undefined && options.mainThread) {
     packet({ trackDescriptor: buildTrackDescriptor({ uuid: mainThreadUuid, thread: {
@@ -1182,7 +1244,7 @@ function writeTrace(options) {
     } }) });
   }
   const events = [];
-  const event = (at, rank, trackUuid, type, name, attrs, flows, counterValue) => {
+  const event = (at, rank, trackUuid, type, name, attrs, flows, counterValue, terminatingFlows) => {
     events.push({ at, rank, data: buildTrackEvent({
       trackUuid,
       type,
@@ -1190,6 +1252,7 @@ function writeTrace(options) {
       categories: type === TRACK_EVENT_END ? [] : [`${options.category}.${name?.startsWith("profile (") || name === "run-configuration" ? "metadata" : "activity"}`],
       debugAnnotations: attrs,
       flowIds: flows,
+      terminatingFlowIds: terminatingFlows,
       counterValue
     }) });
   };
@@ -1199,11 +1262,13 @@ function writeTrace(options) {
       const start = cursor >= 0n && slice.start < cursor ? cursor : slice.start;
       const rawEnd = slice.end;
       const attrs = { ...slice.attrs, capture_id: uuid(`capture:${slice.session}`).toString(16) };
+      const outFlows = [...new Set(slice.flows)];
+      const termFlows = [...new Set(slice.terminatingFlows ?? [])];
       if (rawEnd === undefined) {
-        event(start, -1, mainThreadUuid, TRACK_EVENT_INSTANT, slice.name, attrs, [...new Set(slice.flows)]);
+        event(start, -1, mainThreadUuid, TRACK_EVENT_INSTANT, slice.name, attrs, outFlows.length ? outFlows : undefined, undefined, termFlows.length ? termFlows : undefined);
       } else {
         const end = rawEnd < start ? start : rawEnd;
-        event(start, 0, mainThreadUuid, TRACK_EVENT_BEGIN, slice.name, attrs, [...new Set(slice.flows)]);
+        event(start, 0, mainThreadUuid, TRACK_EVENT_BEGIN, slice.name, attrs, outFlows.length ? outFlows : undefined, undefined, termFlows.length ? termFlows : undefined);
         event(end, end === start ? 1 : -2, mainThreadUuid, TRACK_EVENT_END);
         cursor = end;
       }
@@ -1231,7 +1296,9 @@ function writeTrace(options) {
           packet({ trackDescriptor: buildTrackDescriptor({ uuid: lane.uuid, parentUuid: root, name, siblingMergeBehavior: SIBLING_MERGE_BY_TRACK_NAME }) });
         }
         lane.end = slice.end === slice.start ? slice.start + 1n : slice.end ?? slice.start;
-        event(slice.start, slice.end === undefined ? -1 : 0, lane.uuid, slice.end === undefined ? TRACK_EVENT_INSTANT : TRACK_EVENT_BEGIN, slice.name, slice.attrs, [...new Set(slice.flows)]);
+        const combinedFlows = [...new Set([...slice.flows, ...waitFlowsBySlice.get(slice) ?? []])];
+        const termFlows = [...new Set(slice.terminatingFlows ?? [])];
+        event(slice.start, slice.end === undefined ? -1 : 0, lane.uuid, slice.end === undefined ? TRACK_EVENT_INSTANT : TRACK_EVENT_BEGIN, slice.name, slice.attrs, combinedFlows.length ? combinedFlows : undefined, undefined, termFlows.length ? termFlows : undefined);
         if (slice.end !== undefined)
           event(slice.end, slice.end === slice.start ? 1 : -2, lane.uuid, TRACK_EVENT_END);
       }
@@ -1400,7 +1467,7 @@ function convertDirectObservations(rows) {
     const d = r.data, session = getSession(r), close = ends.get(key(d));
     const promptEnd = close ? BigInt(close.timestamp) : d.event === "agent" ? session.end : captureEnd(d);
     const input = add(r, "Inputs", "prompt-input", BigInt(r.timestamp), undefined, { source: d.agent_id ? "agent" : "user" }, ":input");
-    const prompt = add(r, "Session", "prompt", BigInt(r.timestamp), promptEnd, {
+    const prompt = add(r, "Turns", "prompt", BigInt(r.timestamp), promptEnd, {
       kind: "prompt",
       ...promptAnnotations(d.prompt, captureContents),
       ...tokens(d.prompt_length) !== undefined ? { length: tokens(d.prompt_length) } : {},
@@ -1451,7 +1518,7 @@ function convertDirectObservations(rows) {
         at: start,
         reported: tokens(attrs.context_tokens)
       });
-    add(r, "Turns", "turn", start, end, { kind: "turn", ...attrs.incomplete ? { incomplete: true } : {} }, ":turn");
+    add(r, "Steps", "step", start, end, { kind: "turn", ...attrs.incomplete ? { incomplete: true } : {} }, ":turn");
     edge(prompts.get(`${session.id}:${d.turn_id}`) ?? slices.find((s) => s.session === session.id && s.attrs.kind === "prompt" && s.start <= start && s.end >= start), response);
   }
   for (const r of events.filter((r) => r.data.event === "tool" && r.data.phase === "begin")) {

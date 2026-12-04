@@ -53,7 +53,7 @@
     "coding.pftrace",
     "coding.system.pftrace"
   ],
-  "systemTraceSha256": "b96fcf0d73af50382ad6d4f8d73439a9ee6f9f0f7ca0bde2c9e29bf99da3e2c2",
-  "tarSha256": "78e0a7e1998582a25571f857000ce7035166231b0ec1b9633a479ee4880f9fdf",
+  "systemTraceSha256": "7d51692aafbd8edfaa2729d9f96e80ca6ed5ad0fcd3e51c6c2dd759b967bb890",
+  "tarSha256": "f63575b574ee13fbbbc2c5aeffbb85a1660284861eee370a8cfd3a61d31cfc19",
   "systemTrace": "Synthetic companion system trace (CPU scheduling, process tree, main-thread work slices, and host stats) aligned to this recording’s CLOCK_BOOTTIME timeline and tool spans; contains no host-recorded processes."
 }

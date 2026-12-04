@@ -35,8 +35,10 @@ function decodeFields(data: Uint8Array): Field[] {
       out.push({number, bytes: data.subarray(next, next + Number(len))});
       offset = next + Number(len);
     } else if (wire === 1) {
+      out.push({number});
       offset += 8;
     } else if (wire === 5) {
+      out.push({number});
       offset += 4;
     } else {
       throw new Error(`unsupported wire type ${wire}`);
@@ -154,4 +156,62 @@ test('writeTrace emits thread-bound mainThread descriptor for onMainThread slice
     .map(d => decodeFields(d.bytes!))
     .filter(d => d.some(f => f.number === 4)); // TrackDescriptor.thread = field 4
   expect(threadDescriptors).toHaveLength(1);
+});
+
+test('writeTrace anchors async response and tool waits with 3-hop main-thread flows', () => {
+  const realBase = 1_700_000_000_000_000_000n;
+  const bootBase = 50_000_000_000n;
+  const bytes = writeTrace({
+    capture: 'wait-flow-test',
+    pid: 8888,
+    machineId: 101,
+    processName: 'claude',
+    processLabel: 'Claude Code',
+    category: 'claude',
+    mainThread: {tid: 8888, name: 'claude'},
+    clocks: [{realtimeNs: realBase, boottimeNs: bootBase}],
+    sessions: [{id: 's1', start: realBase, end: realBase + 5_000_000_000n, attrs: {}}],
+    slices: [
+      {
+        id: 'resp-1',
+        session: 's1',
+        track: 'Responses',
+        name: 'response',
+        start: realBase + 100_000_000n,
+        end: realBase + 900_000_000n,
+        attrs: {kind: 'assistant-message'},
+        flows: [],
+      },
+      {
+        id: 'tool-1',
+        session: 's1',
+        track: 'Tools',
+        name: 'Bash',
+        start: realBase + 1_000_000_000n,
+        end: realBase + 1_300_000_000n,
+        attrs: {kind: 'tool-execution', call_id: 'c1'},
+        flows: [],
+      },
+    ],
+    counters: [],
+  });
+  const packets = decodeFields(bytes)
+    .filter(f => f.number === 1 && f.bytes !== undefined)
+    .map(f => decodeFields(f.bytes!));
+  const trackEvents = packets
+    .flatMap(p => p.filter(f => f.number === 11 && f.bytes !== undefined))
+    .map(e => decodeFields(e.bytes!));
+  const names = trackEvents
+    .map(e => e.find(f => f.number === 23)?.bytes)
+    .filter((b): b is Uint8Array => b !== undefined)
+    .map(b => new TextDecoder().decode(b));
+  expect(names).toContain('model-request');
+  expect(names).toContain('response-complete');
+  expect(names).toContain('tool-dispatch:Bash');
+  expect(names).toContain('tool-complete:Bash');
+  // Every wait emits flow_ids (field 47) on origin + wait and terminating_flow_ids (field 48) on completion.
+  const withFlow = trackEvents.filter(e => e.some(f => f.number === 47));
+  const withTerm = trackEvents.filter(e => e.some(f => f.number === 48));
+  expect(withFlow.length).toBeGreaterThanOrEqual(4);
+  expect(withTerm.length).toBe(2);
 });

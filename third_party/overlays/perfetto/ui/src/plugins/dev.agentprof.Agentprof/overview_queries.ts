@@ -90,7 +90,22 @@ export const DETECT_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.captures;
   SELECT count FROM dev_agentprof_detected`;
 
 export const WORKSPACE_TRACKS_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.sessions;
-  SELECT * FROM dev_agentprof_tracks`;
+  SELECT t.*,
+    EXISTS (SELECT 1 FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.kind = 'prompt') AS has_prompts,
+    NOT EXISTS (SELECT 1 FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.kind != 'capture') AS capture_only,
+    (EXISTS (SELECT 1 FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.kind = 'turn')
+      AND NOT EXISTS (SELECT 1 FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.kind NOT IN ('turn', 'compaction-step'))) AS steps_only,
+    (EXISTS (SELECT 1 FROM dev_agentprof_slices s WHERE s.track_id = t.track_id AND s.kind = 'turn')
+      AND NOT EXISTS (
+        SELECT 1 FROM dev_agentprof_slices s
+        WHERE s.track_id = t.track_id
+          AND NOT EXISTS (
+            SELECT 1 FROM dev_agentprof_slices r
+            WHERE r.capture_id = s.capture_id AND r.kind = 'assistant-message'
+              AND r.ts = s.ts AND r.dur = s.dur
+          )
+      )) AS mirrors_responses
+  FROM dev_agentprof_tracks t`;
 
 export const WORKSPACE_COUNTERS_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.captures;
   SELECT t.id, t.display_name AS name,
@@ -104,6 +119,22 @@ export const TRACE_SLICE_DATASET_SQL = (trackId: number, utid: number | null) =>
   `SELECT id, ts, dur, name FROM dev_agentprof_slices WHERE ${
     utid === null ? `track_id = ${trackId}` : `utid = ${utid}`
   }`;
+
+export const TRACE_RESPONSE_DATASET_SQL = (trackId: number) =>
+  `SELECT id, ts, dur, name, depth FROM (
+     SELECT id, ts, dur, name, 0 AS depth FROM dev_agentprof_slices WHERE track_id = ${trackId}
+     UNION ALL
+     SELECT 1000000000 + s.id AS id, s.ts, CAST(m.first_ns AS INTEGER) AS dur, 'TTFT' AS name, 1 AS depth
+     FROM dev_agentprof_slices s
+     JOIN dev_agentprof_messages m ON m.id = s.id
+     WHERE s.track_id = ${trackId} AND m.first_ns IS NOT NULL AND m.first_ns > 0 AND s.dur > m.first_ns
+     UNION ALL
+     SELECT 2000000000 + s.id AS id, s.ts + CAST(m.first_ns AS INTEGER) AS ts,
+       s.dur - CAST(m.first_ns AS INTEGER) AS dur, 'Streaming' AS name, 1 AS depth
+     FROM dev_agentprof_slices s
+     JOIN dev_agentprof_messages m ON m.id = s.id
+     WHERE s.track_id = ${trackId} AND m.first_ns IS NOT NULL AND m.first_ns > 0 AND s.dur > m.first_ns
+   ) ORDER BY ts, depth`;
 
 // Pure SELECT projections over `dev.agentprof.*` views/tables (reusable inside
 // subqueries in trace verification scripts once the modules are included).

@@ -75,7 +75,7 @@ export function convert(capture: Capture, native: NativeSession[]) {
       const d = r.data, at = BigInt(r.at);
       if (r.family === 'run' && r.kind === 'started' && d.control_prompt !== true && !controlPrompt(string(d.prompt))) {
         const terminal = records.find(n => n.run === r.run && n.family === 'run' && n.kind === 'terminal' && BigInt(n.at) >= at);
-        const p = add(id, r.id, 'Session', 'prompt', at, terminal ? BigInt(terminal.at) : last,
+        const p = add(id, r.id, 'Turns', 'prompt', at, terminal ? BigInt(terminal.at) : last,
           {kind: 'prompt', turn_id: r.run, ...promptAnnotations(d.prompt, captureContents),
             ...(integer(d.prompt_length) !== undefined ? {length: d.prompt_length} : {}), ...(!terminal ? {incomplete: true} : {}),
             ...(terminal?.data.terminal && terminal.data.terminal !== 'completed' ? {outcome: string(terminal.data.terminal)} : {})});
@@ -163,7 +163,7 @@ export function convert(capture: Capture, native: NativeSession[]) {
                 coverage: 'partial', model: string(attrs.model), window_tokens: integer(attrs.context_window_tokens)});
             attachContext(response, snapshot, counters, requestContext ? max(response.start, requestContext.at) : at);
           }
-          if (!compaction) add(id, `${r.id}:turn`, 'Turns', 'turn', begin, at, {kind: 'turn'});
+          if (!compaction) add(id, `${r.id}:turn`, 'Steps', 'step', begin, at, {kind: 'turn'});
         }
         requestContext = undefined;
       }
@@ -242,7 +242,9 @@ export function convert(capture: Capture, native: NativeSession[]) {
   }
   for (const {slice, child} of delegates) edge(slice, inputs.get(child));
   const trace = writeTrace({capture: capture.id, pid: capture.pid, machineId: capture.machineId,
-    processName: 'muse', processLabel: 'Muse Code', category: 'muse', sessions, slices, counters,
+    processName: 'muse', processLabel: 'Muse Code', category: 'muse',
+    mainThread: capture.pid > 0 ? {tid: capture.pid, name: 'muse'} : undefined,
+    sessions, slices, counters,
     clocks: capture.clocks.map(c => ({realtimeNs: BigInt(c.realtimeNs), boottimeNs: BigInt(c.boottimeNs)}))});
   const messages = slices.filter(s => s.attrs.kind === 'assistant-message');
   return {trace, summary: {sessions: sessions.length, responses: messages.length,

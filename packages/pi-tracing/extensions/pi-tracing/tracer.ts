@@ -140,6 +140,7 @@ interface EventRecordArgs {
   counterValue?: bigint;
   debugAnnotations?: Record<string, DebugAnnotationValue>;
   flowIds?: bigint[];
+  terminatingFlowIds?: bigint[];
   tNs: bigint;
 }
 
@@ -1191,7 +1192,7 @@ export class Recorder {
     }
   }
 
-  emitInstant(args: { cat: CategoryId; trackUuid: bigint; name: string; tNs?: bigint; flowIds?: bigint[]; annotations?: Record<string, DebugAnnotationValue> }): boolean {
+  emitInstant(args: { cat: CategoryId; trackUuid: bigint; name: string; tNs?: bigint; flowIds?: bigint[]; terminatingFlowIds?: bigint[]; annotations?: Record<string, DebugAnnotationValue> }): boolean {
     if (!this.categoryOn(args.cat)) return false;
     return this.enqueueEvent({
       trackUuid: args.trackUuid,
@@ -1199,6 +1200,7 @@ export class Recorder {
       name: this.clipName(args.name),
       type: TRACK_EVENT_INSTANT,
       flowIds: args.flowIds,
+      terminatingFlowIds: args.terminatingFlowIds,
       debugAnnotations: args.annotations,
       tNs: args.tNs ?? this.captureTimestamp(),
     });
@@ -1523,6 +1525,7 @@ export class Recorder {
       counterValue: args.counterValue,
       debugAnnotations: args.debugAnnotations,
       flowIds: args.flowIds,
+      terminatingFlowIds: args.terminatingFlowIds,
     });
     return framePacket(buildTracePacket({
       timestampNs: args.tNs,

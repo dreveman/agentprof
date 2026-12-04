@@ -13,6 +13,7 @@ import {createTurnSetup} from './overview_loader';
 import {
   COMMAND_QUERIES,
   DETECT_QUERY,
+  TRACE_RESPONSE_DATASET_SQL,
   TRACE_SLICE_DATASET_SQL,
   WORKSPACE_COUNTERS_QUERY,
   WORKSPACE_TRACKS_QUERY,
@@ -190,9 +191,9 @@ export default class implements PerfettoPlugin {
     const threadTracks = new Set<number>();
     const mergedSliceTracks = new Set<string>();
     const order: Record<string, number> = {
-      'Requests': 5, 'Responses': 10, 'Tools': 20, 'Compaction': 25,
+      'Turns': 5, 'Steps': 8, 'Requests': 10, 'Responses': 15, 'Tools': 20, 'Compaction': 25,
       'Context size': 30, 'Context window': 31,
-      'Token usage': 40, 'Context': 45, 'Runtime': 60, 'Tracing': 70,
+      'Token usage': 40, 'Context': 45, 'Runtime': 60, 'Capture': 65, 'Tracing': 70,
       'System & OS threads': 80,
     };
     const groups = new Map<TrackNode, Map<string, TrackNode>>();
@@ -211,8 +212,11 @@ export default class implements PerfettoPlugin {
       return group;
     };
 
+    // Ensure dev.agentprof.models is loaded when Responses tracks render TTFT/Streaming phases.
+    await trace.engine.query('INCLUDE PERFETTO MODULE dev.agentprof.models;');
     for (const row = tracks.iter({track_id: NUM, capture_id: NUM, upid: NUM_NULL, utid: NUM_NULL,
-      session: STR, capture: STR, capture_label: STR_NULL, track_name: STR, process_captures: NUM, single_agent: NUM_NULL, is_subagent: NUM, all_subagents: NUM});
+      session: STR, capture: STR, capture_label: STR_NULL, track_name: STR, process_captures: NUM, single_agent: NUM_NULL, is_subagent: NUM, all_subagents: NUM,
+      has_prompts: NUM, capture_only: NUM, steps_only: NUM, mirrors_responses: NUM});
       row.valid(); row.next()) {
       let processGroup = row.upid === null ? undefined : processes.get(row.upid);
       if (processGroup === undefined && row.upid !== null) {
@@ -241,12 +245,25 @@ export default class implements PerfettoPlugin {
         }
         captures.set(row.capture_id, group);
       }
-      const name = row.utid === null
-        ? (row.track_name === 'Tracing' ? 'Configuration' : trackDisplayName(row.track_name))
-        : row.track_name;
+      const normalized = row.utid !== null ? row.track_name
+        : row.has_prompts ? 'Turns'
+        : row.steps_only ? 'Steps'
+        : row.track_name === 'Tracing' ? 'Configuration'
+        : trackDisplayName(row.track_name);
+      const name = normalized;
+      // Tuck capture-boundary and secondary dispatch tracks into a collapsed
+      // Capture group so Turns, Responses, Tools, and OS threads stay adjacent.
+      const secondaryCaptureTrack = row.utid === null && (
+        row.capture_only === 1 ||
+        (row.steps_only === 1 && row.mirrors_responses === 1) ||
+        name === 'Inputs' ||
+        name === 'Tool dispatch'
+      );
       // Physical threads remain unique even when a process hosts several captures.
       const parent = row.utid !== null ? (processGroup ?? group)
-        : name === 'Configuration' ? collapsedGroup(group, 'Tracing') : group;
+        : name === 'Configuration' ? collapsedGroup(group, 'Tracing')
+        : secondaryCaptureTrack ? collapsedGroup(group, 'Capture')
+        : group;
       if (['Tools', 'Child workflows'].includes(name)) {
         // The native TrackEvent renderer honors sibling merging and lays out
         // overlapping slices across all of the group's analysis tracks.
@@ -271,21 +288,36 @@ export default class implements PerfettoPlugin {
           continue;
         }
       }
+      const isResponsesTrack = row.utid === null && name === 'Responses';
       const uri = `${devId()}/track/${row.track_id}`;
+      const dataset = isResponsesTrack
+        ? new SourceDataset({
+          src: TRACE_RESPONSE_DATASET_SQL(row.track_id),
+          schema: {id: NUM, ts: LONG, dur: LONG, name: STR, depth: NUM},
+        })
+        : new SourceDataset({
+          src: TRACE_SLICE_DATASET_SQL(row.track_id, row.utid),
+          schema: {id: NUM, ts: LONG, dur: LONG, name: STR},
+        });
       trace.tracks.registerTrack({
         uri,
         description: trackDisplayName(row.track_name) === 'Requests'
-          ? 'Request start through response headers; excludes consuming the response stream.' : undefined,
+          ? 'Request start through response headers; excludes consuming the response stream.'
+          : isResponsesTrack
+            ? 'Model response intervals split into TTFT (waiting for first content) and Streaming when recorded.'
+            : undefined,
         tags: {trackIds: [row.track_id], utid: row.utid ?? undefined},
         renderer: SliceTrack.create({
           trace, uri,
           rootTableName: 'slice',
           detailsPanel: () => new ThreadSliceDetailsPanel(trace),
-          dataset: new SourceDataset({
-            src: TRACE_SLICE_DATASET_SQL(row.track_id, row.utid),
-            schema: {id: NUM, ts: LONG, dur: LONG, name: STR},
-          }),
-          onSliceClick: ({slice}) => trace.selection.selectSqlEvent('slice', slice.id),
+          dataset,
+          onSliceClick: ({slice}) => {
+            const rawId = Number(slice.id);
+            const sliceId = rawId >= 2000000000 ? rawId - 2000000000
+              : rawId >= 1000000000 ? rawId - 1000000000 : rawId;
+            trace.selection.selectSqlEvent('slice', sliceId);
+          },
         }),
       });
       if (row.utid !== null) {
@@ -375,6 +407,7 @@ export default class implements PerfettoPlugin {
             if (child.uri && existingByUri.has(child.uri)) continue;
             const cloned = cloneDeep(child, !child.headless);
             if (child.headless) {
+              cloned.sortOrder = 28;
               for (const sub of cloned.children) {
                 const dup = sub.uri ? existingByUri.get(sub.uri) : undefined;
                 if (dup && dup.parent === processGroup) {
