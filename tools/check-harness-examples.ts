@@ -12,6 +12,7 @@ const temporary = await mkdtemp(resolve(tmpdir(), 'agentprof-harness-examples-')
 try {
   const query = resolve(temporary, 'check.sql');
   await writeFile(query, `${INCLUDE_CORE_MODULES_SQL}
+    INCLUDE PERFETTO MODULE dev.agentprof.system;
     SELECT JSON_OBJECT(
       'sessions', (SELECT COUNT(*) FROM dev_agentprof_capture_runs),
       'recording', (SELECT JSON_OBJECT(
@@ -28,10 +29,15 @@ try {
       'counter_tracks',(SELECT COUNT(*) FROM counter_track WHERE unit='tokens'
         AND name IN ('Input tokens','Output tokens','Context size','Context window')),
       'nonzero_ends',(SELECT COUNT(*) FROM (
-        SELECT value, ROW_NUMBER() OVER(PARTITION BY track_id ORDER BY ts DESC) AS n FROM counter
+        SELECT c.value, ROW_NUMBER() OVER(PARTITION BY c.track_id ORDER BY c.ts DESC) AS n
+        FROM counter c JOIN dev_agentprof_counter_tracks t ON t.id = c.track_id
       ) WHERE n=1 AND value!=0),
       'missing_arguments',(SELECT COUNT(*) FROM dev_agentprof_tool_call_details WHERE arguments IS NULL),
-      'categories',(SELECT JSON_GROUP_ARRAY(category) FROM (SELECT DISTINCT category FROM dev_agentprof_slices))
+      'categories',(SELECT JSON_GROUP_ARRAY(category) FROM (SELECT DISTINCT category FROM dev_agentprof_slices)),
+      'system',(SELECT JSON_OBJECT(
+        'has_system_data',has_system_data,'has_sched',has_sched,'has_thread_state',has_thread_state,
+        'has_process_stats',has_process_stats,'has_sys_stats',has_sys_stats,'child_processes',child_processes
+      ) FROM dev_agentprof_system_profile_summary LIMIT 1)
     ) AS result;`);
 
   for (const name of ['claude', 'codex']) {
@@ -39,9 +45,18 @@ try {
     const manifest = JSON.parse(await readFile(resolve(source, 'recording.json'), 'utf8'));
     const bytes = await readFile(resolve(source, manifest.bundledFile));
     const bundled = resolve(`artifacts/examples/agentprof-${name}-example.pftrace`);
+    const bundledBytes = await readFile(bundled);
     const prompt = await readFile(resolve(source, 'prompt.txt'), 'utf8');
     assert.equal(sha256(bytes), manifest.sha256);
-    assert.deepEqual(await readFile(bundled), bytes);
+    if (manifest.bundle === 'tar') {
+      assert.equal(sha256(bundledBytes), manifest.tarSha256);
+      const sysFile = manifest.bundledFiles.find((f: string) => f.endsWith('.system.pftrace'));
+      if (sysFile && manifest.systemTraceSha256) {
+        assert.equal(sha256(await readFile(resolve(source, sysFile))), manifest.systemTraceSha256);
+      }
+    } else {
+      assert.deepEqual(bundledBytes, bytes);
+    }
     assert.equal(sha256(prompt), manifest.promptSha256);
     for (const [file, hash] of Object.entries(manifest.resultSha256))
       assert.equal(sha256(await readFile(resolve(source, 'result', file))), hash);
@@ -65,6 +80,16 @@ try {
     assert.equal(data.nonzero_ends, 0);
     assert.equal(data.missing_arguments, 0);
     assert.ok(data.categories.every((category: string) => category.startsWith(`${name}.`)));
+    if (manifest.systemTraceSha256) {
+      assert.deepEqual(data.system, {
+        has_system_data: 1,
+        has_sched: 1,
+        has_thread_state: 1,
+        has_process_stats: 1,
+        has_sys_stats: 1,
+        child_processes: 8,
+      });
+    }
   }
   console.log('PASS harness examples: reviewed traces, usage, context, scripts, clocks, import health and completed coding tasks');
 } finally {await rm(temporary, {recursive: true, force: true});}
