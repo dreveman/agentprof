@@ -1448,9 +1448,21 @@ function writeTrace(options) {
     packet({ trackDescriptor: buildTrackDescriptor({ uuid: root, parentUuid: process2, name: "agentprof.capture", siblingMergeBehavior: SIBLING_MERGE_NONE }) });
     packet({ trackDescriptor: buildTrackDescriptor({ uuid: profile, parentUuid: root, name: "Session" }) });
     event(session.start, -4, profile, TRACK_EVENT_BEGIN, "profile (1)", { ...session.attrs, kind: "capture", schema_version: 1, session_id: session.id, capture_id: root.toString(16) });
+    const configSlices = options.slices.filter((s) => s.session === session.id && s.name === "run-configuration").sort((a, b) => compareTime(a.start, b.start));
+    for (const cfg of configSlices) {
+      const start = cfg.start < session.start ? session.start : cfg.start;
+      const rawEnd = cfg.end;
+      if (rawEnd === undefined || rawEnd <= start) {
+        event(start, -1, profile, TRACK_EVENT_INSTANT, cfg.name, cfg.attrs);
+      } else {
+        const end = rawEnd > session.end ? session.end : rawEnd;
+        event(start, 0, profile, TRACK_EVENT_BEGIN, cfg.name, cfg.attrs);
+        event(end, -2, profile, TRACK_EVENT_END);
+      }
+    }
     event(session.end, 4, profile, TRACK_EVENT_END);
     const groups = new Map;
-    for (const slice of options.slices.filter((s) => s.session === session.id && !(mainThreadUuid !== undefined && s.onMainThread === true))) {
+    for (const slice of options.slices.filter((s) => s.session === session.id && s.name !== "run-configuration" && !(mainThreadUuid !== undefined && s.onMainThread === true))) {
       const group = groups.get(slice.track) ?? [];
       group.push(slice);
       groups.set(slice.track, group);
@@ -2148,7 +2160,8 @@ function convertObservations(rows) {
     const limits = [...new Set(work.map((s) => integer(s.attrs.context_window_tokens)).filter((v) => v !== undefined))];
     if (limits.length === 1)
       session.attrs.context_window_tokens = limits[0];
-    let config, previous = "";
+    const configs = [];
+    let previous = "";
     for (const response of work) {
       const attrs = { harness: "codex" };
       for (const key of ["provider", "model", "effort", "context_window_tokens"])
@@ -2159,10 +2172,19 @@ function convertObservations(rows) {
       const value = JSON.stringify(attrs);
       if (value === previous)
         continue;
-      if (config)
-        config.end = response.start;
-      config = add(session.id, `config:${response.id}`, "Configuration", "run-configuration", response.start, session.end, attrs);
+      if (configs.length > 0)
+        configs.at(-1).end = response.start;
+      configs.push({ id: `config:${response.id}`, start: response.start, end: session.end, attrs });
       previous = value;
+    }
+    if (configs.length === 1) {
+      for (const key of ["provider", "model", "effort", "context_window_tokens"]) {
+        if (session.attrs[key] === undefined && configs[0].attrs[key] !== undefined)
+          session.attrs[key] = configs[0].attrs[key];
+      }
+    } else if (configs.length > 1) {
+      for (const cfg of configs)
+        add(session.id, cfg.id, "Session", "run-configuration", cfg.start, cfg.end, cfg.attrs);
     }
     for (const [name, field] of [
       ["Input tokens", "input_tokens"],

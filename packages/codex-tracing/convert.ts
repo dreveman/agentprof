@@ -304,16 +304,24 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
     const work = responses.filter(s => s.session === session.id).sort((a, b) => compareTime(a.start, b.start));
     const limits = [...new Set(work.map(s => integer(s.attrs.context_window_tokens)).filter((v): v is number => v !== undefined))];
     if (limits.length === 1) session.attrs.context_window_tokens = limits[0]!;
-    let config: Slice | undefined, previous = '';
+    const configs: {id: string; start: bigint; end: bigint; attrs: Attrs}[] = [];
+    let previous = '';
     for (const response of work) {
       const attrs: Attrs = {harness: 'codex'};
       for (const key of ['provider', 'model', 'effort', 'context_window_tokens'])
         if (response.attrs[key] !== undefined) attrs[key] = response.attrs[key]!;
       if (session.attrs.session_labels) attrs.session_labels = session.attrs.session_labels;
       const value = JSON.stringify(attrs); if (value === previous) continue;
-      if (config) config.end = response.start;
-      config = add(session.id, `config:${response.id}`, 'Configuration', 'run-configuration', response.start, session.end, attrs);
+      if (configs.length > 0) configs.at(-1)!.end = response.start;
+      configs.push({id: `config:${response.id}`, start: response.start, end: session.end, attrs});
       previous = value;
+    }
+    if (configs.length === 1) {
+      for (const key of ['provider', 'model', 'effort', 'context_window_tokens']) {
+        if (session.attrs[key] === undefined && configs[0]!.attrs[key] !== undefined) session.attrs[key] = configs[0]!.attrs[key]!;
+      }
+    } else if (configs.length > 1) {
+      for (const cfg of configs) add(session.id, cfg.id, 'Session', 'run-configuration', cfg.start, cfg.end, cfg.attrs);
     }
     for (const [name, field] of [['Input tokens', 'input_tokens'], ['Output tokens', 'output_tokens'],
       ['Context size', 'context_tokens'], ['Context window', 'context_window_tokens']] as const) {

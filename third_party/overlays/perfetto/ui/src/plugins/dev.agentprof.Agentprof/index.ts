@@ -218,7 +218,7 @@ export default class implements PerfettoPlugin {
     for (const row = tracks.iter({track_id: NUM, capture_id: NUM, upid: NUM_NULL, utid: NUM_NULL,
       session: STR, capture: STR, capture_label: STR_NULL, track_name: STR, process_captures: NUM, single_agent: NUM_NULL, is_subagent: NUM, all_subagents: NUM,
       has_prompts: NUM, capture_only: NUM, steps_only: NUM, mirrors_responses: NUM,
-      dispatch_has_overhead: NUM, inputs_has_delegation: NUM});
+      dispatch_has_overhead: NUM, inputs_has_delegation: NUM, config_slice_count: NUM});
       row.valid(); row.next()) {
       let processGroup = row.upid === null ? undefined : processes.get(row.upid);
       if (processGroup === undefined && row.upid !== null) {
@@ -254,12 +254,14 @@ export default class implements PerfettoPlugin {
         : trackDisplayName(row.track_name);
       const name = normalized;
       // Omit redundant Timeline tracks: 1:1 response duplicates on Steps,
-      // root-session Inputs dots without delegation flows, and Tool dispatch
-      // brackets that add <= 50 ms overhead over Tools.
+      // root-session Inputs dots without delegation flows, Tool dispatch
+      // brackets that add <= 50 ms overhead over Tools, and single static
+      // Configuration tracks (already recorded on profile (1)).
       if (row.utid === null && (
         (row.steps_only === 1 && row.mirrors_responses === 1) ||
         (name === 'Inputs' && row.inputs_has_delegation === 0) ||
-        (name === 'Tool dispatch' && row.dispatch_has_overhead === 0)
+        (name === 'Tool dispatch' && row.dispatch_has_overhead === 0) ||
+        (name === 'Configuration' && row.config_slice_count <= 1)
       )) {
         continue;
       }
