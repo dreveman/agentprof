@@ -188,6 +188,12 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
     }
     const effort = log.attrs.model_reasoning_effort ?? (configuration ? configuration.effort : getSession(id).attrs.effort);
     if (effort !== undefined && effort !== '') attrs.effort = effort;
+    const responseId = string(log.attrs.response_id ?? log.attrs['gen_ai.response.id'] ?? request?.attrs.response_id ?? request?.attrs['gen_ai.response.id']).trim();
+    if (responseId && responseId.length <= 200) attrs.response_id = responseId;
+    const requestId = string(log.attrs.request_id ?? log.attrs['http.request.header.x_request_id'] ?? request?.attrs.request_id ?? request?.attrs['x_request_id'] ?? request?.attrs['http.request.header.x_request_id']).trim();
+    if (requestId && requestId.length <= 200) attrs.request_id = requestId;
+    const traceId = string(log.attrs.trace_id ?? request?.trace).trim();
+    if (traceId && traceId.length <= 200 && !/^0+$/.test(traceId)) attrs.trace_id = traceId;
     const ttft = number(log.attrs.ttft_ms); if (ttft !== undefined) attrs.ttft_ns = Math.round(ttft * 1e6);
     const slice = add(id, log.key, warm ? 'Tracing' : compaction ? 'Compaction responses' : 'Responses', warm ? 'prewarm' : 'response', start, end, attrs);
     if (warm) {prewarms++; continue;}
@@ -236,9 +242,15 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
   for (const request of requests.filter(s => !usedRequests.has(s))) {
     const id = spanSession(request); if (!id) continue;
     const warm = prewarm(request);
-    add(id, request.key, warm ? 'Tracing' : 'Requests', warm ? 'prewarm' : 'request', request.start, request.end,
-      {kind: warm ? 'startup' : 'provider-request', timing: 'native-stream', ...(request.error ? {is_error: true} : {}),
-        ...(!warm ? {incomplete: true, reason: 'completion_not_received'} : {})});
+    const reqAttrs: Attrs = {kind: warm ? 'startup' : 'provider-request', timing: 'native-stream', ...(request.error ? {is_error: true} : {}),
+      ...(!warm ? {incomplete: true, reason: 'completion_not_received'} : {})};
+    const responseId = string(request.attrs.response_id ?? request.attrs['gen_ai.response.id']).trim();
+    if (responseId && responseId.length <= 200) reqAttrs.response_id = responseId;
+    const requestId = string(request.attrs.request_id ?? request.attrs['x_request_id'] ?? request.attrs['http.request.header.x_request_id']).trim();
+    if (requestId && requestId.length <= 200) reqAttrs.request_id = requestId;
+    const traceId = string(request.attrs.trace_id ?? request.trace).trim();
+    if (traceId && traceId.length <= 200 && !/^0+$/.test(traceId)) reqAttrs.trace_id = traceId;
+    add(id, request.key, warm ? 'Tracing' : 'Requests', warm ? 'prewarm' : 'request', request.start, request.end, reqAttrs);
   }
   const scripts = new Map<string, Slice>();
   const toolSlices: {slice: Slice; log: Log}[] = [];

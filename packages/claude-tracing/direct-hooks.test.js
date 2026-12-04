@@ -74,6 +74,24 @@ test('observation preserves streamed chunks and final usage without per-tool pro
   expect(JSON.stringify(rows)).not.toContain('answer');
 });
 
+test('turn.step captures provider response_id, request_id, and trace_id when exposed', async () => {
+  const r = await recorder();
+  await r.tool('start');
+  const stream = r.call('turn.step', {turnId: 'turn-corr', index: 0, model: 'gemma-4', requestId: 'req-claude-1', traceId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
+    async function* () {
+      yield {kind: 'text', text: 'ok'};
+      return {stopReason: 'end_turn', responseId: 'chatcmpl-sglang-42', usage: {input_tokens: 10, output_tokens: 2}};
+    });
+  await stream.next();
+  await stream.next();
+  await r.tool('stop');
+  const rows = await r.finish();
+  const end = rows.find(row => row.data.event === 'response' && row.data.phase === 'end');
+  expect(end.data.response_id).toBe('chatcmpl-sglang-42');
+  expect(end.data.request_id).toBe('req-claude-1');
+  expect(end.data.trace_id).toBe('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+});
+
 test('tool execution is measured by the wrapper when PostToolUse is not delivered', async () => {
   const r = await recorder();
   await r.tool('start');

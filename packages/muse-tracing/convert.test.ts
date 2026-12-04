@@ -206,3 +206,18 @@ test('native request composition is scoped to each request and excludes later re
     (SELECT COUNT(*) FROM agentprof_context_changes WHERE category='results' AND baseline)=0,
     (SELECT COUNT(*) FROM stats WHERE severity='error' AND value>0)=0;`)).toBe('1,1,1,1,1,1');
 });
+
+test('model_response_created propagates response_id, request_id, and trace_id onto response slices', () => {
+  const f = fixture();
+  const created = native(root, [
+    [25, 'run', 'model_response_created', {response_id: 'chatcmpl-muse-1', request_id: 'req-muse-1', trace_id: 'dddddddddddddddddddddddddddddddd'}],
+  ]);
+  f.raw.events.push(...created.events.map(e => ({...e, envelope: {...e.envelope, id: `corr:${e.envelope.id}`}})));
+  f.sessions[0] = readExport(f.raw, root);
+  expect(query(f, `SELECT
+    (SELECT COUNT(*) FROM agentprof_slices WHERE kind='assistant-message'
+      AND EXTRACT_ARG(arg_set_id, 'debug.response_id')='chatcmpl-muse-1'
+      AND EXTRACT_ARG(arg_set_id, 'debug.request_id')='req-muse-1'
+      AND EXTRACT_ARG(arg_set_id, 'debug.trace_id')='dddddddddddddddddddddddddddddddd') >= 1,
+    (SELECT COUNT(*) FROM stats WHERE severity='error' AND value>0)=0;`)).toBe('1,1');
+});
