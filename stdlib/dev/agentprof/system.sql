@@ -805,3 +805,66 @@ LEFT JOIN proc_agg AS pa
   ON pa.root_capture_id = cov.root_capture_id
 LEFT JOIN host_agg AS ha
   ON ha.root_capture_id = cov.root_capture_id;
+
+-- Per-profile, per-tool-name system activity rollup (for Tools summary tables).
+-- Preserves NULL CPU/I/O when kernel thread states were not recorded and counts
+-- calls that overlapped concurrent tool windows.
+CREATE PERFETTO VIEW dev_agentprof_tool_system_summary AS
+SELECT
+  root_capture_id,
+  tool,
+  COUNT(*) AS calls,
+  SUM(CASE WHEN concurrent_tools > 0 THEN 1 ELSE 0 END) AS concurrent_calls,
+  CASE
+    WHEN COUNT(harness_running_ms) + COUNT(child_running_ms) > 0 THEN SUM(
+      COALESCE(harness_running_ms, 0) + COALESCE(child_running_ms, 0)
+    )
+  END AS cpu_ms,
+  SUM(harness_running_ms) AS harness_cpu_ms,
+  SUM(child_running_ms) AS child_cpu_ms,
+  SUM(runnable_ms) AS runnable_ms,
+  SUM(uninterruptible_ms) AS uninterruptible_ms,
+  SUM(spawned_children) AS spawned_children
+FROM dev_agentprof_tool_system_activity
+GROUP BY
+  root_capture_id,
+  tool;
+
+-- Per-capture system CPU and memory rollup (for Sessions and subagent details).
+CREATE PERFETTO VIEW dev_agentprof_session_system_summary AS
+WITH
+  proc_agg AS (
+    SELECT
+      capture_id,
+      root_capture_id,
+      SUM(CASE WHEN depth = 0 THEN running_ms END) AS harness_cpu_ms,
+      SUM(CASE WHEN depth >= 1 THEN running_ms END) AS child_cpu_ms,
+      SUM(running_ms) AS total_cpu_ms,
+      SUM(runnable_ms) AS runnable_delay_ms,
+      SUM(uninterruptible_ms) AS uninterruptible_ms,
+      SUM(io_wait_ms) AS io_wait_ms,
+      SUM(CASE WHEN depth >= 1 THEN 1 ELSE 0 END) AS child_processes,
+      SUM(peak_rss_bytes) AS peak_tree_rss_bytes,
+      SUM(perf_samples) AS perf_samples
+    FROM dev_agentprof_system_process_summary
+    GROUP BY
+      capture_id,
+      root_capture_id
+  )
+SELECT
+  cov.capture_id,
+  cov.root_capture_id,
+  cov.has_system_data,
+  cov.has_thread_state,
+  pa.harness_cpu_ms,
+  pa.child_cpu_ms,
+  pa.total_cpu_ms,
+  pa.runnable_delay_ms,
+  pa.uninterruptible_ms,
+  pa.io_wait_ms,
+  COALESCE(pa.child_processes, 0) AS child_processes,
+  pa.peak_tree_rss_bytes,
+  COALESCE(pa.perf_samples, 0) AS perf_samples
+FROM dev_agentprof_system_coverage AS cov
+LEFT JOIN proc_agg AS pa
+  ON pa.capture_id = cov.capture_id;

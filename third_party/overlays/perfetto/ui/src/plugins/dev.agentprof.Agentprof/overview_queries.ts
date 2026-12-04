@@ -138,6 +138,66 @@ export const TRACE_RESPONSE_DATASET_SQL = (trackId: number) =>
 
 // Pure SELECT projections over `dev.agentprof.*` views/tables (reusable inside
 // subqueries in trace verification scripts once the modules are included).
+function turnSystemSelect(profileId?: number): string {
+  const where = profileId === undefined ? ''
+    : `WHERE h.root_capture_id = ${profileId}`;
+  return `WITH
+  scoped_turns AS (
+    SELECT t.prompt_id, t.capture_id, h.root_capture_id, t.start_ts, t.display_end_ts AS end_ts
+    FROM dev_agentprof_turns t
+    JOIN dev_agentprof_capture_hierarchy h ON h.capture_id = t.capture_id
+    ${where}
+    ORDER BY t.start_ts, t.prompt_id LIMIT ${TURN_PAGE_SIZE}
+  ),
+  turn_states AS (
+    SELECT
+      st.prompt_id,
+      SUM(CASE WHEN pt.depth = 0 AND ts.state = 'Running'
+        THEN MIN(ts.ts + ts.dur, st.end_ts) - MAX(ts.ts, st.start_ts) ELSE 0 END) / 1e6 AS harness_cpu_ms,
+      SUM(CASE WHEN pt.depth >= 1 AND ts.state = 'Running'
+        THEN MIN(ts.ts + ts.dur, st.end_ts) - MAX(ts.ts, st.start_ts) ELSE 0 END) / 1e6 AS child_cpu_ms,
+      SUM(CASE WHEN ts.state IN ('R', 'R+')
+        THEN MIN(ts.ts + ts.dur, st.end_ts) - MAX(ts.ts, st.start_ts) ELSE 0 END) / 1e6 AS runnable_ms,
+      SUM(CASE WHEN ts.state = 'D'
+        THEN MIN(ts.ts + ts.dur, st.end_ts) - MAX(ts.ts, st.start_ts) ELSE 0 END) / 1e6 AS uninterruptible_ms
+    FROM scoped_turns st
+    JOIN dev_agentprof_capture_process_tree pt ON pt.capture_id = st.capture_id
+    JOIN thread th ON th.upid = pt.upid
+    JOIN thread_state ts ON ts.utid = th.utid
+    WHERE ts.dur > 0 AND ts.ts < st.end_ts AND ts.ts + ts.dur > st.start_ts
+    GROUP BY st.prompt_id
+  ),
+  turn_rss AS (
+    SELECT prompt_id, SUM(proc_peak_rss) AS peak_tree_rss_bytes
+    FROM (
+      SELECT st.prompt_id, pt.upid,
+        MAX(CASE WHEN cnt.value > 0 THEN cnt.value END) AS proc_peak_rss
+      FROM scoped_turns st
+      JOIN dev_agentprof_capture_process_tree pt ON pt.capture_id = st.capture_id
+      JOIN process_counter_track pct ON pct.upid = pt.upid AND pct.type = 'process_memory' AND pct.name = 'mem.rss'
+      JOIN counter cnt ON cnt.track_id = pct.id
+      WHERE cnt.ts >= st.start_ts AND cnt.ts <= st.end_ts
+      GROUP BY st.prompt_id, pt.upid
+    )
+    GROUP BY prompt_id
+  ),
+  turn_children AS (
+    SELECT st.prompt_id, COUNT(DISTINCT pt.upid) AS spawned_children
+    FROM scoped_turns st
+    JOIN dev_agentprof_capture_process_tree pt ON pt.capture_id = st.capture_id
+    WHERE pt.depth >= 1 AND pt.start_ts IS NOT NULL AND pt.start_ts >= st.start_ts AND pt.start_ts <= st.end_ts
+    GROUP BY st.prompt_id
+  )
+SELECT
+  st.prompt_id, st.capture_id, st.root_capture_id,
+  ts.harness_cpu_ms, ts.child_cpu_ms, ts.runnable_ms, ts.uninterruptible_ms,
+  tr.peak_tree_rss_bytes, COALESCE(tc.spawned_children, 0) AS spawned_children
+FROM scoped_turns st
+LEFT JOIN turn_states ts ON ts.prompt_id = st.prompt_id
+LEFT JOIN turn_rss tr ON tr.prompt_id = st.prompt_id
+LEFT JOIN turn_children tc ON tc.prompt_id = st.prompt_id`;
+}
+
 export const OVERVIEW_SELECTS = {
   turns: turnsPageSelect(),
   turn_unassigned: `SELECT * FROM dev_agentprof_turn_unassigned_totals`,
@@ -185,6 +245,9 @@ export const OVERVIEW_SELECTS = {
     ORDER BY running_ms + runnable_ms + uninterruptible_ms DESC, utid ASC LIMIT 200`,
   system_tools: `SELECT * FROM dev_agentprof_tool_system_activity
     ORDER BY duration_ms DESC, tool_id ASC LIMIT 200`,
+  system_tool_summary: `SELECT * FROM dev_agentprof_tool_system_summary`,
+  system_sessions: `SELECT * FROM dev_agentprof_session_system_summary`,
+  system_turns: turnSystemSelect(),
 } as const;
 
 const OVERVIEW_MODULES: Record<keyof typeof OVERVIEW_SELECTS, string> = {
@@ -214,12 +277,17 @@ const OVERVIEW_MODULES: Record<keyof typeof OVERVIEW_SELECTS, string> = {
   system_processes: 'dev.agentprof.system',
   system_threads: 'dev.agentprof.system',
   system_tools: 'dev.agentprof.system',
+  system_tool_summary: 'dev.agentprof.system',
+  system_sessions: 'dev.agentprof.system',
+  system_turns: 'dev.agentprof.system',
 };
 
 export const OVERVIEW_QUERIES = Object.fromEntries(
   Object.entries(OVERVIEW_SELECTS).map(([key, select]) => [
     key,
-    `INCLUDE PERFETTO MODULE ${OVERVIEW_MODULES[key as keyof typeof OVERVIEW_SELECTS]};\n${select}`,
+    key === 'system_turns'
+      ? `INCLUDE PERFETTO MODULE dev.agentprof.turns;\nINCLUDE PERFETTO MODULE dev.agentprof.system;\n${select}`
+      : `INCLUDE PERFETTO MODULE ${OVERVIEW_MODULES[key as keyof typeof OVERVIEW_SELECTS]};\n${select}`,
   ]),
 ) as Record<keyof typeof OVERVIEW_SELECTS, string>;
 
@@ -391,6 +459,12 @@ export function overviewQueryFor(
       return `${header}\nSELECT * FROM dev_agentprof_tool_system_activity
         WHERE root_capture_id = ${profileId}
         ORDER BY duration_ms DESC, tool_id ASC LIMIT 200`;
+    case 'system_tool_summary':
+      return `${header}\nSELECT * FROM dev_agentprof_tool_system_summary WHERE root_capture_id = ${profileId}`;
+    case 'system_sessions':
+      return `${header}\nSELECT * FROM dev_agentprof_session_system_summary WHERE root_capture_id = ${profileId}`;
+    case 'system_turns':
+      return `INCLUDE PERFETTO MODULE dev.agentprof.turns;\n${header}\n${turnSystemSelect(profileId)}`;
   }
 }
 

@@ -402,6 +402,15 @@ class SqlViewSemanticsTest(unittest.TestCase):
             self.assertAlmostEqual(4.0, tools["bash"]["child_running_ms"])
             self.assertAlmostEqual(2.0, tools["bash"]["uninterruptible_ms"])
 
+            tool_sum = {r["tool"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_tool_system_summary")}
+            self.assertEqual(1, tool_sum["bash"]["concurrent_calls"])
+            self.assertAlmostEqual(6.0, tool_sum["bash"]["cpu_ms"])
+            self.assertEqual(2, tool_sum["bash"]["spawned_children"])
+
+            sess_sum = dict(db.execute("SELECT * FROM dev_agentprof_session_system_summary").fetchone())
+            self.assertAlmostEqual(7.0, sess_sum["total_cpu_ms"])
+            self.assertEqual(70000000, sess_sum["peak_tree_rss_bytes"])
+
 
 if __name__ == "__main__":
     unittest.main()

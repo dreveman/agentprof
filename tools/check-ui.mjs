@@ -242,6 +242,15 @@ try {
     await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
     if (agent === 'Claude Code') {
       await page.getByRole('heading', {name: 'How did the host and processes perform?', exact: true}).waitFor();
+      await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Tools', {exact: true}).click();
+      await page.getByRole('columnheader', {name: 'CPU time', exact: true}).waitFor();
+      await page.getByRole('columnheader', {name: 'Child processes', exact: true}).waitFor();
+      await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Turns', {exact: true}).click();
+      await page.getByRole('button', {name: /^Expand turn /}).first().click();
+      await page.locator('.ap-turn-system').first().waitFor();
+      await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Sessions', {exact: true}).click();
+      await page.locator('.ap-session-row').first().click();
+      await page.getByText('Peak tree RSS', {exact: true}).waitFor();
       await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('System', {exact: true}).click();
       await page.getByRole('heading', {name: 'Companion system overview', exact: true}).waitFor();
       await page.getByRole('heading', {name: 'Harness and spawned processes', exact: true}).waitFor();

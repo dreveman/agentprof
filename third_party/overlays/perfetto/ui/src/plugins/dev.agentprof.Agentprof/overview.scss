@@ -399,6 +399,13 @@
   .ap-invocation-table > thead > tr > th:nth-child(2) {width: 46%;}
   .ap-invocation-table > thead > tr > th:nth-child(3) {width: 18%;}
   .ap-invocation-table > thead > tr > th:nth-child(4), .ap-invocation-table > thead > tr > th:nth-child(5) {width: 9%;}
+  .ap-invocation-table--system > thead > tr > th:first-child {width: 11%;}
+  .ap-invocation-table--system > thead > tr > th:nth-child(2) {width: 28%;}
+  .ap-invocation-table--system > thead > tr > th:nth-child(3) {width: 12%;}
+  .ap-invocation-table--system > thead > tr > th:nth-child(4) {width: 9%;}
+  .ap-invocation-table--system > thead > tr > th:nth-child(5) {width: 9%;}
+  .ap-invocation-table--system > thead > tr > th:nth-child(6) {width: 15%;}
+  .ap-invocation-table--system > thead > tr > th:nth-child(7), .ap-invocation-table--system > thead > tr > th:nth-child(8) {width: 8%;}
   .ap-description-cell {min-width: 0; text-align: left;}
   .ap-tool-description {display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; text-align: left; line-height: 1.4;}
   .ap-tool-description--arguments {font-family: var(--pf-font-monospace);}

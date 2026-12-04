@@ -117,6 +117,18 @@
     border-top: 1px solid var(--pf-color-border);
     padding-top: 12px;
   }
+  .ap-turn-system {
+    padding: 6px 10px;
+    border-radius: 4px;
+    background: var(--pf-color-background-secondary);
+    font-size: var(--pf-font-size-s);
+    color: var(--pf-color-text-muted);
+    font-variant-numeric: tabular-nums;
+    strong {
+      color: var(--pf-color-text);
+      font-weight: 500;
+    }
+  }
   .ap-turn-axis {
     display: flex;
     justify-content: space-between;
