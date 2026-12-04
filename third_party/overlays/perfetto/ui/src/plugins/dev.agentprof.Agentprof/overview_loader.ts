@@ -14,10 +14,10 @@ export interface TurnQueries<Row> {
 
 export const TAB_QUERIES: Record<OverviewTab, readonly OverviewSection[]> = {
   Summary: ['summary', 'headline', 'runs', 'session_activity', 'activity', 'context_latest',
-    'models', 'tools', 'concurrency', 'health', 'system_summary'],
-  Turns: ['summary', 'models', 'responses', 'turns', 'turn_unassigned'],
-  Tools: ['summary', 'tools', 'slow', 'scripts', 'script_calls', 'system_summary', 'system_processes'],
-  Sessions: ['summary', 'sessions', 'capture_activity'],
+    'models', 'tools', 'concurrency', 'health', 'system_summary', 'system_tool_summary'],
+  Turns: ['summary', 'models', 'responses', 'turns', 'turn_unassigned', 'system_summary', 'system_turns'],
+  Tools: ['summary', 'tools', 'slow', 'scripts', 'script_calls', 'system_summary', 'system_tool_summary', 'system_tools', 'system_processes'],
+  Sessions: ['summary', 'sessions', 'capture_activity', 'system_summary', 'system_sessions'],
   Context: ['summary', 'context_latest', 'context_snapshots', 'context_changes',
     'context_history', 'context_compactions'],
   System: ['summary', 'system_summary', 'system_processes', 'system_threads', 'system_tools'],
@@ -56,11 +56,11 @@ export class OverviewLoader<Row> {
       if (tab === 'Tools' && (key === 'scripts' || key === 'script_calls') && summary &&
           Number(summary.scripts ?? 0) === 0) continue;
       const sysSummary = this.data.system_summary?.rows?.[0] as {has_system_data?: unknown} | undefined;
-      if (tab === 'Tools' && key === 'system_processes' && sysSummary &&
+      if (tab !== 'System' && key !== 'system_summary' && key.startsWith('system_') && sysSummary &&
           Number(sysSummary.has_system_data ?? 0) === 0) continue;
       if (this.data[key] !== undefined) continue;
       this.data[key] = {};
-      const generation = key === 'turns' || key === 'turn_unassigned' ? this.turnGeneration : undefined;
+      const generation = key === 'turns' || key === 'turn_unassigned' || key === 'system_turns' ? this.turnGeneration : undefined;
       void Promise.resolve()
         .then(() => this.current(generation) ? this.query(key) : [])
         .then((rows) => {if (this.current(generation)) this.data[key] = {rows};})

@@ -428,7 +428,7 @@ export class Overview implements m.ClassComponent<Attrs> {
       const data: Partial<Record<Section, State>> = {};
       const ensureTurns = this.loadTurns!;
       const loader = new OverviewLoader<Row>(async key => {
-        if (key === 'turns' || key === 'turn_unassigned') await ensureTurns();
+        if (key === 'turns' || key === 'turn_unassigned' || key === 'system_turns') await ensureTurns();
         return this.readRows(overviewQueryFor(key, profileId));
       }, () => m.redraw(), data, {
         details: async id => {await ensureTurns(); return this.readRows(turnEventsQuery(id));},
@@ -747,7 +747,11 @@ export class Overview implements m.ClassComponent<Attrs> {
     const fastestRate = rates.length > 1 && Math.max(...rates) > 0 ? Math.max(...rates) : undefined;
     const cellClass = (key: string) => key === 'model' ? 'ap-model-cell' :
       key === 'prompt_text' ? 'ap-prompt-cell' : key === 'description' ? 'ap-description-cell' : undefined;
-    const tableNode = m('.ap-table-scroll', m('table', {className: columns.some(([key]) => key === 'description') ? 'ap-invocation-table' : undefined},
+    const tableNode = m('.ap-table-scroll', m('table', {
+      className: columns.some(([key]) => key === 'description')
+        ? (columns.some(([key]) => key === 'child_processes') ? 'ap-invocation-table ap-invocation-table--system' : 'ap-invocation-table')
+        : undefined,
+    },
       m('thead', m('tr', columns.map(([key, label]) => sortId === undefined ? m('th', {
         className: cellClass(key),
         title: key === 'peak_model_responses' ?
@@ -807,8 +811,10 @@ export class Overview implements m.ClassComponent<Attrs> {
 
   private sessionDetails(row: Row, clockAligned: boolean,
                          fastestRate: number | undefined, nested: boolean,
-                         baselineRow?: Row): m.Children {
+                         baselineRow?: Row, systemRow?: Row): m.Children {
     const fact = (key: string) => this.deltaSpan(row, key, baselineRow);
+    const hasSys = systemRow !== undefined && number(systemRow.has_system_data) === 1;
+    const hasThreadState = hasSys && number(systemRow.has_thread_state) === 1;
     return m('.ap-session-details',
       sessionFact('Session ID', m('code', value(row.session))),
       sessionFact('Role', value(row.role)),
@@ -829,11 +835,18 @@ export class Overview implements m.ClassComponent<Attrs> {
       sessionFact('Peak responses', !clockAligned ? 'Unavailable' : value(row.peak_model_responses)),
       sessionFact('Responses', [value(row.responses), fact('responses')]),
       sessionFact('Tool calls', [value(row.tools), fact('tools')]),
+      hasSys && sessionFact('Harness CPU', hasThreadState ? duration(systemRow.harness_cpu_ms) : 'Not recorded'),
+      hasSys && sessionFact('Child CPU', hasThreadState ? duration(systemRow.child_cpu_ms) : 'Not recorded'),
+      hasSys && sessionFact('Runnable delay', hasThreadState ? duration(systemRow.runnable_delay_ms) : 'Not recorded'),
+      hasSys && sessionFact('D-state I/O', hasThreadState ? duration(systemRow.uninterruptible_ms) : 'Not recorded'),
+      hasSys && sessionFact('Peak tree RSS', formatBytes(systemRow.peak_tree_rss_bytes)),
+      hasSys && sessionFact('Spawned processes', value(systemRow.child_processes)),
       number(row.incomplete) > 0 && sessionFact('Incomplete operations', value(row.incomplete)));
   }
 
   private sessionTable(rows: Row[], allRows: Row[], trace: Trace, clockAligned: boolean,
-                       seriesByCapture: Map<number, (number | null)[]>, nested = false): m.Children {
+                       seriesByCapture: Map<number, (number | null)[]>, nested = false,
+                       systemByCapture?: Map<number, Row>): m.Children {
     const baselineRow = nested ? undefined : this.baselineRowFor(allRows);
     const rateSource = baselineRow !== undefined ? [...allRows, baselineRow] : allRows;
     const rates = rateSource.map(row => row.tokens_per_s).filter(rate => rate !== null && rate !== undefined)
@@ -906,10 +919,10 @@ export class Overview implements m.ClassComponent<Attrs> {
             isBaseline ? 'ap-session-row--baseline' : undefined].filter(Boolean).join(' ') || undefined}, cells),
           expanded && m('tr.ap-session-expanded',
             m('td', {colSpan: columns.length, id: `ap-session-details-${id}`},
-              this.sessionDetails(row, clockAligned, fastestRate, nested, baselineRow),
+              this.sessionDetails(row, clockAligned, fastestRate, nested, baselineRow, systemByCapture?.get(id)),
               children.length > 0 && [
                 m('h3.ap-subheading', 'Subagent sessions'),
-                this.sessionTable(children, allRows, trace, clockAligned, seriesByCapture, true),
+                this.sessionTable(children, allRows, trace, clockAligned, seriesByCapture, true, systemByCapture),
               ]))];
       })));
   }
@@ -1025,10 +1038,37 @@ export class Overview implements m.ClassComponent<Attrs> {
       ['cache_read_tokens', 'Cache read'], ['input_samples', 'With input usage'],
       ['output_samples', 'With output usage'],
     ], undefined, true, undefined, undefined, 'models'));
-    const tools = () => this.section('tools', rows => this.table(rows, [
-      ['tool', 'Tool'], ['calls', 'Calls'], ['work_ms', 'Completed work'],
-      ['longest_ms', 'Longest completed'], ['errors', 'Errors'], ['outcomes', 'Known outcomes'], ['incomplete', 'Incomplete'],
-    ], undefined, true, undefined, undefined, 'tools'));
+    const systemToolSummaryByTool = hasSystemData && this.data.system_tool_summary?.rows
+      ? new Map(this.data.system_tool_summary.rows.map(r => [value(r.tool), r]))
+      : undefined;
+    const tools = () => this.section('tools', rows => {
+      const enrich = systemToolSummaryByTool !== undefined && systemToolSummaryByTool.size > 0;
+      const mergedRows = enrich ? rows.map(r => {
+        const sys = systemToolSummaryByTool.get(value(r.tool));
+        return sys ? {
+          ...r,
+          cpu_ms: sys.cpu_ms,
+          uninterruptible_ms: sys.uninterruptible_ms,
+          spawned_children: sys.spawned_children,
+          concurrent_calls: sys.concurrent_calls,
+        } : r;
+      }) : rows;
+      const columns: [string, string][] = [
+        ['tool', 'Tool'], ['calls', 'Calls'], ['work_ms', 'Completed work'],
+        ['longest_ms', 'Longest completed'],
+        ...(enrich ? [
+          ['cpu_ms', 'CPU time'] as [string, string],
+          ['uninterruptible_ms', 'I/O (D)'] as [string, string],
+          ['spawned_children', 'Children'] as [string, string],
+        ] : []),
+        ['errors', 'Errors'], ['outcomes', 'Known outcomes'], ['incomplete', 'Incomplete'],
+      ];
+      const hasOverlap = enrich && mergedRows.some(r => number(r.concurrent_calls) > 0);
+      return [
+        this.table(mergedRows, columns, undefined, true, undefined, undefined, 'tools'),
+        hasOverlap && m('p.ap-muted', 'CPU and child counts on overlapping tool calls include shared process-tree activity.'),
+      ];
+    });
     setOverviewActiveContext(trace, {
       activeTabKey: customTab?.key ?? this.tab.toLowerCase(),
       selectedCaptureId: this.selectedProfileId,
@@ -1095,7 +1135,9 @@ export class Overview implements m.ClassComponent<Attrs> {
                 m('strong.ap-meter-value', duration(total)),
                 total > 0 ? m('.ap-meter', {role: 'img', 'aria-label': segments.map(([name, ms]) => `${name}: ${duration(ms)}`).join(', ')},
                   segments.map(([name, ms, cls]) => m(`span.ap-${cls}`, {style: {width: `${ms / total * 100}%`}, title: `${name}: ${duration(ms)}`}))) : null,
-                m('.ap-legend', segments.map(([name, ms, cls]) => m('span', m(`i.ap-${cls}`), `${name}: ${duration(ms)}`)))),
+                m('.ap-legend', segments.map(([name, ms, cls]) => m('span', m(`i.ap-${cls}`), `${name}: ${duration(ms)}`))),
+                hasSystemData && systemSummary && number(systemSummary.has_thread_state) > 0 && m('p.ap-muted',
+                  `OS execution: ${duration(systemSummary.harness_cpu_ms)} harness CPU · ${duration(systemSummary.child_cpu_ms)} child CPU · ${duration(systemSummary.runnable_delay_ms)} runnable · ${duration(systemSummary.uninterruptible_ms)} D-state I/O`)),
                 m('p.ap-muted', 'Provider response-header time is not full request latency. Missing model durations and unfinished tools are excluded.')];
             })),
           this.card('What filled the context?', 'Combined composition from each session’s latest recorded breakdown.',
@@ -1161,9 +1203,14 @@ export class Overview implements m.ClassComponent<Attrs> {
           ]),
         ] : this.tab === 'Turns' ? [
           this.card('Recorded turns', 'One user interaction with its model responses and tool work. Expand a turn for a simplified timeline. Unattributed time is not assumed waiting.',
-            this.section('turns', rows => rows.length > 0 && this.loader ?
-              m(TurnsView, {trace, rows, loader: this.loader, clockAligned: aligned}) :
-              m('p.ap-muted', 'No prompt-level interaction boundaries were retained. Recorded model responses and the full timeline remain available.'), true)),
+            this.section('turns', rows => {
+              const systemByPrompt = hasSystemData && this.data.system_turns?.rows
+                ? new Map(this.data.system_turns.rows.map(r => [number(r.prompt_id), r]))
+                : undefined;
+              return rows.length > 0 && this.loader ?
+                m(TurnsView, {trace, rows, loader: this.loader, clockAligned: aligned, systemByPrompt}) :
+                m('p.ap-muted', 'No prompt-level interaction boundaries were retained. Recorded model responses and the full timeline remain available.');
+            }, true)),
           this.section('turn_unassigned', ([row]) => number(row?.events) > 0 &&
             m('p.ap-muted', `${value(row.events)} operations could not be attributed unambiguously to a turn. Inspect them in the full timeline.`)),
           this.card('Model responses by provider and model', `Responses across ${scope}. Token sums cover reported values only. Coverage counts show responses with usage. First content is measured from message start and may include thinking or tool-call content; it is not provider-measured time to first token.`, models()),
@@ -1194,8 +1241,33 @@ export class Overview implements m.ClassComponent<Attrs> {
               ], undefined, true, undefined, undefined, 'tools-children', 50, 'processes'));
           }, true),
           this.card('Slow and incomplete calls', 'Up to 500 calls, slowest 100 shown by default. Unfinished durations are not recorded; partial calls show only the observed interval.',
-            this.section('slow', rows => this.table(rows, [['tool', 'Tool'], ['description', 'Description'],
-              ['duration_ms', 'Observed duration'], ['is_error', 'Error'], ['incomplete', 'Incomplete']], trace, true, undefined, undefined, 'slow', 100, 'calls'))),
+            this.section('slow', rows => {
+              const sysByToolId = hasSystemData && this.data.system_tools?.rows
+                ? new Map(this.data.system_tools.rows.map(r => [number(r.tool_id), r]))
+                : undefined;
+              const enrich = sysByToolId !== undefined && sysByToolId.size > 0;
+              const mergedRows = enrich ? rows.map(r => {
+                const sys = sysByToolId.get(number(r.id));
+                if (!sys) return r;
+                const hasCpu = sys.harness_running_ms !== null || sys.child_running_ms !== null;
+                return {
+                  ...r,
+                  cpu_ms: hasCpu ? number(sys.harness_running_ms) + number(sys.child_running_ms) : null,
+                  uninterruptible_ms: sys.uninterruptible_ms,
+                  child_processes: sys.child_processes,
+                };
+              }) : rows;
+              const columns: [string, string][] = [
+                ['tool', 'Tool'], ['description', 'Description'], ['duration_ms', 'Observed duration'],
+                ...(enrich ? [
+                  ['cpu_ms', 'CPU'] as [string, string],
+                  ['uninterruptible_ms', 'I/O (D)'] as [string, string],
+                  ['child_processes', 'Child processes'] as [string, string],
+                ] : []),
+                ['is_error', 'Error'], ['incomplete', 'Incomplete'],
+              ];
+              return this.table(mergedRows, columns, trace, true, undefined, undefined, 'slow', 100, 'calls');
+            })),
         ] : this.tab === 'Context' ? this.card('Context over time',
           'Inspect up to the latest 2,000 observations and 500 largest item changes. The timeline retains all data.', this.context(trace))
           : this.tab === 'System' ? [
@@ -1259,12 +1331,17 @@ export class Overview implements m.ClassComponent<Attrs> {
               ], trace, true, undefined, undefined, 'system-tools', 50, 'calls'))),
           ]
           : this.card('Captured sessions', 'Sessions in this profile. Expand a session for its details and subagent sessions. Use the Profile menu above to switch profiles or set a baseline.',
-          this.section('sessions', rows => this.section('capture_activity', seriesRows => [
-            this.baselineCaptureId !== undefined && this.selectedProfileId !== this.baselineCaptureId && m('p.ap-muted',
-              'Differences versus the baseline describe these recordings only; they are not evidence that one run was better.'),
-            this.sessionTable(rows.filter(row => number(row.capture_id) === number(row.root_capture_id)),
-              rows, trace, aligned, activitySeries(seriesRows)),
-          ]))),
+          this.section('sessions', rows => this.section('capture_activity', seriesRows => {
+            const systemByCapture = hasSystemData && this.data.system_sessions?.rows
+              ? new Map(this.data.system_sessions.rows.map(r => [number(r.capture_id), r]))
+              : undefined;
+            return [
+              this.baselineCaptureId !== undefined && this.selectedProfileId !== this.baselineCaptureId && m('p.ap-muted',
+                'Differences versus the baseline describe these recordings only; they are not evidence that one run was better.'),
+              this.sessionTable(rows.filter(row => number(row.capture_id) === number(row.root_capture_id)),
+                rows, trace, aligned, activitySeries(seriesRows), false, systemByCapture),
+            ];
+          }))),
       );
     const content = customTab !== undefined
       ? m('.ap-content',

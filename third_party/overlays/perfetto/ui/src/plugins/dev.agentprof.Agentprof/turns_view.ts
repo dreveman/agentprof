@@ -17,10 +17,47 @@ interface Attrs {
   rows: Row[];
   loader: OverviewLoader<Row>;
   clockAligned: boolean;
+  systemByPrompt?: Map<number, Row>;
 }
 const text = (value: SqlValue | undefined) =>
   value === null || value === undefined ? "" : String(value);
 const number = (value: SqlValue | undefined) => Number(value ?? 0);
+const formatMs = (v: SqlValue | undefined) => {
+  if (v === null || v === undefined) return undefined;
+  const ms = Number(v);
+  if (!Number.isFinite(ms)) return undefined;
+  return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms.toFixed(1)} ms`;
+};
+const formatBytes = (v: SqlValue | undefined) => {
+  if (v === null || v === undefined) return undefined;
+  const bytes = Number(v);
+  if (!Number.isFinite(bytes) || bytes <= 0) return undefined;
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${Math.round(bytes)} B`;
+};
+
+function renderTurnSystemSummary(sys: Row | undefined): m.Children {
+  if (!sys) return undefined;
+  const parts: string[] = [];
+  const harnessMs = sys.harness_cpu_ms !== null && sys.harness_cpu_ms !== undefined ? Number(sys.harness_cpu_ms) : undefined;
+  const childMs = sys.child_cpu_ms !== null && sys.child_cpu_ms !== undefined ? Number(sys.child_cpu_ms) : undefined;
+  if (harnessMs !== undefined || childMs !== undefined) {
+    const total = (harnessMs ?? 0) + (childMs ?? 0);
+    parts.push(`CPU ${formatMs(total)} (${formatMs(harnessMs ?? 0)} harness · ${formatMs(childMs ?? 0)} children)`);
+  }
+  const runnable = formatMs(sys.runnable_ms);
+  if (runnable !== undefined) parts.push(`Runnable ${runnable}`);
+  const dState = formatMs(sys.uninterruptible_ms);
+  if (dState !== undefined) parts.push(`D-state ${dState}`);
+  const rss = formatBytes(sys.peak_tree_rss_bytes);
+  if (rss !== undefined) parts.push(`Peak tree RSS ${rss}`);
+  const children = number(sys.spawned_children);
+  if (children > 0) parts.push(`${children} child process${children === 1 ? "" : "es"}`);
+  if (parts.length === 0) return undefined;
+  return m(".ap-turn-system", m("strong", "System: "), parts.join(" · "));
+}
 
 export class TurnsView implements m.ClassComponent<Attrs> {
   private readonly expanded = new Set<number>();
@@ -50,7 +87,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
     );
   }
 
-  private events(row: Row, {trace, loader, clockAligned}: Attrs) {
+  private events(row: Row, {trace, loader, clockAligned, systemByPrompt}: Attrs) {
     const id = number(row.prompt_id);
     const state = loader.turnDetails.get(id);
     if (state?.error) {
@@ -175,6 +212,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
     });
     return m(
       ".ap-turn-details",
+      renderTurnSystemSummary(systemByPrompt?.get(id)),
       !clockAligned &&
         m(
           "p.ap-muted",
