@@ -11,7 +11,7 @@ import {convertDirectObservations} from './direct.ts';
 type ObjectValue = Record<string, unknown>;
 type Attrs = Record<string, DebugAnnotationValue>;
 export interface Observation {source: string; timestamp: string; data: ObjectValue}
-interface Span {key: string; parent: string; name: string; start: bigint; end: bigint; attrs: Attrs; error: boolean}
+interface Span {key: string; trace: string; parent: string; name: string; start: bigint; end: bigint; attrs: Attrs; error: boolean}
 interface Hook {at: bigint; event: ObjectValue}
 interface Slice {id: string; scope: string; track: string; name: string; start: bigint; end?: bigint; attrs: Attrs; flows: bigint[]}
 interface Scope {key: string; session: string; agent: string; parent?: string; start: bigint; end: bigint; root: bigint; attrs: Attrs}
@@ -80,7 +80,7 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
           if (start === undefined || end === undefined || end < start) continue;
           const traceId = string(s.traceId);
           const key = `${traceId}:${string(s.spanId)}`;
-          spans.set(key, {key, parent: `${traceId}:${string(s.parentSpanId)}`, name: string(s.name), start, end,
+          spans.set(key, {key, trace: traceId, parent: `${traceId}:${string(s.parentSpanId)}`, name: string(s.name), start, end,
             attrs: attributes(s.attributes), error: [2, 'STATUS_CODE_ERROR'].includes(object(s.status).code as string | number)});
         }
       }
@@ -169,6 +169,12 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
       for (const key of ['model', 'effort', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'stop_reason', 'attempt', 'error', 'status_code', 'query_source']) {
         if (s.attrs[key] !== undefined) attrs[key] = s.attrs[key]!;
       }
+      const responseId = string(s.attrs.response_id ?? s.attrs['gen_ai.response.id'] ?? s.attrs.message_id).trim();
+      if (responseId && responseId.length <= 200) attrs.response_id = responseId;
+      const requestId = string(s.attrs.request_id ?? s.attrs['http.request.header.x_request_id']).trim();
+      if (requestId && requestId.length <= 200) attrs.request_id = requestId;
+      const traceId = string(s.attrs.trace_id ?? s.trace).trim();
+      if (traceId && traceId.length <= 200 && !/^0+$/.test(traceId)) attrs.trace_id = traceId;
       if (s.attrs.cache_creation_tokens !== undefined) attrs.cache_write_tokens = s.attrs.cache_creation_tokens;
       if (typeof s.attrs.ttft_ms === 'number') attrs.ttft_ns = Math.round(s.attrs.ttft_ms * 1e6);
       // Older clients' ttft_ms has a different boundary from first content.

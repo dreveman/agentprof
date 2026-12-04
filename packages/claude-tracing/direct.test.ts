@@ -323,3 +323,18 @@ test('packaged Node writer finalizes after its launcher exits, and records publi
     expect(readFileSync(output, 'utf8')).toBe('Keep this replacement');
   } finally {rmSync(directory, {recursive: true, force: true});}
 }, 10000);
+
+test('response_id, request_id, and trace_id survive direct conversion and SQL import', () => {
+  const rows = fixture();
+  const respEnd = rows.find(r => r.source === 'claude.mod' && r.data.event === 'response' && r.data.phase === 'end' && !r.data.agent_id)!;
+  respEnd.data.response_id = 'chatcmpl-direct-1';
+  respEnd.data.request_id = 'req-direct-1';
+  respEnd.data.trace_id = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  expect(query(rows, `SELECT
+    (SELECT COUNT(*) FROM slice WHERE name='response'
+      AND EXTRACT_ARG(arg_set_id, 'debug.response_id')='chatcmpl-direct-1'
+      AND EXTRACT_ARG(arg_set_id, 'debug.request_id')='req-direct-1'
+      AND EXTRACT_ARG(arg_set_id, 'debug.trace_id')='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') = 1,
+    (SELECT COUNT(*) FROM slice WHERE name='response'
+      AND EXTRACT_ARG(arg_set_id, 'debug.response_id') IS NULL) >= 1;`).trim().split('\n').at(-1)).toBe('1,1');
+});

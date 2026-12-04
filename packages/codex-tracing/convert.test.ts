@@ -175,3 +175,30 @@ test('interactive reasoning effort changes apply only to subsequent responses', 
     SELECT EXTRACT_ARG(arg_set_id, 'debug.effort') AS effort FROM agentprof_slices
     WHERE kind='assistant-message' AND session='${rootSession}' ORDER BY ts);`).trim().split('\n').at(-1)).toBe('"low,high"');
 });
+
+test('response_id, request_id, and trace_id propagate on completed responses and unmatched requests', () => {
+  const rows = fixture();
+  const logRow = rows.find(r => r.source === '/v1/logs')!;
+  const logRecords = (logRow.data.resourceLogs as any[])[0].scopeLogs[0].logRecords as any[];
+  const completed = logRecords.find(l => l.attributes.some((a: any) => a.key === 'event.kind' && a.value.stringValue === 'response.completed') &&
+    l.attributes.some((a: any) => a.key === 'input_token_count' && a.value.stringValue === '100'))!;
+  completed.attributes.push(
+    {key: 'response_id', value: {stringValue: 'chatcmpl-codex-1'}},
+    {key: 'request_id', value: {stringValue: 'req-codex-1'}},
+  );
+  const traceRow = rows.find(r => r.source === '/v1/traces')!;
+  const spans = (traceRow.data.resourceSpans as any[])[0].scopeSpans[0].spans as any[];
+  spans.push({
+    traceId: 'root', spanId: 'unmatched-req', parentSpanId: 'prompt',
+    name: 'responses.stream_request', startTimeUnixNano: at(650), endTimeUnixNano: at(700),
+    attributes: [{key: 'request_id', value: {stringValue: 'req-codex-orphan'}}],
+  });
+  expect(query(rows, `SELECT
+    (SELECT COUNT(*) FROM agentprof_messages
+      WHERE response_id='chatcmpl-codex-1'
+        AND request_id='req-codex-1'
+        AND trace_id='root') = 1,
+    (SELECT COUNT(*) FROM agentprof_provider_requests
+      WHERE request_id='req-codex-orphan'
+        AND trace_id='root') = 1;`).trim().split('\n').at(-1)).toBe('1,1');
+});

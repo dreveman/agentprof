@@ -1411,8 +1411,8 @@ var fields = {
   terminal: ["terminal", "reason", "duration_ms"],
   model_input_trace_recorded: ["schema_version", "model_step", "scope"],
   assistant_message_committed: ["message_id"],
-  model_completed: ["duration_ms", "model", "usage", "finish_reason"],
-  model_response_created: ["response_id"],
+  model_completed: ["duration_ms", "model", "usage", "finish_reason", "response_id", "request_id", "trace_id"],
+  model_response_created: ["response_id", "request_id", "trace_id"],
   assistant_tool_calls_committed: ["tool_calls"],
   tool_result_batch_committed: ["results"],
   tool_batch_effect: ["call_id", "task_id", "tool_name", "kind", "outcome"],
@@ -1657,6 +1657,7 @@ function convert(capture, native) {
       }
     }
     const responses = [];
+    const pendingModelResponse = new Map;
     for (const r of records) {
       const d = r.data, at = BigInt(r.at);
       while (compactIndex < compactEnds.length && compactEnds[compactIndex] <= at) {
@@ -1719,15 +1720,31 @@ function convert(capture, native) {
               label: "Tool arguments"
             });
         }
+      if (r.kind === "model_response_created") {
+        const entry = pendingModelResponse.get(r.run) ?? {};
+        for (const field of ["response_id", "request_id", "trace_id"]) {
+          const id = string(d[field]).trim();
+          if (id && id.length <= 200)
+            entry[field] = id;
+        }
+        pendingModelResponse.set(r.run, entry);
+      }
       if (r.kind === "model_completed") {
         const duration = integer(d.duration_ms), begin = duration !== undefined ? at - BigInt(duration) * 1000000n : at;
         const compaction = capture.hooks.some((h) => h.session === id && h.event === "PreCompact" && BigInt(h.at) <= begin && at <= BigInt(capture.hooks.find((n) => n.session === id && n.event === "PostCompact" && BigInt(n.at) >= BigInt(h.at))?.at ?? capture.end));
+        const pending = pendingModelResponse.get(r.run);
+        pendingModelResponse.delete(r.run);
         const attrs = {
           kind: compaction ? "compaction-response" : "assistant-message",
           ...configuration(at, string(d.model)),
           timing: duration === undefined ? "unmeasured" : "native-duration",
           stop_reason: string(d.finish_reason)
         };
+        for (const field of ["response_id", "request_id", "trace_id"]) {
+          const id = string(d[field]).trim() || pending?.[field];
+          if (id && id.length <= 200)
+            attrs[field] = id;
+        }
         const usage = object(d.usage);
         if (begin >= first && at <= last) {
           for (const key of ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens"]) {

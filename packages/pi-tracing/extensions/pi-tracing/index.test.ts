@@ -729,3 +729,117 @@ hookTest('real Pi processes inherit one recording through parallel children and 
     expect(groups, JSON.stringify(await Promise.all(groups.map(g => readdir(join(dir, 'pi-tracing', '.recordings', g)))))).toHaveLength(0);
   } finally {await rm(dir, {recursive: true, force: true});}
 }, 30000);
+
+test('Pi injects x-request-id on before_provider_headers and records response_id/request_id/trace_id', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pi-tracing-correlation-'));
+  try {
+    await writeFile(join(dir, 'pi-tracing.json'), '{"finalizeDeadlineMs":5000}\n');
+    const cli = fileURLToPath(new URL('./cli.js', import.meta.resolve('@earendil-works/pi-coding-agent')));
+    const extension = fileURLToPath(new URL('./index.ts', import.meta.url));
+    const driver = join(dir, 'driver.ts');
+    await writeFile(driver, `
+      import tracing from ${JSON.stringify(extension)};
+      export default function(pi) {
+        const hooks = new Map(), commands = new Map();
+        tracing(new Proxy(pi, {get(target, key) {
+          if (key === 'on') return (name, handler) => {
+            hooks.set(name, [...(hooks.get(name) ?? []), handler]);
+            return pi.on(name, handler);
+          };
+          if (key === 'registerCommand') return (name, command) => {
+            commands.set(name, command); return pi.registerCommand(name, command);
+          };
+          return target[key];
+        }}));
+        pi.registerCommand('corr', {
+          description: 'exercise correlation IDs',
+          async handler(_args, ctx) {
+            const emit = async (type, data = {}) => {
+              for (const fn of hooks.get(type) ?? []) await fn({type, ...data}, ctx);
+            };
+            await emit('input', {text: 'test', source: 'interactive'});
+            await emit('before_agent_start', {prompt: 'test'});
+            await emit('agent_start');
+
+            // Case 1: missing x-request-id -> injected UUID + responseId + distinct server_request_id
+            await emit('turn_start', {turnIndex: 0});
+            await emit('before_provider_request');
+            const injectedHeaders = {'content-type': 'application/json'};
+            await emit('before_provider_headers', {headers: injectedHeaders});
+            const generatedId = injectedHeaders['x-request-id'];
+            if (!generatedId || !/^[0-9a-f-]{36}$/i.test(generatedId)) {
+              throw new Error('Expected injected UUID x-request-id, got: ' + JSON.stringify(injectedHeaders));
+            }
+            await emit('after_provider_response', {status: 200, headers: {'x-request-id': 'srv-req-1'}});
+            const msg1 = {id: 'm1', role: 'assistant', provider: 'sglang', model: 'gemma-4',
+              responseId: 'chatcmpl-sglang-1', stopReason: 'stop', usage: {input: 10, output: 5}};
+            await emit('message_start', {message: msg1});
+            await emit('message_update', {message: msg1, assistantMessageEvent: {delta: 'hi'}});
+            await emit('message_end', {message: msg1});
+            await emit('turn_end');
+
+            // Case 2: existing X-Request-Id + traceparent preserved
+            await emit('turn_start', {turnIndex: 1});
+            await emit('before_provider_request');
+            const existingHeaders = {'X-Request-Id': 'client-req-2',
+              'traceparent': '00-0123456789abcdef0123456789abcdef-0123456789abcdef-01'};
+            await emit('before_provider_headers', {headers: existingHeaders});
+            if (existingHeaders['X-Request-Id'] !== 'client-req-2' || existingHeaders['x-request-id'] !== undefined) {
+              throw new Error('Existing X-Request-Id should be preserved: ' + JSON.stringify(existingHeaders));
+            }
+            await emit('after_provider_response', {status: 200, headers: {}});
+            const msg2 = {id: 'm2', role: 'assistant', provider: 'sglang', model: 'gemma-4',
+              responseId: 'chatcmpl-sglang-2', stopReason: 'stop', usage: {input: 12, output: 6}};
+            await emit('message_start', {message: msg2});
+            await emit('message_end', {message: msg2});
+            await emit('turn_end');
+
+            // Case 3: response without headers or responseId stays unlinked (NULL)
+            await emit('turn_start', {turnIndex: 2});
+            const msg3 = {id: 'm3', role: 'assistant', provider: 'sglang', model: 'gemma-4',
+              stopReason: 'stop', usage: {input: 14, output: 4}};
+            await emit('message_start', {message: msg3});
+            await emit('message_end', {message: msg3});
+            await emit('turn_end');
+
+            await emit('agent_end', {messages: []});
+            await commands.get('tracing').handler('stop', ctx);
+          },
+        });
+      }
+    `);
+    const result = spawnSync('node', [cli, '--no-extensions', '-e', driver, '--no-skills',
+      '--no-context-files', '--no-prompt-templates', '--no-themes', '--no-session',
+      '--mode', 'json', '-p', '/corr'], {
+      cwd: dir, encoding: 'utf8', timeout: 20000,
+      env: {...process.env, PI_CODING_AGENT_DIR: dir, PI_TRACING: '1', PI_SUBAGENT_EXTENSIONS: '', AGENTPROF_SYSTEM_TRACE: '0'},
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const files = (await readdir(join(dir, 'pi-tracing'))).filter(f => f.endsWith('.pftrace'));
+    expect(files).toHaveLength(1);
+    const outPath = join(dir, 'pi-tracing', files[0]!);
+    const processor = process.env.PERFETTO_TRACE_PROCESSOR;
+    if (processor) {
+      const stdlibDev = fileURLToPath(new URL('../../../../stdlib/dev', import.meta.url));
+      const imported = spawnSync(processor, [
+        '--add-sql-package', `${stdlibDev}@dev`,
+        outPath,
+        '-Q', `
+          INCLUDE PERFETTO MODULE dev.agentprof.models;
+          SELECT CASE WHEN
+            (SELECT COUNT(*) FROM dev_agentprof_messages WHERE response_id='chatcmpl-sglang-1' AND length(request_id)=36 AND trace_id IS NULL) = 1 AND
+            (SELECT COUNT(*) FROM dev_agentprof_provider_requests WHERE length(request_id)=36 AND server_request_id='srv-req-1') = 1 AND
+            (SELECT COUNT(*) FROM dev_agentprof_messages WHERE response_id='chatcmpl-sglang-2' AND request_id='client-req-2' AND trace_id='0123456789abcdef0123456789abcdef') = 1 AND
+            (SELECT COUNT(*) FROM dev_agentprof_provider_requests WHERE request_id='client-req-2' AND trace_id='0123456789abcdef0123456789abcdef' AND server_request_id IS NULL) = 1 AND
+            (SELECT COUNT(*) FROM dev_agentprof_messages WHERE response_id IS NULL AND request_id IS NULL AND trace_id IS NULL) = 1 AND
+            NOT EXISTS (SELECT 1 FROM stats WHERE severity='error' AND value>0)
+          THEN 'CORR_OK' ELSE 'FAILED' END AS result;
+        `,
+      ], {encoding: 'utf8'});
+      expect(imported.status, imported.stderr).toBe(0);
+      expect(imported.stdout).toContain('CORR_OK');
+    }
+  } finally {
+    await rm(dir, {recursive: true, force: true});
+  }
+}, 25000);

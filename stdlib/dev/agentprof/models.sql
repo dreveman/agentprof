@@ -56,7 +56,10 @@ SELECT
   COALESCE(
     EXTRACT_ARG(arg_set_id, 'debug.stop_reason'),
     EXTRACT_ARG(arg_set_id, 'debug.agentprof_llm_stopReason')
-  ) AS stop_reason
+  ) AS stop_reason,
+  EXTRACT_ARG(arg_set_id, 'debug.response_id') AS response_id,
+  EXTRACT_ARG(arg_set_id, 'debug.request_id') AS request_id,
+  EXTRACT_ARG(arg_set_id, 'debug.trace_id') AS trace_id
 FROM dev_agentprof_slices
 WHERE
   kind = 'assistant-message';
@@ -73,7 +76,11 @@ SELECT
   CASE WHEN NOT incomplete AND dur >= 0 THEN dur / 1e6 END AS request_span_ms,
   EXTRACT_ARG(arg_set_id, 'debug.phase') AS phase,
   incomplete,
-  EXTRACT_ARG(arg_set_id, 'debug.timing') AS timing
+  EXTRACT_ARG(arg_set_id, 'debug.timing') AS timing,
+  EXTRACT_ARG(arg_set_id, 'debug.request_id') AS request_id,
+  EXTRACT_ARG(arg_set_id, 'debug.server_request_id') AS server_request_id,
+  EXTRACT_ARG(arg_set_id, 'debug.response_id') AS response_id,
+  EXTRACT_ARG(arg_set_id, 'debug.trace_id') AS trace_id
 FROM dev_agentprof_slices
 WHERE
   kind = 'provider-request';

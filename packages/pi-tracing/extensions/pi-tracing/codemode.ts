@@ -142,8 +142,12 @@ export function modelCallOutcome(call: unknown, name: string, status: string, ca
     const error = boundedString(source['errorMessage'] ?? source['error_message'] ??
       (typeof source['error'] === 'string' ? source['error'] : undefined));
     if (error && out['error_message'] === undefined) out['error_message'] = error;
-    const responseId = boundedString(source['responseId'] ?? source['response_id'], 128);
+    const responseId = boundedString(source['responseId'] ?? source['response_id'], 200);
     if (responseId && out['response_id'] === undefined) out['response_id'] = responseId;
+    const requestId = boundedString(source['requestId'] ?? source['request_id'], 200);
+    if (requestId && out['request_id'] === undefined) out['request_id'] = requestId;
+    const traceId = boundedString(source['traceId'] ?? source['trace_id'], 200);
+    if (traceId && out['trace_id'] === undefined) out['trace_id'] = traceId;
     const durationMs = finiteNumber(source['durationMs'] ?? source['duration_ms']);
     if (durationMs !== undefined && durationMs >= 0 && out['reported_duration_ms'] === undefined) {
       out['reported_duration_ms'] = durationMs;

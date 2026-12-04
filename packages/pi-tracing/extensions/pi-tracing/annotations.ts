@@ -139,12 +139,40 @@ function record(value: unknown): Record<string, unknown> {
     ? value as Record<string, unknown> : {};
 }
 
+export function correlationId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= 200 ? trimmed : undefined;
+}
+
+export function traceIdFromTraceparent(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const match = /^[\da-fA-F]{2}-([\da-fA-F]{32})-[\da-fA-F]{16}-[\da-fA-F]{2}$/.exec(value.trim());
+  if (!match) return undefined;
+  const traceId = match[1]!.toLowerCase();
+  return /^0+$/.test(traceId) ? undefined : traceId;
+}
+
+export function headerValue(headers: unknown, ...names: string[]): string | undefined {
+  if (headers === null || typeof headers !== "object" || Array.isArray(headers)) return undefined;
+  const wanted = new Set(names.map(name => name.toLowerCase()));
+  for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
+    if (!wanted.has(key.toLowerCase())) continue;
+    const id = correlationId(value);
+    if (id !== undefined) return id;
+  }
+  return undefined;
+}
+
 /** Whitelist metadata only. Missing/invalid usage stays absent, never zero. */
 export function assistantAnnotations(message: unknown, stream: {
   startNs: bigint;
   firstUpdateNs: bigint | null;
   updates: number;
   bytes: number;
+  requestId?: string;
+  responseId?: string;
+  traceId?: string;
 } | undefined, endNs: bigint): Attrs {
   const attrs: Attrs = {
     "kind": "assistant-message",
@@ -163,6 +191,12 @@ export function assistantAnnotations(message: unknown, stream: {
       attrs[key === "stopReason" ? "stop_reason" : key] = msg[key];
     }
   }
+  const responseId = correlationId(msg.responseId) ?? correlationId(msg.response_id) ?? correlationId(stream?.responseId);
+  if (responseId !== undefined) attrs["response_id"] = responseId;
+  const requestId = correlationId(stream?.requestId) ?? correlationId(msg.requestId) ?? correlationId(msg.request_id);
+  if (requestId !== undefined) attrs["request_id"] = requestId;
+  const traceId = correlationId(stream?.traceId) ?? correlationId(msg.traceId) ?? correlationId(msg.trace_id);
+  if (traceId !== undefined) attrs["trace_id"] = traceId;
   const usage = record(msg.usage);
   const tokenFields = {input: "input_tokens", output: "output_tokens", cacheRead: "cache_read_tokens",
     cacheWrite: "cache_write_tokens", totalTokens: "total_tokens"} as const;

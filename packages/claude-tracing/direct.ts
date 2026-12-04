@@ -127,6 +127,10 @@ export function convertDirectObservations(rows: Observation[]): {trace: Uint8Arr
     const attrs: Attrs = {kind: 'assistant-message', model, provider: session.attrs.provider!, timing: 'mod-request-including-retries',
       ...usageAttrs(u), ...(d.effort !== undefined ? {effort: d.effort as string | number} : {}),
       ...(!close || result.incomplete || result.stop_reason === null ? {incomplete: true} : {})};
+    for (const field of ['response_id', 'request_id', 'trace_id'] as const) {
+      const id = text(result[field]).trim() || text(d[field]).trim();
+      if (id && id.length <= 200) attrs[field] = id;
+    }
     for (const [source, target] of [['first_content_ms', 'first_content_ns'], ['first_text_ms', 'first_text_ns']] as const) {
       const n = value(result[source]); if (n !== undefined) attrs[target] = Math.round(n * 1e6);
     }

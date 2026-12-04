@@ -410,9 +410,18 @@ export function register(on, options) {
     const s = scope(e.agentId), c = s.capture;
     if (!c?.active || c.error) return yield* next(e);
     const id = `${e.turnId}:${e.index}`;
+    const corrId = value => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 200 ? value.trim() : undefined;
     let firstContent, firstText, complete = false, responseChars = 0;
+    let responseId = corrId(e.responseId ?? e.response_id);
+    let requestId = corrId(e.requestId ?? e.request_id);
+    let traceId = corrId(e.traceId ?? e.trace_id);
     const start = performance.now();
-    record(s, 'response', 'begin', id, {turn_id: e.turnId, model: e.model, effort: e.effort});
+    record(s, 'response', 'begin', id, {
+      turn_id: e.turnId, model: e.model, effort: e.effort,
+      ...(requestId ? {request_id: requestId} : {}),
+      ...(responseId ? {response_id: responseId} : {}),
+      ...(traceId ? {trace_id: traceId} : {}),
+    });
     const stream = next(e);
     // Start the real request before the checkpoint RPC, but do not expose its
     // first chunk until the BEGIN is durable for reload/recovery.
@@ -428,15 +437,24 @@ export function register(on, options) {
         if (item.done) {
           complete = true;
           const finStart = performance.now(), finTs = now();
+          responseId ??= corrId(item.value?.responseId ?? item.value?.response_id ?? item.value?.message?.id ?? item.value?.id);
+          requestId ??= corrId(item.value?.requestId ?? item.value?.request_id);
+          traceId ??= corrId(item.value?.traceId ?? item.value?.trace_id);
           if (!e.agentId && responseChars) observe(s, {id: `response:${id}`, category: 'assistant',
             chars: responseChars, tokens: Math.ceil(responseChars / 4), label: 'Assistant history', source_kind: 'response'});
           record(s, 'response', 'end', id, {usage: usage(item.value?.usage),
-            stop_reason: item.value?.stopReason, first_content_ms: firstContent, first_text_ms: firstText});
+            stop_reason: item.value?.stopReason, first_content_ms: firstContent, first_text_ms: firstText,
+            ...(responseId ? {response_id: responseId} : {}),
+            ...(requestId ? {request_id: requestId} : {}),
+            ...(traceId ? {trace_id: traceId} : {})});
           recordThreadWork(s, 'response-finalize', finTs, finStart, {turn_id: e.turnId});
           // The session API describes the main conversation, never a child's window.
           await retain($, c);
           return item.value;
         }
+        responseId ??= corrId(item.value?.responseId ?? item.value?.response_id ?? item.value?.message?.id);
+        requestId ??= corrId(item.value?.requestId ?? item.value?.request_id);
+        traceId ??= corrId(item.value?.traceId ?? item.value?.trace_id);
         const kind = item.value.kind;
         if (['text', 'thinking', 'tool', 'input'].includes(kind)) firstContent ??= performance.now() - start;
         if (kind === 'text') firstText ??= performance.now() - start;
@@ -445,7 +463,10 @@ export function register(on, options) {
       }
     } finally {
       if (!complete) {
-        record(s, 'response', 'end', id, {incomplete: true, first_content_ms: firstContent, first_text_ms: firstText});
+        record(s, 'response', 'end', id, {incomplete: true, first_content_ms: firstContent, first_text_ms: firstText,
+          ...(responseId ? {response_id: responseId} : {}),
+          ...(requestId ? {request_id: requestId} : {}),
+          ...(traceId ? {trace_id: traceId} : {})});
         await retain($, c);
         await stream.return?.();
       }

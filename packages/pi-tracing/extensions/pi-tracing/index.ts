@@ -4,6 +4,7 @@
 
 import { CONFIG_DIR_NAME, getAgentDir, buildSessionContext, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {Type} from "@earendil-works/pi-ai";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +19,7 @@ import {
   type TracingConfig,
 } from "./config.ts";
 import { formatProbe, runProbe } from "./probe.ts";
-import { assistantAnnotations, promptAnnotations, reportedTokenUsage, scriptAnnotations, tokenCount, toolArgumentAnnotations, TRACE_VERSION } from "./annotations.ts";
+import { assistantAnnotations, correlationId, headerValue, promptAnnotations, reportedTokenUsage, scriptAnnotations, tokenCount, toolArgumentAnnotations, TRACE_VERSION, traceIdFromTraceparent } from "./annotations.ts";
 import {captureContentsEnabled} from '../../../agent-tracing/content.ts';
 import { defaultOutDir, describeBytes, Recorder, sanitizeArgv0, sanitizeSessionTag } from "./tracer.ts";
 import type { TraceManifest } from "./tracer.ts";
@@ -106,7 +107,18 @@ interface SessionState {
   /** Env presence/values at session start, so child-env mirroring restores
    * exactly what the user had instead of clobbering explicit settings. */
   initialEnv: { piTracing: string | undefined; subagentExtensions: string | undefined; recordingDirectory: string | undefined };
-  messageStreams: Map<string, { span: number; startNs: bigint; firstUpdateNs: bigint | null; updates: number; bytes: number; flowId?: bigint }>;
+  messageStreams: Map<string, {
+    span: number;
+    startNs: bigint;
+    firstUpdateNs: bigint | null;
+    updates: number;
+    bytes: number;
+    flowId?: bigint;
+    requestId?: string;
+    responseId?: string;
+    traceId?: string;
+  }>;
+  pendingRequest: { requestId?: string; traceId?: string } | null;
   promptData: ReturnType<typeof promptAnnotations>;
   promptInputFlow: bigint | undefined;
   childPromptPending: boolean;
@@ -276,6 +288,7 @@ export default function (pi: ExtensionAPI) {
 
   const clearCorrelationState = (state: SessionState): void => {
     state.messageStreams.clear();
+    state.pendingRequest = null;
     state.promptData = {};
     state.promptInputFlow = undefined;
     state.contextMessages = undefined;
@@ -413,6 +426,7 @@ export default function (pi: ExtensionAPI) {
         subagentExtensions: process.env.PI_SUBAGENT_EXTENSIONS,
       },
       messageStreams: new Map(),
+      pendingRequest: null,
       promptData: {},
       promptInputFlow: undefined,
       // Resumed sessions already have their initial prompt. Capture restarts
@@ -526,6 +540,7 @@ export default function (pi: ExtensionAPI) {
           "incomplete": true}, ended);
       }
       state.messageStreams.clear();
+      state.pendingRequest = null;
       state.contextMessages = undefined;
       // Provider failures do not necessarily emit after_provider_response.
       if (state.providerSpan !== null) {
@@ -608,9 +623,22 @@ export default function (pi: ExtensionAPI) {
           flowId = undefined;
         }
       }
+      const pending = state.pendingRequest;
+      state.pendingRequest = null;
+      const initialResponseId = correlationId(
+        typeof message === "object" && message !== null
+          ? (message as { responseId?: unknown; response_id?: unknown }).responseId ??
+            (message as { response_id?: unknown }).response_id
+          : undefined,
+      );
       const span = state.recorder.beginSlice({cat: "llm", trackUuid: tracks.responseUuid,
         name: "response", tNs: startNs, flowIds: flowId === undefined ? undefined : [flowId],
-        annotations: {"kind": "assistant-message"}});
+        annotations: {
+          "kind": "assistant-message",
+          ...(pending?.requestId ? { "request_id": pending.requestId } : {}),
+          ...(pending?.traceId ? { "trace_id": pending.traceId } : {}),
+          ...(initialResponseId ? { "response_id": initialResponseId } : {}),
+        }});
       if (span === null) return;
       state.messageStreams.set(msgId(message), {
         span, startNs,
@@ -618,6 +646,9 @@ export default function (pi: ExtensionAPI) {
         updates: 0,
         bytes: 0,
         flowId,
+        requestId: pending?.requestId,
+        responseId: initialResponseId,
+        traceId: pending?.traceId,
       });
     });
   });
@@ -630,6 +661,16 @@ export default function (pi: ExtensionAPI) {
       const message = (event as { message?: unknown }).message;
       const stream = state.messageStreams.get(msgId(message));
       const bytes = deltaBytes(event);
+      if (stream !== undefined && stream.responseId === undefined && typeof message === "object" && message !== null) {
+        const responseId = correlationId(
+          (message as { responseId?: unknown; response_id?: unknown }).responseId ??
+          (message as { response_id?: unknown }).response_id,
+        );
+        if (responseId !== undefined) {
+          stream.responseId = responseId;
+          state.recorder.annotateSpan(stream.span, { "response_id": responseId });
+        }
+      }
       // Aggregate only actual content deltas; lifecycle/status updates do not
       // define TTFT. Keep aggregation even when verbose events are enabled.
       if (stream !== undefined && bytes > 0) {
@@ -707,10 +748,80 @@ export default function (pi: ExtensionAPI) {
     });
   });
 
+  pi.on("before_provider_headers", (event, ctx) => {
+    withSession(ctx, (state) => {
+      if (!state.recorder.isRecording() || !state.recorder.categoryOn("llm")) return;
+      const headers = (event as { headers?: Record<string, string | null> }).headers;
+      if (headers === undefined || headers === null || typeof headers !== "object") return;
+      let requestId = headerValue(headers, "x-request-id", "request-id", "x-client-request-id");
+      if (requestId === undefined) {
+        requestId = randomUUID();
+        headers["x-request-id"] = requestId;
+      }
+      const traceId = traceIdFromTraceparent(headerValue(headers, "traceparent"));
+      const reqAnnotations: Record<string, DebugAnnotationValue> = {
+        "request_id": requestId,
+        ...(traceId !== undefined ? { "trace_id": traceId } : {}),
+      };
+      if (state.providerSpan !== null) {
+        state.recorder.annotateSpan(state.providerSpan, reqAnnotations);
+      }
+      const activeStream = state.messageStreams.size === 1 ? [...state.messageStreams.values()][0] : undefined;
+      if (activeStream !== undefined && activeStream.requestId === undefined) {
+        activeStream.requestId = requestId;
+        if (traceId !== undefined && activeStream.traceId === undefined) activeStream.traceId = traceId;
+        state.recorder.annotateSpan(activeStream.span, reqAnnotations);
+        state.pendingRequest = null;
+      } else {
+        state.pendingRequest = {
+          requestId,
+          ...(traceId !== undefined ? { traceId } : {}),
+        };
+      }
+    });
+  });
+
   pi.on("after_provider_response", (event, ctx) => {
     withSession(ctx, (state) => {
+      const responseHeaders = (event as { headers?: Record<string, string> }).headers;
+      const serverRequestId = headerValue(
+        responseHeaders,
+        "x-request-id",
+        "request-id",
+        "anthropic-request-id",
+        "openai-request-id",
+      );
+      const responseTraceId = traceIdFromTraceparent(headerValue(responseHeaders, "traceparent"));
+      const activeStream = state.messageStreams.size === 1 ? [...state.messageStreams.values()][0] : undefined;
+      const requestId = state.pendingRequest?.requestId ?? activeStream?.requestId ?? serverRequestId;
+      const traceId = state.pendingRequest?.traceId ?? activeStream?.traceId ?? responseTraceId;
+      if (activeStream !== undefined) {
+        const streamPatch: Record<string, DebugAnnotationValue> = {};
+        if (activeStream.requestId === undefined && requestId !== undefined) {
+          activeStream.requestId = requestId;
+          streamPatch["request_id"] = requestId;
+        }
+        if (activeStream.traceId === undefined && traceId !== undefined) {
+          activeStream.traceId = traceId;
+          streamPatch["trace_id"] = traceId;
+        }
+        if (Object.keys(streamPatch).length > 0) state.recorder.annotateSpan(activeStream.span, streamPatch);
+      } else if (requestId !== undefined || traceId !== undefined) {
+        state.pendingRequest = {
+          ...(requestId !== undefined ? { requestId } : {}),
+          ...(traceId !== undefined ? { traceId } : {}),
+        };
+      }
+      const responseAnnotations: Record<string, DebugAnnotationValue> = {
+        "status_code": event.status,
+        ...(requestId !== undefined ? { "request_id": requestId } : {}),
+        ...(serverRequestId !== undefined && serverRequestId !== requestId
+          ? { "server_request_id": serverRequestId }
+          : {}),
+        ...(traceId !== undefined ? { "trace_id": traceId } : {}),
+      };
       if (state.providerSpan !== null) {
-        state.recorder.emitEnd(state.providerSpan, { "status_code": event.status });
+        state.recorder.emitEnd(state.providerSpan, responseAnnotations);
         state.providerSpan = null;
         return;
       }
@@ -718,7 +829,7 @@ export default function (pi: ExtensionAPI) {
       if (track === null || !state.recorder.categoryOn("llm")) return;
       state.recorder.emitInstant({ cat: "llm", trackUuid: track, name: "request",
         annotations: {"kind": "provider-request", "phase": "response-headers",
-          "status_code": event.status, "start_not_recorded": true} });
+          ...responseAnnotations, "start_not_recorded": true} });
     });
   });
 
