@@ -240,6 +240,15 @@ try {
     assert.ok(await page.locator('.ap-context-category').count() > 0, `${agent} example includes context composition`);
     await page.screenshot({path: `artifacts/screenshots/agentprof-${route}-context.png`});
     await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
+    if (agent === 'Claude Code') {
+      await page.getByRole('heading', {name: 'How did the host and processes perform?', exact: true}).waitFor();
+      await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('System', {exact: true}).click();
+      await page.getByRole('heading', {name: 'Companion system overview', exact: true}).waitFor();
+      await page.getByRole('heading', {name: 'Harness and spawned processes', exact: true}).waitFor();
+      await page.getByRole('heading', {name: 'Hot threads', exact: true}).waitFor();
+      await page.getByRole('heading', {name: 'Tool system activity', exact: true}).waitFor();
+      await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
+    }
     if (agent === 'Muse Code') {
       const manifest = JSON.parse(await readFile('examples/muse-coding/recording.json', 'utf8'));
       if (manifest.unavailableChildren > 0) await page.getByText(`${manifest.unavailableChildren} child sessions have no retained recording. Their model work and token usage are unavailable.`, {exact: true}).waitFor();
