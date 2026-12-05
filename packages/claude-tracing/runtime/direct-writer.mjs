@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // packages/claude-tracing/direct-journal.ts
 import { mkdirSync as mkdirSync2, writeFileSync as writeFileSync2, readFileSync as readFileSync5, readdirSync, renameSync, existsSync as existsSync2, linkSync as linkSync2, unlinkSync as unlinkSync2, statSync as statSync2 } from "node:fs";
-import { resolve as resolve2, dirname as dirname2, join as join2, isAbsolute } from "node:path";
+import { resolve, dirname as dirname2, join as join2, isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
 
 // packages/pi-tracing/extensions/pi-tracing/tracer.ts
@@ -243,7 +243,7 @@ import {
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 // packages/pi-tracing/extensions/pi-tracing/machine.ts
 import { execFileSync } from "node:child_process";
@@ -484,6 +484,7 @@ function stampMachineIdInBytes(bytes, machineId) {
 var TRUE_VALUES = new Set(["1", "true", "on", "yes"]);
 var FALSE_VALUES = new Set(["0", "false", "off", "no"]);
 var TRACEFS_CANDIDATES = ["/sys/kernel/tracing", "/sys/kernel/debug/tracing"];
+var DEFAULT_DETACHED_DURATION_MS = 60 * 60 * 1000;
 function systemTraceEnabled(env = process.env) {
   const raw = env.AGENTPROF_SYSTEM_TRACE?.trim().toLowerCase();
   if (!raw)
@@ -532,26 +533,7 @@ function findOnPath(name, pathEnv) {
   }
   return null;
 }
-function findLocalTracebox(cwd) {
-  const roots = new Set;
-  if (cwd)
-    roots.add(resolve(cwd));
-  roots.add(process.cwd());
-  for (const start of roots) {
-    let dir = start;
-    for (let depth = 0;depth < 6; depth++) {
-      const candidate = join(dir, "third_party/src/perfetto/out/agentprof-native/tracebox");
-      if (isExecutable(candidate))
-        return candidate;
-      const parent = dirname(dir);
-      if (parent === dir)
-        break;
-      dir = parent;
-    }
-  }
-  return null;
-}
-function discoverSystemTraceCollector(env = process.env, cwd) {
+function discoverSystemTraceCollector(env = process.env) {
   for (const key of ["AGENTPROF_TRACEBOX", "PERFETTO_TRACEBOX"]) {
     const configured = env[key]?.trim();
     if (configured && isExecutable(configured)) {
@@ -561,9 +543,6 @@ function discoverSystemTraceCollector(env = process.env, cwd) {
   const onPath = findOnPath("tracebox", env.PATH);
   if (onPath)
     return { path: onPath, kind: "tracebox" };
-  const local = findLocalTracebox(cwd);
-  if (local)
-    return { path: local, kind: "tracebox" };
   const perfetto = findOnPath("perfetto", env.PATH);
   const consumerSock = env.PERFETTO_CONSUMER_SOCK_NAME?.trim() || "/tmp/perfetto-consumer";
   if (perfetto && existsSync(consumerSock)) {
@@ -588,7 +567,7 @@ function probeSystemTraceCapabilities(deps = {}) {
     };
   }
   const discover = deps.discover ?? discoverSystemTraceCollector;
-  const found = discover(env, deps.cwd);
+  const found = discover(env);
   if (!found) {
     return {
       supported: false,
@@ -636,6 +615,7 @@ function probeSystemTraceCapabilities(deps = {}) {
 function buildSystemTraceConfig(options = {}) {
   const bufferSizeKb = Math.max(4096, Math.round(options.bufferSizeKb ?? 32768));
   const maxFileBytes = Math.max(4 * 1024 * 1024, Math.round(options.maxFileBytes ?? 256 * 1024 * 1024));
+  const durationMs = options.durationMs !== undefined && Number.isFinite(options.durationMs) && options.durationMs > 0 ? Math.max(1000, Math.round(options.durationMs)) : undefined;
   const fileWritePeriodMs = Math.max(200, Math.round(options.fileWritePeriodMs ?? 500));
   const processStatsPollMs = Math.max(100, Math.round(options.processStatsPollMs ?? 250));
   const sysStatsPollMs = Math.max(100, Math.round(options.sysStatsPollMs ?? 250));
@@ -649,6 +629,7 @@ function buildSystemTraceConfig(options = {}) {
     `  size_kb: ${bufferSizeKb}`,
     "  fill_policy: RING_BUFFER",
     "}",
+    ...durationMs !== undefined ? [`duration_ms: ${durationMs}`] : [],
     "write_into_file: true",
     `file_write_period_ms: ${fileWritePeriodMs}`,
     `max_file_size_bytes: ${maxFileBytes}`,
@@ -718,6 +699,23 @@ function resolveTiers(capabilities, options = {}) {
   };
 }
 var DETACHED_STATE_FILE = "system-trace.json";
+function isZombieProcess(pid) {
+  if (process.platform !== "linux")
+    return false;
+  try {
+    const statText = readFileSync3(`/proc/${pid}/stat`, "utf8");
+    const close = statText.lastIndexOf(")");
+    if (close < 0)
+      return false;
+    const state = statText.slice(close + 1).trimStart()[0];
+    return state === "Z" || state === "X";
+  } catch {
+    return false;
+  }
+}
+function isDetachedProcessRunning(pid, startMarker) {
+  return sameProcess(pid, startMarker) && !isZombieProcess(pid);
+}
 function sleepSync(ms) {
   const arr = new Int32Array(new SharedArrayBuffer(4));
   Atomics.wait(arr, 0, 0, ms);
@@ -741,12 +739,48 @@ function startDetachedSystemTraceSync(stateDir, options = {}) {
   let workDir;
   try {
     mkdirSync(stateDir, { recursive: true, mode: 448 });
+    const stateFile = join(stateDir, DETACHED_STATE_FILE);
+    if (existsSync(stateFile)) {
+      let prior;
+      try {
+        prior = JSON.parse(readFileSync3(stateFile, "utf8"));
+      } catch {}
+      try {
+        unlinkSync(stateFile);
+      } catch {}
+      if (prior) {
+        if (isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+          try {
+            process.kill(prior.pid, "SIGTERM");
+          } catch {}
+          const deadline = Date.now() + 2000;
+          while (Date.now() < deadline && isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+            sleepSync(25);
+          }
+          if (isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+            try {
+              process.kill(prior.pid, "SIGKILL");
+            } catch {}
+            const killDeadline = Date.now() + 500;
+            while (Date.now() < killDeadline && isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+              sleepSync(20);
+            }
+          }
+        }
+        if (prior.workDir) {
+          try {
+            rmSync(prior.workDir, { recursive: true, force: true });
+          } catch {}
+        }
+      }
+    }
     workDir = mkdtempSync(join(tmpdir(), "agentprof-systrace-"));
     const configPath = join(workDir, "config.pbtxt");
     const rawPath = join(workDir, "raw.pftrace");
     writeFileSync(configPath, buildSystemTraceConfig({
       bufferSizeKb: options.bufferSizeKb,
       maxFileBytes: options.maxFileBytes,
+      durationMs: options.durationMs ?? DEFAULT_DETACHED_DURATION_MS,
       scanAllProcessesOnStart: options.scanAllProcessesOnStart,
       enableFtrace: tiers.ftraceSched,
       enableIo: tiers.ftraceIo,
@@ -805,20 +839,20 @@ function stopDetachedSystemTraceSync(stateDir, outputPath, timeoutMs = 5000) {
     unlinkSync(stateFile);
   } catch {}
   try {
-    if (sameProcess(state.pid, state.startMarker)) {
+    if (isDetachedProcessRunning(state.pid, state.startMarker)) {
       try {
         process.kill(state.pid, "SIGTERM");
       } catch {}
       const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline && sameProcess(state.pid, state.startMarker)) {
+      while (Date.now() < deadline && isDetachedProcessRunning(state.pid, state.startMarker)) {
         sleepSync(25);
       }
-      if (sameProcess(state.pid, state.startMarker)) {
+      if (isDetachedProcessRunning(state.pid, state.startMarker)) {
         try {
           process.kill(state.pid, "SIGKILL");
         } catch {}
         const killDeadline = Date.now() + 500;
-        while (Date.now() < killDeadline && sameProcess(state.pid, state.startMarker)) {
+        while (Date.now() < killDeadline && isDetachedProcessRunning(state.pid, state.startMarker)) {
           sleepSync(20);
         }
       }
@@ -1816,7 +1850,7 @@ function initializeDirectCapture(path, pid = process.ppid) {
   const captureId = randomUUID();
   if (path !== undefined && (!path.trim() || !path.endsWith(".pftrace") || path.includes("\x00")))
     throw new Error("output_path must name a .pftrace file.");
-  const output = resolve2(path ?? join2("agentprof-traces", `claude-${new Date().toISOString().replace(/[:.]/g, "-")}-${captureId.slice(0, 8)}.pftrace`));
+  const output = resolve(path ?? join2("agentprof-traces", `claude-${new Date().toISOString().replace(/[:.]/g, "-")}-${captureId.slice(0, 8)}.pftrace`));
   const directory = `${output}.capture`;
   if (existsSync2(output))
     throw new Error(`Output already exists: ${output}`);
@@ -1852,8 +1886,8 @@ function readDirectCapture(directory) {
 }
 function finishDirectCapture(directory) {
   const rows = readDirectCapture(directory), identity = rows.find((r) => r.source === "process_start");
-  const expected = resolve2(directory);
-  if (!expected.endsWith(".pftrace.capture") || !identity || typeof identity.data.output !== "string" || !isAbsolute(identity.data.output) || resolve2(identity.data.output) !== expected.slice(0, -".capture".length) || typeof identity.data.directory !== "string" || resolve2(identity.data.directory) !== expected || typeof identity.data.captureId !== "string" || !identity.data.captureId)
+  const expected = resolve(directory);
+  if (!expected.endsWith(".pftrace.capture") || !identity || typeof identity.data.output !== "string" || !isAbsolute(identity.data.output) || resolve(identity.data.output) !== expected.slice(0, -".capture".length) || typeof identity.data.directory !== "string" || resolve(identity.data.directory) !== expected || typeof identity.data.captureId !== "string" || !identity.data.captureId)
     throw new Error("Invalid Claude capture identity or output path");
   const output = identity.data.output, captureId = identity.data.captureId;
   const result = convertDirectObservations(rows);

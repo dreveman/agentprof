@@ -121,9 +121,38 @@ test('buildSystemTraceConfig emits CLOCK_BOOTTIME primary clock and requested da
   expect(full).toContain('name: "linux.perf"');
   expect(full).toContain('timestamp_clock: PERF_CLOCK_BOOTTIME');
   expect(full).toContain('target_pid: 12345');
+
+  const bounded = buildSystemTraceConfig({durationMs: 60_000});
+  expect(bounded).toContain('duration_ms: 60000');
 });
 
-const tracebox = process.platform === 'linux' ? discoverSystemTraceCollector() : null;
+test('discoverSystemTraceCollector uses explicit config or PATH only and ignores cwd ancestors', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'agentprof-untrusted-repo-'));
+  dirs.push(dir);
+  const fakeBinDir = join(dir, 'third_party/src/perfetto/out/agentprof-native');
+  const fakeBin = join(fakeBinDir, 'tracebox');
+  await import('node:fs/promises').then(async fs => {
+    await fs.mkdir(fakeBinDir, {recursive: true});
+    await fs.writeFile(fakeBin, '#!/bin/sh\nexit 0\n', {mode: 0o755});
+  });
+  const savedCwd = process.cwd();
+  try {
+    process.chdir(dir);
+    expect(discoverSystemTraceCollector({PATH: ''})).toBeNull();
+    expect(discoverSystemTraceCollector({PATH: '', AGENTPROF_TRACEBOX: fakeBin})).toEqual({
+      path: fakeBin,
+      kind: 'tracebox',
+    });
+  } finally {
+    process.chdir(savedCwd);
+  }
+});
+
+const builtTracebox = resolve('third_party/src/perfetto/out/agentprof-native/tracebox');
+const integrationEnv: NodeJS.ProcessEnv = existsSync(builtTracebox)
+  ? {...process.env, AGENTPROF_TRACEBOX: process.env.AGENTPROF_TRACEBOX || builtTracebox}
+  : process.env;
+const tracebox = process.platform === 'linux' ? discoverSystemTraceCollector(integrationEnv) : null;
 const traceProcessor = process.env.PERFETTO_TRACE_PROCESSOR ||
   resolve('third_party/src/perfetto/out/agentprof-native/trace_processor_shell');
 const integrationTest = tracebox && existsSync(traceProcessor) ? test : test.skip;
@@ -131,6 +160,9 @@ const integrationTest = tracebox && existsSync(traceProcessor) ? test : test.ski
 integrationTest('real tracebox companion trace merges onto the same machine, upid, and BOOTTIME clock', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'agentprof-systrace-merge-'));
   dirs.push(dir);
+  const savedTracebox = process.env.AGENTPROF_TRACEBOX;
+  if (!savedTracebox && tracebox) process.env.AGENTPROF_TRACEBOX = tracebox.path;
+  try {
   const machineId = currentMachineIdentity().id;
   const agentPath = join(dir, 'run.pftrace');
   const systemPath = companionSystemTracePath(agentPath);
@@ -200,19 +232,44 @@ integrationTest('real tracebox companion trace merges onto the same machine, upi
     `], {encoding: 'utf8'});
     throw new Error(`Expected SYSTEM_MERGE_OK, got:\n${tp.stdout}\n${diag.stdout}`);
   }
+  } finally {
+    if (savedTracebox === undefined) delete process.env.AGENTPROF_TRACEBOX;
+    else process.env.AGENTPROF_TRACEBOX = savedTracebox;
+  }
 });
 
-integrationTest('detached companion tracebox starts, stops, stamps machine_id, and cleans up', async () => {
+integrationTest('detached companion tracebox starts, replaces prior pid cleanly, stops, stamps machine_id, and cleans up', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'agentprof-detached-sys-'));
   dirs.push(dir);
   const stateDir = join(dir, 'capture');
   const outputPath = join(dir, 'detached.system.pftrace');
-  const started = startDetachedSystemTraceSync(stateDir, {
+  const env = {...integrationEnv, AGENTPROF_SYSTEM_TRACE: '1'};
+  const first = startDetachedSystemTraceSync(stateDir, {
     machineId: currentMachineIdentity().id,
     targetPid: process.pid,
-    env: {...process.env, AGENTPROF_SYSTEM_TRACE: '1'},
+    durationMs: 30_000,
+    env,
   });
-  expect(started.started, started.warning).toBe(true);
+  expect(first.started, first.warning).toBe(true);
+  const second = startDetachedSystemTraceSync(stateDir, {
+    machineId: currentMachineIdentity().id,
+    targetPid: process.pid,
+    durationMs: 30_000,
+    env,
+  });
+  expect(second.started, second.warning).toBe(true);
+  // Previous detached tracebox must have been stopped before replacing state
+  // (it may remain as an unreaped zombie owned by this test process on Linux).
+  let firstActive = false;
+  try {
+    process.kill(first.pid!, 0);
+    const statText = (await import('node:fs')).readFileSync(`/proc/${first.pid!}/stat`, 'utf8');
+    const stateChar = statText.slice(statText.lastIndexOf(')') + 1).trimStart()[0];
+    firstActive = stateChar !== 'Z' && stateChar !== 'X';
+  } catch {
+    firstActive = false;
+  }
+  expect(firstActive).toBe(false);
   await new Promise(r => setTimeout(r, 800));
   const stopped = stopDetachedSystemTraceSync(stateDir, outputPath);
   expect(stopped?.saved, stopped?.warning).toBe(true);

@@ -20,7 +20,7 @@ import {
 } from 'node:fs';
 import {lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {delimiter, dirname, join, resolve} from 'node:path';
+import {delimiter, dirname, join} from 'node:path';
 import {currentMachineIdentity} from '../pi-tracing/extensions/pi-tracing/machine.ts';
 import {processStartMarker, sameProcess} from './process-identity.ts';
 import {stampMachineIdFile, stampMachineIdInBytes} from './stamp-machine-id.ts';
@@ -50,6 +50,7 @@ export interface SystemTraceCapabilities {
 export interface SystemTraceConfigOptions {
   bufferSizeKb?: number;
   maxFileBytes?: number;
+  durationMs?: number;
   fileWritePeriodMs?: number;
   processStatsPollMs?: number;
   sysStatsPollMs?: number;
@@ -76,6 +77,7 @@ export interface StartSystemTraceOptions {
   targetPid?: number;
   bufferSizeKb?: number;
   maxFileBytes?: number;
+  durationMs?: number;
   startupTimeoutMs?: number;
 }
 
@@ -109,6 +111,7 @@ export interface StartSystemTraceResult {
 const TRUE_VALUES = new Set(['1', 'true', 'on', 'yes']);
 const FALSE_VALUES = new Set(['0', 'false', 'off', 'no']);
 const TRACEFS_CANDIDATES = ['/sys/kernel/tracing', '/sys/kernel/debug/tracing'];
+const DEFAULT_DETACHED_DURATION_MS = 60 * 60 * 1000;
 
 /** Companion system tracing is enabled by default whenever supported, and
  * disabled only when AGENTPROF_SYSTEM_TRACE is explicitly set to 0/false/off/no. */
@@ -164,26 +167,8 @@ function findOnPath(name: string, pathEnv: string | undefined): string | null {
   return null;
 }
 
-function findLocalTracebox(cwd?: string): string | null {
-  const roots = new Set<string>();
-  if (cwd) roots.add(resolve(cwd));
-  roots.add(process.cwd());
-  for (const start of roots) {
-    let dir = start;
-    for (let depth = 0; depth < 6; depth++) {
-      const candidate = join(dir, 'third_party/src/perfetto/out/agentprof-native/tracebox');
-      if (isExecutable(candidate)) return candidate;
-      const parent = dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
-  }
-  return null;
-}
-
 export function discoverSystemTraceCollector(
   env: NodeJS.ProcessEnv = process.env,
-  cwd?: string,
 ): {path: string; kind: CollectorKind} | null {
   for (const key of ['AGENTPROF_TRACEBOX', 'PERFETTO_TRACEBOX'] as const) {
     const configured = env[key]?.trim();
@@ -193,8 +178,6 @@ export function discoverSystemTraceCollector(
   }
   const onPath = findOnPath('tracebox', env.PATH);
   if (onPath) return {path: onPath, kind: 'tracebox'};
-  const local = findLocalTracebox(cwd);
-  if (local) return {path: local, kind: 'tracebox'};
   const perfetto = findOnPath('perfetto', env.PATH);
   const consumerSock = env.PERFETTO_CONSUMER_SOCK_NAME?.trim() || '/tmp/perfetto-consumer';
   if (perfetto && existsSync(consumerSock)) {
@@ -230,7 +213,7 @@ export function probeSystemTraceCapabilities(deps: ProbeDependencies = {}): Syst
     };
   }
   const discover = deps.discover ?? discoverSystemTraceCollector;
-  const found = discover(env, deps.cwd);
+  const found = discover(env);
   if (!found) {
     return {
       supported: false,
@@ -285,6 +268,9 @@ export function probeSystemTraceCapabilities(deps: ProbeDependencies = {}): Syst
 export function buildSystemTraceConfig(options: SystemTraceConfigOptions = {}): string {
   const bufferSizeKb = Math.max(4096, Math.round(options.bufferSizeKb ?? 32768));
   const maxFileBytes = Math.max(4 * 1024 * 1024, Math.round(options.maxFileBytes ?? 256 * 1024 * 1024));
+  const durationMs = options.durationMs !== undefined && Number.isFinite(options.durationMs) && options.durationMs > 0
+    ? Math.max(1000, Math.round(options.durationMs))
+    : undefined;
   const fileWritePeriodMs = Math.max(200, Math.round(options.fileWritePeriodMs ?? 500));
   const processStatsPollMs = Math.max(100, Math.round(options.processStatsPollMs ?? 250));
   const sysStatsPollMs = Math.max(100, Math.round(options.sysStatsPollMs ?? 250));
@@ -299,6 +285,7 @@ export function buildSystemTraceConfig(options: SystemTraceConfigOptions = {}): 
     `  size_kb: ${bufferSizeKb}`,
     '  fill_policy: RING_BUFFER',
     '}',
+    ...(durationMs !== undefined ? [`duration_ms: ${durationMs}`] : []),
     'write_into_file: true',
     `file_write_period_ms: ${fileWritePeriodMs}`,
     `max_file_size_bytes: ${maxFileBytes}`,
@@ -449,6 +436,7 @@ export async function startSystemTrace(options: StartSystemTraceOptions = {}): P
   const configText = buildSystemTraceConfig({
     bufferSizeKb: options.bufferSizeKb,
     maxFileBytes: options.maxFileBytes,
+    durationMs: options.durationMs,
     scanAllProcessesOnStart: options.scanAllProcessesOnStart,
     enableFtrace: tiers.ftraceSched,
     enableIo: tiers.ftraceIo,
@@ -607,6 +595,23 @@ interface DetachedSystemTraceState {
 
 const DETACHED_STATE_FILE = 'system-trace.json';
 
+function isZombieProcess(pid: number): boolean {
+  if (process.platform !== 'linux') return false;
+  try {
+    const statText = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const close = statText.lastIndexOf(')');
+    if (close < 0) return false;
+    const state = statText.slice(close + 1).trimStart()[0];
+    return state === 'Z' || state === 'X';
+  } catch {
+    return false;
+  }
+}
+
+function isDetachedProcessRunning(pid: number, startMarker?: string): boolean {
+  return sameProcess(pid, startMarker) && !isZombieProcess(pid);
+}
+
 function sleepSync(ms: number): void {
   const arr = new Int32Array(new SharedArrayBuffer(4));
   Atomics.wait(arr, 0, 0, ms);
@@ -637,6 +642,33 @@ export function startDetachedSystemTraceSync(
   let workDir: string | undefined;
   try {
     mkdirSync(stateDir, {recursive: true, mode: 0o700});
+    const stateFile = join(stateDir, DETACHED_STATE_FILE);
+    // Stop and clean up any prior detached collector recorded in stateDir so
+    // restarting a capture never orphans a background tracebox process.
+    if (existsSync(stateFile)) {
+      let prior: DetachedSystemTraceState | undefined;
+      try {prior = JSON.parse(readFileSync(stateFile, 'utf8')) as DetachedSystemTraceState;} catch {}
+      try {unlinkSync(stateFile);} catch {}
+      if (prior) {
+        if (isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+          try {process.kill(prior.pid, 'SIGTERM');} catch {}
+          const deadline = Date.now() + 2000;
+          while (Date.now() < deadline && isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+            sleepSync(25);
+          }
+          if (isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+            try {process.kill(prior.pid, 'SIGKILL');} catch {}
+            const killDeadline = Date.now() + 500;
+            while (Date.now() < killDeadline && isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+              sleepSync(20);
+            }
+          }
+        }
+        if (prior.workDir) {
+          try {rmSync(prior.workDir, {recursive: true, force: true});} catch {}
+        }
+      }
+    }
     workDir = mkdtempSync(join(tmpdir(), 'agentprof-systrace-'));
     const configPath = join(workDir, 'config.pbtxt');
     const rawPath = join(workDir, 'raw.pftrace');
@@ -645,6 +677,7 @@ export function startDetachedSystemTraceSync(
       buildSystemTraceConfig({
         bufferSizeKb: options.bufferSizeKb,
         maxFileBytes: options.maxFileBytes,
+        durationMs: options.durationMs ?? DEFAULT_DETACHED_DURATION_MS,
         scanAllProcessesOnStart: options.scanAllProcessesOnStart,
         enableFtrace: tiers.ftraceSched,
         enableIo: tiers.ftraceIo,
@@ -711,16 +744,16 @@ export function stopDetachedSystemTraceSync(
   }
   try {unlinkSync(stateFile);} catch {}
   try {
-    if (sameProcess(state.pid, state.startMarker)) {
+    if (isDetachedProcessRunning(state.pid, state.startMarker)) {
       try {process.kill(state.pid, 'SIGTERM');} catch {}
       const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline && sameProcess(state.pid, state.startMarker)) {
+      while (Date.now() < deadline && isDetachedProcessRunning(state.pid, state.startMarker)) {
         sleepSync(25);
       }
-      if (sameProcess(state.pid, state.startMarker)) {
+      if (isDetachedProcessRunning(state.pid, state.startMarker)) {
         try {process.kill(state.pid, 'SIGKILL');} catch {}
         const killDeadline = Date.now() + 500;
-        while (Date.now() < killDeadline && sameProcess(state.pid, state.startMarker)) {
+        while (Date.now() < killDeadline && isDetachedProcessRunning(state.pid, state.startMarker)) {
           sleepSync(20);
         }
       }
@@ -767,16 +800,16 @@ export async function stopDetachedSystemTrace(
   }
   await rm(stateFile, {force: true}).catch(() => {});
   try {
-    if (sameProcess(state.pid, state.startMarker)) {
+    if (isDetachedProcessRunning(state.pid, state.startMarker)) {
       try {process.kill(state.pid, 'SIGTERM');} catch {}
       const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline && sameProcess(state.pid, state.startMarker)) {
+      while (Date.now() < deadline && isDetachedProcessRunning(state.pid, state.startMarker)) {
         await new Promise(r => setTimeout(r, 25));
       }
-      if (sameProcess(state.pid, state.startMarker)) {
+      if (isDetachedProcessRunning(state.pid, state.startMarker)) {
         try {process.kill(state.pid, 'SIGKILL');} catch {}
         const killDeadline = Date.now() + 500;
-        while (Date.now() < killDeadline && sameProcess(state.pid, state.startMarker)) {
+        while (Date.now() < killDeadline && isDetachedProcessRunning(state.pid, state.startMarker)) {
           await new Promise(r => setTimeout(r, 20));
         }
       }
