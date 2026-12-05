@@ -139,9 +139,11 @@ export function modelCallOutcome(call: unknown, name: string, status: string, ca
     if (!isRecord(source)) continue;
     const stopReason = boundedString(source['stopReason'] ?? source['stop_reason'], 32);
     if (stopReason && out['stop_reason'] === undefined) out['stop_reason'] = stopReason;
-    const error = boundedString(source['errorMessage'] ?? source['error_message'] ??
-      (typeof source['error'] === 'string' ? source['error'] : undefined));
-    if (error && out['error_message'] === undefined) out['error_message'] = error;
+    if (captureContents) {
+      const error = boundedString(source['errorMessage'] ?? source['error_message'] ??
+        (typeof source['error'] === 'string' ? source['error'] : undefined));
+      if (error && out['error_message'] === undefined) out['error_message'] = error;
+    }
     const responseId = boundedString(source['responseId'] ?? source['response_id'], 200);
     if (responseId && out['response_id'] === undefined) out['response_id'] = responseId;
     const requestId = boundedString(source['requestId'] ?? source['request_id'], 200);
@@ -217,8 +219,8 @@ export class CodemodeCalls {
         if (existing && existing.span === null) continue; // Already closed; snapshots repeat.
         const identity = parseModelIdentity(call, captureContents);
         const modelKind = name === 'models.classify' ? 'classifier' : 'image';
-        if (status === 'running' && !final) {
-          if (existing) continue;
+        if (status === 'running') {
+          if (final || existing) continue;
           if (observed.size >= MAX_OBSERVED_CALLS) continue;
           const tracks = recorder.trackSet();
           if (!tracks) continue;
