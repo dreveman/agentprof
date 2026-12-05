@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync as readFileSync5 } from "node:fs";
 import { mkdir as mkdir3 } from "node:fs/promises";
-import { dirname as dirname3, resolve as resolve3, join as join3 } from "node:path";
+import { dirname as dirname3, resolve as resolve2, join as join3 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface as createInterface2 } from "node:readline";
 
@@ -24,7 +24,7 @@ import { spawn as spawn2, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createInterface } from "node:readline";
 import { mkdir as mkdir2, mkdtemp as mkdtemp2, readFile as readFile2, writeFile as writeFile2, rename, rm as rm3, link as link2, readlink, realpath, stat as stat2, open as open2 } from "node:fs/promises";
-import { dirname as dirname2, join as join2, resolve as resolve2, isAbsolute, sep } from "node:path";
+import { dirname as dirname2, join as join2, resolve, isAbsolute, sep } from "node:path";
 import { homedir, tmpdir as tmpdir2 } from "node:os";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -278,7 +278,7 @@ import {
 } from "node:fs";
 import { lstat as lstat2, mkdir, mkdtemp, readFile, rm as rm2, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 // packages/pi-tracing/extensions/pi-tracing/machine.ts
 import { execFileSync } from "node:child_process";
@@ -577,6 +577,7 @@ async function stampMachineIdFile(inputPath, outputPath, machineId) {
 var TRUE_VALUES = new Set(["1", "true", "on", "yes"]);
 var FALSE_VALUES = new Set(["0", "false", "off", "no"]);
 var TRACEFS_CANDIDATES = ["/sys/kernel/tracing", "/sys/kernel/debug/tracing"];
+var DEFAULT_DETACHED_DURATION_MS = 60 * 60 * 1000;
 function systemTraceEnabled(env = process.env) {
   const raw = env.AGENTPROF_SYSTEM_TRACE?.trim().toLowerCase();
   if (!raw)
@@ -625,26 +626,7 @@ function findOnPath(name, pathEnv) {
   }
   return null;
 }
-function findLocalTracebox(cwd) {
-  const roots = new Set;
-  if (cwd)
-    roots.add(resolve(cwd));
-  roots.add(process.cwd());
-  for (const start of roots) {
-    let dir = start;
-    for (let depth = 0;depth < 6; depth++) {
-      const candidate = join(dir, "third_party/src/perfetto/out/agentprof-native/tracebox");
-      if (isExecutable(candidate))
-        return candidate;
-      const parent = dirname(dir);
-      if (parent === dir)
-        break;
-      dir = parent;
-    }
-  }
-  return null;
-}
-function discoverSystemTraceCollector(env = process.env, cwd) {
+function discoverSystemTraceCollector(env = process.env) {
   for (const key of ["AGENTPROF_TRACEBOX", "PERFETTO_TRACEBOX"]) {
     const configured = env[key]?.trim();
     if (configured && isExecutable(configured)) {
@@ -654,9 +636,6 @@ function discoverSystemTraceCollector(env = process.env, cwd) {
   const onPath = findOnPath("tracebox", env.PATH);
   if (onPath)
     return { path: onPath, kind: "tracebox" };
-  const local = findLocalTracebox(cwd);
-  if (local)
-    return { path: local, kind: "tracebox" };
   const perfetto = findOnPath("perfetto", env.PATH);
   const consumerSock = env.PERFETTO_CONSUMER_SOCK_NAME?.trim() || "/tmp/perfetto-consumer";
   if (perfetto && existsSync(consumerSock)) {
@@ -681,7 +660,7 @@ function probeSystemTraceCapabilities(deps = {}) {
     };
   }
   const discover = deps.discover ?? discoverSystemTraceCollector;
-  const found = discover(env, deps.cwd);
+  const found = discover(env);
   if (!found) {
     return {
       supported: false,
@@ -729,6 +708,7 @@ function probeSystemTraceCapabilities(deps = {}) {
 function buildSystemTraceConfig(options = {}) {
   const bufferSizeKb = Math.max(4096, Math.round(options.bufferSizeKb ?? 32768));
   const maxFileBytes = Math.max(4 * 1024 * 1024, Math.round(options.maxFileBytes ?? 256 * 1024 * 1024));
+  const durationMs = options.durationMs !== undefined && Number.isFinite(options.durationMs) && options.durationMs > 0 ? Math.max(1000, Math.round(options.durationMs)) : undefined;
   const fileWritePeriodMs = Math.max(200, Math.round(options.fileWritePeriodMs ?? 500));
   const processStatsPollMs = Math.max(100, Math.round(options.processStatsPollMs ?? 250));
   const sysStatsPollMs = Math.max(100, Math.round(options.sysStatsPollMs ?? 250));
@@ -742,6 +722,7 @@ function buildSystemTraceConfig(options = {}) {
     `  size_kb: ${bufferSizeKb}`,
     "  fill_policy: RING_BUFFER",
     "}",
+    ...durationMs !== undefined ? [`duration_ms: ${durationMs}`] : [],
     "write_into_file: true",
     `file_write_period_ms: ${fileWritePeriodMs}`,
     `max_file_size_bytes: ${maxFileBytes}`,
@@ -811,6 +792,27 @@ function resolveTiers(capabilities, options = {}) {
   };
 }
 var DETACHED_STATE_FILE = "system-trace.json";
+function isZombieProcess(pid) {
+  if (process.platform !== "linux")
+    return false;
+  try {
+    const statText = readFileSync3(`/proc/${pid}/stat`, "utf8");
+    const close = statText.lastIndexOf(")");
+    if (close < 0)
+      return false;
+    const state = statText.slice(close + 1).trimStart()[0];
+    return state === "Z" || state === "X";
+  } catch {
+    return false;
+  }
+}
+function isDetachedProcessRunning(pid, startMarker) {
+  return sameProcess(pid, startMarker) && !isZombieProcess(pid);
+}
+function sleepSync(ms) {
+  const arr = new Int32Array(new SharedArrayBuffer(4));
+  Atomics.wait(arr, 0, 0, ms);
+}
 function startDetachedSystemTraceSync(stateDir, options = {}) {
   const env = options.env ?? process.env;
   if (!systemTraceEnabled(env)) {
@@ -830,12 +832,48 @@ function startDetachedSystemTraceSync(stateDir, options = {}) {
   let workDir;
   try {
     mkdirSync(stateDir, { recursive: true, mode: 448 });
+    const stateFile = join(stateDir, DETACHED_STATE_FILE);
+    if (existsSync(stateFile)) {
+      let prior;
+      try {
+        prior = JSON.parse(readFileSync3(stateFile, "utf8"));
+      } catch {}
+      try {
+        unlinkSync(stateFile);
+      } catch {}
+      if (prior) {
+        if (isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+          try {
+            process.kill(prior.pid, "SIGTERM");
+          } catch {}
+          const deadline = Date.now() + 2000;
+          while (Date.now() < deadline && isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+            sleepSync(25);
+          }
+          if (isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+            try {
+              process.kill(prior.pid, "SIGKILL");
+            } catch {}
+            const killDeadline = Date.now() + 500;
+            while (Date.now() < killDeadline && isDetachedProcessRunning(prior.pid, prior.startMarker)) {
+              sleepSync(20);
+            }
+          }
+        }
+        if (prior.workDir) {
+          try {
+            rmSync(prior.workDir, { recursive: true, force: true });
+          } catch {}
+        }
+      }
+    }
     workDir = mkdtempSync(join(tmpdir(), "agentprof-systrace-"));
     const configPath = join(workDir, "config.pbtxt");
     const rawPath = join(workDir, "raw.pftrace");
     writeFileSync(configPath, buildSystemTraceConfig({
       bufferSizeKb: options.bufferSizeKb,
       maxFileBytes: options.maxFileBytes,
+      durationMs: options.durationMs ?? DEFAULT_DETACHED_DURATION_MS,
       scanAllProcessesOnStart: options.scanAllProcessesOnStart,
       enableFtrace: tiers.ftraceSched,
       enableIo: tiers.ftraceIo,
@@ -890,20 +928,20 @@ async function stopDetachedSystemTrace(stateDir, outputPath, timeoutMs = 5000) {
   }
   await rm2(stateFile, { force: true }).catch(() => {});
   try {
-    if (sameProcess(state.pid, state.startMarker)) {
+    if (isDetachedProcessRunning(state.pid, state.startMarker)) {
       try {
         process.kill(state.pid, "SIGTERM");
       } catch {}
       const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline && sameProcess(state.pid, state.startMarker)) {
+      while (Date.now() < deadline && isDetachedProcessRunning(state.pid, state.startMarker)) {
         await new Promise((r) => setTimeout(r, 25));
       }
-      if (sameProcess(state.pid, state.startMarker)) {
+      if (isDetachedProcessRunning(state.pid, state.startMarker)) {
         try {
           process.kill(state.pid, "SIGKILL");
         } catch {}
         const killDeadline = Date.now() + 500;
-        while (Date.now() < killDeadline && sameProcess(state.pid, state.startMarker)) {
+        while (Date.now() < killDeadline && isDetachedProcessRunning(state.pid, state.startMarker)) {
           await new Promise((r) => setTimeout(r, 20));
         }
       }
@@ -1995,7 +2033,7 @@ async function locked(data, id, fn) {
   }
 }
 function nativeEnv(data) {
-  return { ...process.env, MUSE_NO_AUTO_UPDATE: "1", XDG_DATA_HOME: resolve2(data, "../../../..") };
+  return { ...process.env, MUSE_NO_AUTO_UPDATE: "1", XDG_DATA_HOME: resolve(data, "../../../..") };
 }
 async function catalog(binary = "muse", data = dataDirectory()) {
   const host = spawn2(binary, ["serve"], { env: nativeEnv(data), stdio: ["pipe", "pipe", "pipe"] });
@@ -2078,7 +2116,7 @@ async function exportSessions(recording, data) {
       result.push(session);
       for (const r of session.records)
         if (r.data.child_session_id && BigInt(r.at) <= BigInt(recording.capture.end)) {
-          const candidate = string(r.data.child_session_log_path), root = resolve2(data, "../../../sessions");
+          const candidate = string(r.data.child_session_log_path), root = resolve(data, "../../../sessions");
           let parentLog = path;
           if (!parentLog && id[14] === "7") {
             const date = new Date(Number.parseInt(id.replaceAll("-", "").slice(0, 12), 16)).toISOString().slice(0, 10).replaceAll("-", "/");
@@ -2087,7 +2125,7 @@ async function exportSessions(recording, data) {
           let childPath;
           if (candidate && (isAbsolute(candidate) || parentLog)) {
             try {
-              const resolved = await realpath(resolve2(parentLog ? dirname2(parentLog) : root, candidate));
+              const resolved = await realpath(resolve(parentLog ? dirname2(parentLog) : root, candidate));
               if (resolved.startsWith(await realpath(root) + sep))
                 childPath = resolved;
             } catch {}
@@ -2115,7 +2153,7 @@ async function control(data, id, action, output) {
     if (action === "start" && !record.capture) {
       const config = await readJson(join2(data, "config.json"));
       const ts = new Date().toISOString();
-      const target = resolve2(record.cwd, output ?? process.env.AGENTPROF_TRACING_DIR?.trim() ?? config?.output_directory ?? join2(record.cwd, "agentprof-traces"), ...output ? [] : [`muse-${id.replace(/[^A-Za-z0-9_-]+/g, "_")}-${ts.slice(0, 10).replace(/-/g, "")}-${ts.slice(11, 19).replace(/:/g, "")}-${randomUUID().slice(0, 6)}.pftrace`]);
+      const target = resolve(record.cwd, output ?? (process.env.AGENTPROF_TRACING_DIR?.trim() || undefined) ?? config?.output_directory ?? join2(record.cwd, "agentprof-traces"), ...output ? [] : [`muse-${id.replace(/[^A-Za-z0-9_-]+/g, "_")}-${ts.slice(0, 10).replace(/-/g, "")}-${ts.slice(11, 19).replace(/:/g, "")}-${randomUUID().slice(0, 6)}.pftrace`]);
       if (!target.endsWith(".pftrace"))
         throw new Error("Output path must end in .pftrace");
       await mkdir2(dirname2(target), { recursive: true, mode: 448 });
@@ -2443,7 +2481,7 @@ try {
   else if (action === "watch")
     await watch(data, args[args.indexOf("--session") + 1] ?? "");
   else if (action === "install") {
-    const plugin = resolve3(dirname3(fileURLToPath(import.meta.url)), "..");
+    const plugin = resolve2(dirname3(fileURLToPath(import.meta.url)), "..");
     const install = spawnSync("muse", ["plugins", "install", plugin, "--scope", args.includes("--project") ? "project" : "user"], { stdio: "inherit", env: { ...process.env, MUSE_NO_AUTO_UPDATE: "1" } });
     if (install.status !== 0)
       throw new Error(`Muse plugin installation failed: ${install.error ?? install.status}`);

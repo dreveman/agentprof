@@ -147,7 +147,7 @@ export async function control(data: string, id: string, action: string, output?:
       const config = await readJson(join(data, 'config.json'));
       const ts = new Date().toISOString();
       const target = resolve(record.cwd,
-        output ?? process.env.AGENTPROF_TRACING_DIR?.trim() ?? config?.output_directory ?? join(record.cwd, 'agentprof-traces'),
+        output ?? (process.env.AGENTPROF_TRACING_DIR?.trim() || undefined) ?? config?.output_directory ?? join(record.cwd, 'agentprof-traces'),
         ...(output ? [] : [`muse-${id.replace(/[^A-Za-z0-9_-]+/g, '_')}-${ts.slice(0, 10).replace(/-/g, '')}-${ts.slice(11, 19).replace(/:/g, '')}-${randomUUID().slice(0, 6)}.pftrace`]));
       if (!target.endsWith('.pftrace')) throw new Error('Output path must end in .pftrace');
       await mkdir(dirname(target), {recursive: true, mode: 0o700});

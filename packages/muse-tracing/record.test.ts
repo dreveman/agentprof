@@ -61,6 +61,16 @@ test('AGENTPROF_AUTO_TRACE records into TRACING_DIR with the session id; =0 supp
     try {expect((await control(data, session, 'status')).state).toBe('idle');}
     finally {await rm(temporary, {recursive: true, force: true});}
   } finally {delete process.env.AGENTPROF_AUTO_TRACE; delete process.env.AGENTPROF_MUSE_AUTO_START;}
+  // Empty or whitespace AGENTPROF_TRACING_DIR must be treated as unset, not cwd.
+  process.env.AGENTPROF_TRACING_DIR = '   ';
+  try {
+    const {temporary, data} = await setup();
+    try {
+      const started = await control(data, session, 'start');
+      expect(started.output_path).toContain(join(temporary, 'agentprof-traces'));
+      await control(data, session, 'stop');
+    } finally {await rm(temporary, {recursive: true, force: true});}
+  } finally {delete process.env.AGENTPROF_TRACING_DIR;}
 });
 
 test('content policy is persisted at Muse capture start for export and recovery', async () => {
