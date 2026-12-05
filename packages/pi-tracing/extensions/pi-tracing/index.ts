@@ -299,6 +299,7 @@ export default function (pi: ExtensionAPI) {
     state.attemptSpan = null;
     state.turnSpan = null;
     state.compaction = null;
+    state.traceTurnPending = false;
     state.toolSpans.clear();
     codemodeCalls.clear();
     state.toolLastPartialBytes.clear();
@@ -567,7 +568,11 @@ export default function (pi: ExtensionAPI) {
     });
     if (session?.traceTurnPending) {
       session.traceTurnPending = false;
-      void stopCapture(ctx, "one-turn trace").then((manifest) => reportStopResult(ctx, manifest));
+      void stopCapture(ctx, "one-turn trace")
+        .then((manifest) => reportStopResult(ctx, manifest))
+        .catch((error) => {
+          notify(ctx, `pi-tracing: failed to finalize one-turn trace: ${error instanceof Error ? error.message : String(error)}`, "error");
+        });
     }
   });
 
@@ -1302,6 +1307,7 @@ export default function (pi: ExtensionAPI) {
 
   const stopCapture = async (ctx: ExtensionContext, reason: string): Promise<TraceManifest | null> => {
     if (session === null) return null;
+    session.traceTurnPending = false;
     const manifest = await session.recorder.stop(reason);
     clearCorrelationState(session);
     syncChildEnv();

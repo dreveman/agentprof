@@ -96,3 +96,33 @@ test('content-disabled codemode snapshots examine at most 4096 call identities',
   parser.observe({} as Recorder, 'parent', 1, {get details() {read = true; throw new Error('getter');}}, true, false);
   expect(read).toBe(false);
 });
+
+test('error_message is omitted when content capture is disabled and running-at-final calls close as interrupted', () => {
+  const hidden = modelCallOutcome({errorMessage: 'SECRET_PROMPT_ECHO'}, 'models.classify', 'error', false);
+  expect(hidden.error_message).toBeUndefined();
+  expect(hidden.stop_reason).toBe('error');
+  const shown = modelCallOutcome({errorMessage: 'provider failed'}, 'models.classify', 'error', true);
+  expect(shown.error_message).toBe('provider failed');
+
+  const begins: Record<string, unknown>[] = [], ends: Record<string, unknown>[] = [];
+  const recorder = {
+    trackSet: () => ({used: new Set<bigint>()}),
+    addBeginFlow() {},
+    beginToolSlice: (_id: string, _name: string, _t: unknown, _flows: unknown, opts: {annotations: Record<string, unknown>}) => {
+      begins.push(opts.annotations);
+      return begins.length;
+    },
+    emitEnd: (_id: number, attrs: Record<string, unknown>) => {ends.push(attrs);},
+  } as unknown as Recorder;
+  const parser = new CodemodeCalls();
+  // Start c1 while running, then finish script with c1 still running and c2 first-seen running.
+  parser.observe(recorder, 'script', 1, {details: {calls: [
+    {id: 'c1', name: 'models.classify', status: 'running'},
+  ]}}, false, false);
+  parser.observe(recorder, 'script', 1, {details: {calls: [
+    {id: 'c1', name: 'models.classify', status: 'running'},
+    {id: 'c2', name: 'models.classify', status: 'running'},
+  ]}}, true, false);
+  expect(begins).toHaveLength(1);
+  expect(ends).toEqual([{incomplete: true, status: 'interrupted'}]);
+});
