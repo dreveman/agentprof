@@ -17,8 +17,10 @@ trace_processor query --remote SESSION "
 "
 ```
 
-One row per capture reports its recorded peak/window/share plus the latest
-snapshot's ID, timestamp, stage, model, basis, coverage, estimated/reported totals,
+One row per capture reports its recorded peak/window/share, its baseline
+(first) snapshot's ID/timestamp/tokens/categories (`baseline_tokens`,
+`baseline_categories`) for Turn-1 fixed overhead, plus the latest snapshot's
+ID, timestamp, stage, model, basis, coverage, estimated/reported totals,
 configured/effective window, compaction threshold, omitted changes and category
 composition. Show the snapshot timestamp: it may be stale relative to the peak.
 Do not present latest composition as the composition at peak pressure.
@@ -65,10 +67,22 @@ trace_processor query --remote SESSION "
     incomplete,
     duration_ms,
     before_tokens,
-    after_tokens
+    after_tokens,
+    reclaimed_tokens,
+    summary_chars
   FROM dev_agentprof_compactions
   ORDER BY ts, event_id
   LIMIT 100;
+  SELECT
+    event_id,
+    capture_id,
+    ts,
+    skill,
+    source,
+    estimated_tokens
+  FROM dev_agentprof_skills
+  ORDER BY estimated_tokens DESC, ts, event_id
+  LIMIT 50;
 "
 ```
 
@@ -79,10 +93,13 @@ changes; omitted changes prevent a complete item-level reconciliation. Item labe
 and content are excluded from `dev_agentprof_context_changes`.
 
 Compactions report event IDs/timestamps, incomplete status, measured completed
-duration and before/after tokens. NULL or incomplete duration is not zero. Where
-both totals use comparable recorded semantics, compute reduction and report the
-compaction's time cost. A smaller context does not by itself prove faster inference
-or preserved task quality.
+duration, before/after tokens (falling back to adjacent context snapshots when
+explicit compaction counts are absent), `reclaimed_tokens`, and `summary_chars`.
+NULL or incomplete duration is not zero. Report `reclaimed_tokens` alongside the
+compaction's time cost. A smaller context does not by itself prove faster
+inference or preserved task quality. `dev_agentprof_skills` attributes recorded
+skill injections (`skill`, `source`, `estimated_tokens`) when emitted by the
+harness.
 
 ## 3. Report
 

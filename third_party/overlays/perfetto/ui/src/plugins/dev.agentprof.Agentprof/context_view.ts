@@ -386,7 +386,11 @@ export class ContextView implements m.ClassComponent<Attrs> {
           r: 4, fill: '#22c55e',
         }, m('title', `Baseline: ${format(baseLastPoint[baseLineField])} tokens at ${((n(baseLastPoint.ts) - baseSeries.start) / 1e9).toFixed(2)} s`)),
         compact.filter(c => n(c.ts) >= start && n(c.ts) <= end).map(c => m('line', {x1: x(c.ts), x2: x(c.ts), y1: 20, y2: 175,
-          stroke: 'currentColor', 'stroke-dasharray': '2 4'}, m('title', 'Compaction'))),
+          stroke: 'currentColor', 'stroke-dasharray': '2 4'}, m('title',
+            c.before_tokens !== null && c.before_tokens !== undefined &&
+            c.after_tokens !== null && c.after_tokens !== undefined
+              ? `Compaction: ${format(c.before_tokens)} → ${format(c.after_tokens)} tokens (${format(c.reclaimed_tokens)} reclaimed)`
+              : 'Compaction'))),
         samples.map(s => m('g', {onclick: () => {this.selected = n(s.event_id);}, role: 'button', tabindex: 0,
           'aria-label': `Inspect context at ${((n(s.ts) - start) / 1e9).toFixed(2)} seconds`,
           onkeydown: (e: KeyboardEvent) => {if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); this.selected = n(s.event_id);}}},

@@ -31,19 +31,30 @@ trace_processor query --remote SESSION "
   INCLUDE PERFETTO MODULE dev.agentprof.captures;
   INCLUDE PERFETTO MODULE dev.agentprof.activity;
   INCLUDE PERFETTO MODULE dev.agentprof.models;
+  INCLUDE PERFETTO MODULE dev.agentprof.context;
   SELECT * FROM dev_agentprof_inventory LIMIT 100;
   SELECT * FROM dev_agentprof_capture_occupancy LIMIT 100;
   SELECT * FROM dev_agentprof_model_cohorts LIMIT 100;
+  SELECT
+    capture_id,
+    baseline_tokens,
+    baseline_categories,
+    peak_context,
+    context_window_tokens,
+    context_share
+  FROM dev_agentprof_context_summary
+  LIMIT 100;
 "
 ```
 
 Compare observed extent, prompt/response/tool counts, measured occupancy and
 concurrency, reported token-counter peaks, response usage and measurement sample
-counts, and peak context/window. Preserve counter peaks versus response usage and
-per-provider timing groups. Codex plugin-only captures cannot enter a measured
-model-latency ranking. Missing metrics stay “unavailable”, not zero; context
-shares are comparable only when both sessions share the same positive context
-window.
+counts, and baseline (`baseline_tokens` / `baseline_categories` for Turn-1 fixed
+harness/skill overhead) versus `peak_context`/window. Preserve counter peaks
+versus response usage and per-provider timing groups. Codex plugin-only captures
+cannot enter a measured model-latency ranking. Missing metrics stay
+“unavailable”, not zero; context shares are comparable only when both sessions
+share the same positive context window.
 
 For repeated equivalent runs, report sample count, median and range per condition;
 show per-run values before aggregation. For a single run, report an observed delta,

@@ -173,8 +173,61 @@ ORDER BY
   s.capture_id,
   s.track_id;
 
--- Capture hierarchy with retained bounds and parent-child extent overlap.
+-- Cross-capture delegation and inter-agent flows (spawn, return delivery, peer message).
+CREATE PERFETTO VIEW dev_agentprof_delegation_flows AS
+SELECT
+  f.id AS flow_id,
+  CASE
+    WHEN src.kind = 'tool-execution'
+    AND dst.name = 'prompt-input' THEN 'spawn'
+    WHEN dst.kind = 'delivery'
+    AND EXTRACT_ARG(dst.arg_set_id, 'debug.child_session') IS NOT NULL THEN 'return'
+    WHEN src.kind = 'message-enqueued'
+    OR dst.kind = 'delivery' THEN 'message'
+    ELSE 'other'
+  END AS flow_kind,
+  src.capture_id AS from_capture_id,
+  dst.capture_id AS to_capture_id,
+  src.id AS from_slice_id,
+  dst.id AS to_slice_id,
+  src.ts AS from_ts,
+  src.ts + MAX(src.dur, 0) AS from_end_ts,
+  dst.ts AS to_ts,
+  (dst.ts - (src.ts + MAX(src.dur, 0))) / 1e6 AS lag_ms
+FROM flow AS f
+JOIN dev_agentprof_slices AS src
+  ON src.id = f.slice_out
+JOIN dev_agentprof_slices AS dst
+  ON dst.id = f.slice_in
+WHERE
+  src.capture_id != dst.capture_id
+ORDER BY
+  src.ts,
+  f.id;
+
+-- Capture hierarchy with retained bounds, parent-child extent overlap, and
+-- optional spawn-to-return delivery timing when return flows are recorded.
 CREATE PERFETTO VIEW dev_agentprof_delegation AS
+WITH
+  spawns AS (
+    SELECT to_capture_id AS capture_id, MIN(from_ts) AS spawn_ts
+    FROM dev_agentprof_delegation_flows
+    WHERE
+      flow_kind = 'spawn'
+    GROUP BY
+      to_capture_id
+  ),
+  returns AS (
+    SELECT
+      from_capture_id AS capture_id,
+      MAX(to_ts) AS return_delivery_ts,
+      MAX(lag_ms) AS return_lag_ms
+    FROM dev_agentprof_delegation_flows
+    WHERE
+      flow_kind = 'return'
+    GROUP BY
+      from_capture_id
+  )
 SELECT
   c.capture_id,
   h.root_capture_id,
@@ -192,11 +245,21 @@ SELECT
       MIN(c.end_ts, p.end_ts) - MAX(c.start_ts, p.start_ts)
     )
     / 1e6
-  END AS parent_child_extent_overlap_ms
+  END AS parent_child_extent_overlap_ms,
+  ret.return_delivery_ts,
+  ret.return_lag_ms,
+  CASE
+    WHEN sp.spawn_ts IS NOT NULL
+    AND ret.return_delivery_ts IS NOT NULL THEN (ret.return_delivery_ts
+    - sp.spawn_ts)
+    / 1e6
+  END AS round_trip_ms
 FROM dev_agentprof_capture_runs AS c
 JOIN dev_agentprof_capture_hierarchy AS h USING (capture_id)
 LEFT JOIN dev_agentprof_capture_runs AS p
   ON p.capture_id = h.parent_capture_id
+LEFT JOIN spawns AS sp USING (capture_id)
+LEFT JOIN returns AS ret USING (capture_id)
 ORDER BY
   c.start_ts,
   c.capture_id;

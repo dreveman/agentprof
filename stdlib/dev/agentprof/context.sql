@@ -153,10 +153,11 @@ FROM dev_agentprof_context_snapshots AS s
 JOIN dev_agentprof_capture_hierarchy AS h USING (capture_id)
 JOIN dev_agentprof_capture_runs AS r USING (capture_id);
 
--- Per-capture context pressure summary combining counter peak and latest snapshot.
+-- Per-capture context pressure summary combining counter peak, baseline (first)
+-- snapshot, and latest snapshot.
 CREATE PERFETTO VIEW dev_agentprof_context_summary AS
 WITH
-  ranked AS (
+  ranked_desc AS (
     SELECT
       *,
       ROW_NUMBER() OVER (
@@ -165,12 +166,22 @@ WITH
         ORDER BY ts DESC, event_id DESC
       ) AS rank
     FROM dev_agentprof_context_snapshots
+  ),
+  ranked_asc AS (
+    SELECT
+      *,
+      ROW_NUMBER() OVER (PARTITION BY capture_id ORDER BY ts ASC, event_id ASC) AS rank
+    FROM dev_agentprof_context_snapshots
   )
 SELECT
   r.capture_id,
   r.peak_context,
   r.context_window_tokens,
   r.context_share,
+  b.event_id AS baseline_snapshot_id,
+  b.ts AS baseline_ts,
+  b.estimated_tokens AS baseline_tokens,
+  b.categories AS baseline_categories,
   c.event_id AS latest_snapshot_id,
   c.ts AS latest_snapshot_ts,
   c.stage,
@@ -197,12 +208,36 @@ SELECT
       s.capture_id = r.capture_id
   ) AS retained_changes
 FROM dev_agentprof_capture_runs AS r
-LEFT JOIN ranked AS c
+LEFT JOIN ranked_desc AS c
   ON c.capture_id = r.capture_id
   AND c.rank = 1
+LEFT JOIN ranked_asc AS b
+  ON b.capture_id = r.capture_id
+  AND b.rank = 1
 ORDER BY
   r.start_ts,
   r.capture_id;
+
+-- Recorded skill / prompt-module injections with estimated token footprint.
+CREATE PERFETTO VIEW dev_agentprof_skills AS
+SELECT
+  id AS event_id,
+  capture_id,
+  session,
+  ts,
+  COALESCE(
+    EXTRACT_ARG(arg_set_id, 'debug.skill'),
+    CASE WHEN name GLOB 'skill: *' THEN SUBSTR(name, 8) ELSE name END
+  ) AS skill,
+  EXTRACT_ARG(arg_set_id, 'debug.source') AS source,
+  EXTRACT_ARG(arg_set_id, 'debug.revision') AS revision,
+  EXTRACT_ARG(arg_set_id, 'debug.estimated_tokens') AS estimated_tokens
+FROM dev_agentprof_slices
+WHERE
+  kind = 'skill'
+ORDER BY
+  ts,
+  id;
 
 -- Sampled context token counter series within each capture's active window.
 CREATE PERFETTO VIEW dev_agentprof_context_history AS
@@ -222,23 +257,66 @@ WHERE
   t.name = 'llm.context.estimated_tokens'
   AND c.ts < r.end_ts;
 
--- Recorded context compaction operations with before/after token counts.
+-- Recorded context compaction operations with before/after token counts
+-- (falling back to adjacent context snapshots when explicit args are absent)
+-- and reclaimed token delta.
 CREATE PERFETTO VIEW dev_agentprof_compactions AS
+WITH
+  base AS (
+    SELECT
+      s.id AS event_id,
+      s.capture_id,
+      s.ts,
+      s.dur,
+      s.incomplete,
+      CASE WHEN NOT s.incomplete AND s.dur >= 0 THEN s.dur / 1e6 END AS duration_ms,
+      COALESCE(
+        EXTRACT_ARG(s.arg_set_id, 'debug.pre_tokens'),
+        EXTRACT_ARG(s.arg_set_id, 'debug.tokens_before'),
+        (
+          SELECT snap.estimated_tokens
+          FROM dev_agentprof_context_snapshots AS snap
+          WHERE
+            snap.capture_id = s.capture_id
+            AND snap.ts <= s.ts
+          ORDER BY
+            snap.ts DESC,
+            snap.event_id DESC
+          LIMIT 1
+        )
+      ) AS before_tokens,
+      COALESCE(
+        EXTRACT_ARG(s.arg_set_id, 'debug.post_tokens'),
+        EXTRACT_ARG(s.arg_set_id, 'debug.tokens_after'),
+        (
+          SELECT snap.estimated_tokens
+          FROM dev_agentprof_context_snapshots AS snap
+          WHERE
+            snap.capture_id = s.capture_id
+            AND snap.ts >= s.ts + MAX(s.dur, 0)
+          ORDER BY
+            snap.ts ASC,
+            snap.event_id ASC
+          LIMIT 1
+        )
+      ) AS after_tokens,
+      EXTRACT_ARG(s.arg_set_id, 'debug.summary_chars') AS summary_chars
+    FROM dev_agentprof_slices AS s
+    WHERE
+      s.kind = 'compaction'
+  )
 SELECT
-  id AS event_id,
+  event_id,
   capture_id,
   ts,
   dur,
   incomplete,
-  CASE WHEN NOT incomplete AND dur >= 0 THEN dur / 1e6 END AS duration_ms,
-  COALESCE(
-    EXTRACT_ARG(arg_set_id, 'debug.pre_tokens'),
-    EXTRACT_ARG(arg_set_id, 'debug.tokens_before')
-  ) AS before_tokens,
-  COALESCE(
-    EXTRACT_ARG(arg_set_id, 'debug.post_tokens'),
-    EXTRACT_ARG(arg_set_id, 'debug.tokens_after')
-  ) AS after_tokens
-FROM dev_agentprof_slices
-WHERE
-  kind = 'compaction';
+  duration_ms,
+  before_tokens,
+  after_tokens,
+  CASE
+    WHEN before_tokens IS NOT NULL
+    AND after_tokens IS NOT NULL THEN before_tokens - after_tokens
+  END AS reclaimed_tokens,
+  summary_chars
+FROM base;

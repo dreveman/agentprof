@@ -27,7 +27,7 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
   - \`dev_agentprof_root_sessions(capture_id, session, harness, provider, model, model_identities, effort, duration_ms, turns, responses, tools, incomplete, input_tokens, output_tokens, peak_context, context_window_tokens, context_share, subagents, prompt_text)\` — one row per root session (subagents rolled up)
   - \`dev_agentprof_session_details(capture_id, root_capture_id, session, capture, harness, provider, model, model_identities, role, child_role, subagent_type, duration_ms, turns, responses, tools, incomplete, input_tokens, output_tokens, tokens_per_s, peak_context, context_window_tokens, context_share, model_busy_ms, peak_model_responses)\` — one row per capture, including subagents
   - \`dev_agentprof_inventory(capture_id, session, capture, harness, provider, model, effort, context_window_tokens, retained_extent_ms, prompts, responses, tools, incomplete, measured_responses, ...)\`
-  - \`dev_agentprof_delegation\` and \`dev_agentprof_child_launches\` — subagent launches and child session correlation
+  - \`dev_agentprof_delegation\` (with \`return_delivery_ts\`, \`return_lag_ms\`, \`round_trip_ms\`), \`dev_agentprof_delegation_flows\` (\`spawn\`, \`return\`, \`message\` flow edges), and \`dev_agentprof_child_launches\` — subagent launches, return/message flows, and child session correlation
 - \`INCLUDE PERFETTO MODULE dev.agentprof.models;\`
   - \`dev_agentprof_messages(id, capture_id, ts, dur, provider, model, stop_reason, first_ns, message_ns, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, context_messages, incomplete)\` — one row per assistant message; first_ns/message_ns are nanoseconds, and first content is measured from message start
   - \`dev_agentprof_models(provider, model, responses, first_content_ms, duration_ms, input_tokens, output_tokens, cache_read_tokens, latency_samples, input_samples, output_samples)\`
@@ -47,8 +47,8 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
   - \`dev_agentprof_recording_summary(sessions, subagents, ...)\`, \`dev_agentprof_recording_headline\`, \`dev_agentprof_activity_summary\` — trace-wide totals, activity split, and model-busy time
   - \`dev_agentprof_capture_occupancy\` and \`dev_agentprof_session_activity_bins\` — per-capture activity over time
 - \`INCLUDE PERFETTO MODULE dev.agentprof.context;\`
-  - \`dev_agentprof_context_latest\`, \`dev_agentprof_context_observations\`, \`dev_agentprof_context_history\`, \`dev_agentprof_context_summary\` — estimated context composition (character-based estimates, not provider-measured prompt tokens)
-  - \`dev_agentprof_compactions\` — compaction events with before/after context estimates
+  - \`dev_agentprof_context_latest\`, \`dev_agentprof_context_observations\`, \`dev_agentprof_context_history\`, \`dev_agentprof_context_summary\` (with \`baseline_tokens\` / \`baseline_categories\` for Turn-1 overhead), \`dev_agentprof_skills\` (per-skill token attribution) — estimated context composition (character-based estimates, not provider-measured prompt tokens)
+  - \`dev_agentprof_compactions\` — compaction events with before/after context estimates and \`reclaimed_tokens\`
 - \`INCLUDE PERFETTO MODULE dev.agentprof.captures;\`
   - \`dev_agentprof_captures\`, \`dev_agentprof_capture_runs\`, \`dev_agentprof_capture_health\` — capture identity, labels, configuration, and health counters (dropped events, lane overflows)
 - \`INCLUDE PERFETTO MODULE dev.agentprof.runtime;\`
