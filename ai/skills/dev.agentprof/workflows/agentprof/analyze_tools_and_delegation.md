@@ -66,6 +66,7 @@ bounds and recorded child-agent launch spans (mirrors the **Sessions** tab):
 trace_processor query --remote SESSION "
   INCLUDE PERFETTO MODULE dev.agentprof.sessions;
   SELECT * FROM dev_agentprof_delegation LIMIT 100;
+  SELECT * FROM dev_agentprof_delegation_flows LIMIT 100;
   SELECT
     id,
     capture_id,
@@ -81,11 +82,14 @@ trace_processor query --remote SESSION "
 ```
 
 `dev_agentprof_delegation` returns capture/root/parent IDs, subagent status,
-harness, retained bounds and `parent_child_extent_overlap_ms`. That is overlap of
-capture **extents**, not proof of simultaneous productive work or a causal
-critical path. Parent links use capture-scoped flows and unambiguous session/time
-evidence; unresolved or cyclic evidence is kept as independent roots rather than
-forced into a tree. When filtering a parent capture, walk
+harness, retained bounds, `parent_child_extent_overlap_ms`, and — when return
+flows are recorded — `return_delivery_ts`, `return_lag_ms`, and `round_trip_ms`.
+`dev_agentprof_delegation_flows` lists individual cross-capture `spawn`,
+`return`, and `message` flow edges with `lag_ms`. `parent_child_extent_overlap_ms`
+is overlap of capture **extents**, not proof of simultaneous productive work or
+a causal critical path. Parent links use capture-scoped flows and unambiguous
+session/time evidence; unresolved or cyclic evidence is kept as independent
+roots rather than forced into a tree. When filtering a parent capture, walk
 `dev_agentprof_capture_hierarchy` recursively if you want its descendants too.
 
 `dev_agentprof_child_launches` reports launch event IDs, timestamps, measured
