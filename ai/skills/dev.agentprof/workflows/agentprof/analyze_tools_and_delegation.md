@@ -48,7 +48,9 @@ use `dev_agentprof_capture_occupancy` (`dev.agentprof.activity`) for
 interval-union occupancy, parallel-tool time and peak concurrency.
 
 `dev_agentprof_tool_calls` omits prompts, tool arguments, code and outputs by
-default. Separate actual execution from hook/dispatch timing. An incomplete call
+default. `dev_agentprof_tool_call_details` adds `output` and `output_truncated`
+when the recording kept tool output (`AGENTPROF_TOOL_OUTPUT_CHARS` set); `output`
+is NULL otherwise. Separate actual execution from hook/dispatch timing. An incomplete call
 has no measured completed duration. Scripts enclose their nested work: do not add
 script duration and descendant tool durations as elapsed time. `model-call`
 containers may include queueing and wrapper lifecycle work; they are not native

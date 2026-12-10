@@ -87,7 +87,7 @@ complement each other.
   accuracy depends on their wall clocks being synchronized.
 - **Keep performance evidence while excluding sensitive conversation content.**
   Set `AGENTPROF_CAPTURE_CONTENTS=0` before launching a supported harness to omit
-  prompt text and tool-argument values from new recordings while retaining
+  prompt text, tool-argument values and tool output from new recordings while retaining
   timings, usage counters, and operational metadata. This is useful when you
   need a performance artifact but cannot include the code or conversation being
   investigated. Metadata-only is not anonymization: names, identifiers, and some
@@ -116,7 +116,9 @@ To try the extension from a local checkout without installing it, run
 Recordings include prompt text and tool arguments by default. Set
 `AGENTPROF_CAPTURE_CONTENTS=0` before launching any supported harness to keep
 content out of new recordings; timing, usage, IDs and metadata remain. Pi's
-legacy `PI_TRACING_CAPTURE_CONTENTS=0` continues to omit tool arguments only.
+legacy `PI_TRACING_CAPTURE_CONTENTS=0` continues to omit tool arguments and
+output only. Tool output is off by default; set `AGENTPROF_TOOL_OUTPUT_CHARS=4096`
+to keep the start of each tool result.
 See each harness guide for raw-journal and native-export limitations.
 To record every session a script launches, set `AGENTPROF_AUTO_TRACE=1` and
 `AGENTPROF_TRACING_DIR=<folder>` in the environment those harnesses inherit:

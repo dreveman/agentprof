@@ -20,6 +20,30 @@ export function scriptAnnotations(language: string, code: unknown): Attrs {
   return {language, line_count: lines};
 }
 
+export const MAX_TOOL_OUTPUT_CHARS = 65536;
+
+/** UTF-16 code units of each tool result to keep, from
+ * AGENTPROF_TOOL_OUTPUT_CHARS. Unset, empty or not a decimal integer is 0, so
+ * recordings keep no tool output unless asked; larger values stop at
+ * MAX_TOOL_OUTPUT_CHARS. The Claude hook (hooks/direct.mjs) has no imports and
+ * repeats this parse and the cut in toolOutputAnnotations. */
+export function toolOutputLimit(setting = process.env.AGENTPROF_TOOL_OUTPUT_CHARS): number {
+  const value = setting?.trim() ?? "";
+  return /^\d+$/.test(value) ? Math.min(Number(value), MAX_TOOL_OUTPUT_CHARS) : 0;
+}
+
+/** The start of a tool result, for content-capture recordings only, without
+ * splitting a surrogate pair. Callers that read only part of a result pass at
+ * least limit + 1 code units when more text exists, so the result is marked
+ * as truncated. */
+export function toolOutputAnnotations(output: unknown, captureContents: boolean, limit = toolOutputLimit()): Attrs {
+  if (!captureContents || limit === 0 || typeof output !== "string") return {};
+  if (output.length <= limit) return {output};
+  let size = limit;
+  if (/[\uD800-\uDBFF]/.test(output[size - 1]!)) size--;
+  return {output: output.slice(0, size), output_truncated: true};
+}
+
 /** Full values, metadata-only (for content-on preflight), or no traversal at
  * all when the recording policy disables content. A false boolean remains a
  * convenient shorthand for disabled; it must not serialize the input. */

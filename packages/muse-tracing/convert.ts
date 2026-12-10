@@ -4,7 +4,7 @@ import {attachContext} from '../agent-tracing/context.ts';
 import {ContextTracker, estimateContextTokens, type ContextItem} from '../pi-tracing/extensions/pi-tracing/context.ts';
 import {writeTrace, compareTime, type Attrs, type Slice, type Session, type Counter} from '../agent-tracing/trace.ts';
 import {fnv1a64} from '../pi-tracing/extensions/pi-tracing/machine.ts';
-import {promptAnnotations, toolArgumentAnnotations} from '../pi-tracing/extensions/pi-tracing/annotations.ts';
+import {promptAnnotations, toolArgumentAnnotations, toolOutputAnnotations} from '../pi-tracing/extensions/pi-tracing/annotations.ts';
 import {controlPrompt, integer, object, string, type NativeSession} from './native.ts';
 export {controlPrompt} from './native.ts';
 
@@ -56,7 +56,7 @@ export function convert(capture: Capture, native: NativeSession[]) {
     const prompts = new Map<string, Slice>(), calls = new Map<string, any>(), tools = new Map<string, Slice>();
     const tasks = new Map<string, {start: bigint; end?: bigint; kind: string; run: string; call?: string; operation?: string; error?: boolean}>();
     const emittedTasks = new Set<string>();
-    const results = new Map<string, {exit_code?: number; terminal_status?: string}>();
+    const results = new Map<string, {exit_code?: number; terminal_status?: string; output?: string}>();
     const configuration = (at: bigint, model?: string) => {
       const hook = findLast(capture.hooks, h => h.session === id && h.event === 'PreLLMCall' && BigInt(h.at) <= at);
       const run = findLast(records, r => r.kind === 'run_model' && BigInt(r.at) <= at);
@@ -200,7 +200,8 @@ export function convert(capture: Capture, native: NativeSession[]) {
             ...(captureContents && typeof object(args).description === 'string' ? {intent: string(object(args).description).slice(0, 1024)} : {}),
             ...(result?.exit_code !== undefined ? {exit_code: result.exit_code, outcome: result.terminal_status!} : {}),
             ...(incomplete ? {incomplete: true} : {is_error: Boolean(failed)}),
-            ...(!result && outcome.kind ? {outcome: string(outcome.kind)} : {})});
+            ...(!result && outcome.kind ? {outcome: string(outcome.kind)} : {}),
+            ...toolOutputAnnotations(results.get(string(d.call_id))?.output, captureContents)});
         if (tool) {tools.set(string(d.call_id), tool); edge(findLast(responses, s => s.end! <= tool.start), tool);}
       }
       if (d.child_session_id && at <= last) {
@@ -221,7 +222,8 @@ export function convert(capture: Capture, native: NativeSession[]) {
       if (captureContents) try {if (typeof args === 'string') args = JSON.parse(args);} catch {}
       const tool = add(id, key, 'Tools', name, task.start, task.end ?? last,
         {kind: 'tool-execution', name, ...(call ? {call_id: string(call.call_id),
-          ...(captureContents ? toolArgumentAnnotations(args, true) : {})} : {}),
+          ...(captureContents ? toolArgumentAnnotations(args, true) : {}),
+          ...toolOutputAnnotations(results.get(string(call.call_id))?.output, captureContents)} : {}),
           ...(task.end ? {is_error: Boolean(task.error)} : {incomplete: true})});
       if (tool) {if (call) tools.set(call.call_id, tool); edge(findLast(responses, s => s.end! <= tool.start), tool);}
     }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Read the documented export envelope, retaining only profiling measurements.
 import {estimateContextTokens} from '../pi-tracing/extensions/pi-tracing/context.ts';
-import {toolArgumentAnnotations} from '../pi-tracing/extensions/pi-tracing/annotations.ts';
+import {toolArgumentAnnotations, toolOutputLimit} from '../pi-tracing/extensions/pi-tracing/annotations.ts';
 export const object = (v: unknown): Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, any> : {};
 export const string = (v: unknown): string => typeof v === 'string' ? v : '';
 export const controlPrompt = (text: string) => /^(?:\/)?tracing (?:start(?:[ \t]+[^\r\n]+)?|stop|status)$/.test(text.trim());
@@ -36,6 +36,7 @@ export function readExport(raw: unknown, id: string, captureContents = true): Na
   if (doc.export_schema_version !== 1 || !Array.isArray(doc.events)) throw new Error('Unsupported Muse session export. Expected export_schema_version 1.');
   if (!doc.sessions?.some((s: any) => s.session_id === id && !s.is_copied_context)) throw new Error(`Export does not contain session ${id}`);
   const records: NativeRecord[] = [], seen = new Set<string>();
+  const outputLimit = toolOutputLimit();
   const diagnostics: Record<string, number> = {gaps: 0, omitted_live_only: 0,
     unparseable_lines: integer(doc.diagnostics?.unparseable_lines) ?? 0,
     unknown_payload_kinds: integer(doc.diagnostics?.unknown_payload_kinds) ?? 0};
@@ -84,6 +85,7 @@ export function readExport(raw: unknown, id: string, captureContents = true): Na
       const value = object(outcome);
       const chars = string(result.text).length;
       return {call_id: string(result.tool_call_id), context_chars: chars, context_tokens: estimateContextTokens(chars),
+        ...(captureContents && outputLimit > 0 && typeof result.text === 'string' ? {output: result.text.slice(0, outputLimit + 1)} : {}),
         ...(Number.isSafeInteger(value.exit_code) && typeof value.terminal_status === 'string' ?
           {exit_code: value.exit_code, terminal_status: value.terminal_status} : {})};
     });

@@ -182,6 +182,43 @@ test('typed shell exit codes distinguish failed commands from successful tool di
   expect(query(f, `SELECT COUNT(*) FROM agentprof_tool_calls WHERE is_error=1 AND EXTRACT_ARG(arg_set_id,'debug.exit_code')=7;`)).toBe('1');
 });
 
+test('tool results keep a bounded output only when content capture is enabled and a limit is set', () => {
+  const result = native(root, [
+    [216, 'run', 'tool_result_batch_committed', {results: [{tool_call_id: 'call1', text: 'exit 2: TOOL_OUTPUT'}]}],
+    // An internal decision tool has task lifecycle records but no tool-batch effect.
+    [220, 'run', 'assistant_tool_calls_committed', {tool_calls: [{call_id: 'call2', name: 'decide', args: '{}'}]}],
+    [225, 'task', 'proposed', {task_kind: 'tool.decide'}, 'tool2'],
+    [226, 'task', 'started', {}, 'tool2'],
+    [230, 'task', 'completed', {}, 'tool2'],
+    [232, 'run', 'tool_result_batch_committed', {results: [{tool_call_id: 'call2', text: 'DECISION_OUTPUT'}]}],
+  ]);
+  const outputs = (setting: string | undefined, captureContents = true) => {
+    const saved = process.env.AGENTPROF_TOOL_OUTPUT_CHARS;
+    if (setting === undefined) delete process.env.AGENTPROF_TOOL_OUTPUT_CHARS;
+    else process.env.AGENTPROF_TOOL_OUTPUT_CHARS = setting;
+    try {
+      const f = fixture();
+      f.raw.events.push(...result.events.map(e => ({...e, envelope: {...e.envelope, id: `result:${e.envelope.id}`}})));
+      f.sessions[0] = readExport(f.raw, root, captureContents);
+      f.capture.capture_contents = captureContents;
+      if (!captureContents) {
+        expect(JSON.stringify(f.sessions)).not.toMatch(/TOOL_OUTPUT|DECISION_OUTPUT/);
+        expect(Buffer.from(convert(f.capture, f.sessions).trace).includes('OUTPUT')).toBe(false);
+      }
+      return query(f, `SELECT
+        (SELECT COALESCE(output, 'NULL') || '/' || output_truncated FROM agentprof_tool_call_details WHERE call_id='call1'),
+        (SELECT COALESCE(output, 'NULL') || '/' || output_truncated FROM agentprof_tool_call_details WHERE call_id='call2');`);
+    } finally {
+      if (saved === undefined) delete process.env.AGENTPROF_TOOL_OUTPUT_CHARS;
+      else process.env.AGENTPROF_TOOL_OUTPUT_CHARS = saved;
+    }
+  };
+  expect(outputs(undefined)).toBe('"NULL/0","NULL/0"');
+  expect(outputs('4096')).toBe('"exit 2: TOOL_OUTPUT/0","DECISION_OUTPUT/0"');
+  expect(outputs('6')).toBe('"exit 2/1","DECISI/1"');
+  expect(outputs('4096', false)).toBe('"NULL/0","NULL/0"');
+});
+
 test('native request composition is scoped to each request and excludes later results and raw text', () => {
   const f = fixture();
   const extra = native(root, [
@@ -197,7 +234,7 @@ test('native request composition is scoped to each request and excludes later re
   ]);
   f.raw.events.push(...extra.events.map(e => ({...e, envelope: {...e.envelope, id: `extra:${e.envelope.id}`}})));
   f.sessions[0] = readExport(f.raw, root);
-  expect(JSON.stringify(f.sessions)).not.toMatch(/SECRET_SYSTEM|SECRET_ASSISTANT|x{400}/);
+  expect(JSON.stringify(f.sessions)).not.toMatch(/SECRET_SYSTEM|SECRET_ASSISTANT/);
   expect(query(f, `SELECT
     (SELECT COUNT(*) FROM agentprof_context_snapshots WHERE basis='native-bytes/4' AND session='${root}')=2,
     (SELECT MIN(estimated_tokens) FROM agentprof_context_snapshots WHERE session='${root}')=30,

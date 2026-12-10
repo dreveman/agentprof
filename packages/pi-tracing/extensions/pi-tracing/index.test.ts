@@ -437,12 +437,17 @@ hookTest('Pi hooks consolidate metadata, retain unknown-start completions, and p
             ['edit', {path: 'file.ts', oldText: 'before', newText: 'after'}]]) {
             const call = {toolCallId: name + '-details', toolName: name, args};
             await emit('tool_execution_start', call); await emit('tool_call', {...call, input: args});
-            await emit('tool_execution_end', {...call, isError: false});
+            await emit('tool_execution_end', {...call, isError: false,
+              result: {content: [{type: 'text', text: name + ' out'}, {type: 'image'}, {type: 'text', text: 'put'}]}});
           }
+          const many = {toolCallId: 'many-details', toolName: 'read', args: {path: 'file.ts'}};
+          await emit('tool_execution_start', many); await emit('tool_call', {...many, input: many.args});
+          await emit('tool_execution_end', {...many, isError: false,
+            result: {content: Array.from({length: 70}, (_, n) => ({type: 'text', text: String(n % 10)}))}});
           await commands.get('tracing').handler('categories contents off', ctx);
           const hidden = {toolCallId: 'hidden-details', toolName: 'bash', args: {command: 'PRIVATE_COMMAND'}};
           await emit('tool_execution_start', hidden); await emit('tool_call', {...hidden, input: hidden.args});
-          await emit('tool_execution_end', {...hidden, isError: false});
+          await emit('tool_execution_end', {...hidden, isError: false, result: {content: [{text: 'PRIVATE_OUTPUT'}]}});
           await commands.get('tracing').handler('categories contents on', ctx);
           await emit('tool_call', {toolCallId: 'typed', toolName: 'typed-tool',
             input: {count: -2, ratio: 1.25, enabled: false, labels: ['a', 'b']}});
@@ -490,7 +495,7 @@ hookTest('Pi hooks consolidate metadata, retain unknown-start completions, and p
       '--tracing', '--mode', 'json', '-p', '/trace-test'], {
       cwd: dir, encoding: 'utf8', timeout: 15000,
       env: {...process.env, PI_CODING_AGENT_DIR: dir, PI_TRACING: '0', PI_SUBAGENT_EXTENSIONS: '',
-        PI_SUBAGENT_TYPE: 'test-child', PI_TRACING_CAPTURE_CONTENTS: undefined,
+        PI_SUBAGENT_TYPE: 'test-child', PI_TRACING_CAPTURE_CONTENTS: undefined, AGENTPROF_TOOL_OUTPUT_CHARS: '4096',
         PI_TRACING_PARENT_SESSION_ID: '11111111-1111-4111-8111-111111111111'},
     });
     expect(result.status, result.stderr).toBe(0);
@@ -533,6 +538,21 @@ hookTest('Pi hooks consolidate metadata, retain unknown-start completions, and p
       AND key NOT GLOB 'debug.args.*') AND (SELECT COUNT(*) FROM slice WHERE name = 'profile (1)'
       AND EXTRACT_ARG(arg_set_id, 'debug.parent_session') = '11111111-1111-4111-8111-111111111111'
       AND EXTRACT_ARG(arg_set_id, 'debug.subagent_type') = 'test-child') = 1`;
+    // Tool END spans keep the text parts of the result while content capture is
+    // on, including parts after the 64th content block.
+    const outputs = traces.map(file => {
+      const imported = spawnSync(processor!, [join(dir, 'pi-tracing', file), '-Q', `SELECT
+        (SELECT COUNT(*) FROM slice WHERE EXTRACT_ARG(arg_set_id, 'debug.call_id') = 'many-details'
+          AND EXTRACT_ARG(arg_set_id, 'debug.output') = '${'0123456789'.repeat(7)}') * 1000 +
+        (SELECT COUNT(*) FROM slice WHERE name = 'edit'
+          AND EXTRACT_ARG(arg_set_id, 'debug.call_id') = 'edit-details'
+          AND EXTRACT_ARG(arg_set_id, 'debug.output') = 'edit output') * 100 +
+        (SELECT COUNT(*) FROM slice WHERE EXTRACT_ARG(arg_set_id, 'debug.output_truncated') IS NOT NULL) * 10 +
+        (SELECT COUNT(*) FROM args WHERE display_value LIKE '%PRIVATE_OUTPUT%') AS matched`], {encoding: 'utf8'});
+      expect(imported.status, imported.stderr).toBe(0);
+      return imported.stdout.trim().split('\n').at(-1);
+    });
+    expect(outputs.sort()).toEqual(['0', '1100']);
     query(traces[0]!, `SELECT CASE WHEN ${common} AND
       (SELECT COUNT(*) FROM slice WHERE name = 'compact'
         AND EXTRACT_ARG(arg_set_id, 'debug.context.stage') = 'post-compaction'

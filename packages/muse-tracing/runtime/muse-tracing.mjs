@@ -968,6 +968,21 @@ async function stopDetachedSystemTrace(stateDir, outputPath, timeoutMs = 5000) {
 }
 
 // packages/pi-tracing/extensions/pi-tracing/annotations.ts
+var MAX_TOOL_OUTPUT_CHARS = 65536;
+function toolOutputLimit(setting = process.env.AGENTPROF_TOOL_OUTPUT_CHARS) {
+  const value = setting?.trim() ?? "";
+  return /^\d+$/.test(value) ? Math.min(Number(value), MAX_TOOL_OUTPUT_CHARS) : 0;
+}
+function toolOutputAnnotations(output, captureContents, limit = toolOutputLimit()) {
+  if (!captureContents || limit === 0 || typeof output !== "string")
+    return {};
+  if (output.length <= limit)
+    return { output };
+  let size = limit;
+  if (/[\uD800-\uDBFF]/.test(output[size - 1]))
+    size--;
+  return { output: output.slice(0, size), output_truncated: true };
+}
 function toolArgumentAnnotations(input, mode) {
   if (mode === false || mode === "disabled")
     return {};
@@ -1468,6 +1483,7 @@ function readExport(raw, id, captureContents = true) {
   if (!doc.sessions?.some((s) => s.session_id === id && !s.is_copied_context))
     throw new Error(`Export does not contain session ${id}`);
   const records = [], seen = new Set;
+  const outputLimit = toolOutputLimit();
   const diagnostics = {
     gaps: 0,
     omitted_live_only: 0,
@@ -1538,6 +1554,7 @@ function readExport(raw, id, captureContents = true) {
           call_id: string(result.tool_call_id),
           context_chars: chars,
           context_tokens: estimateContextTokens(chars),
+          ...captureContents && outputLimit > 0 && typeof result.text === "string" ? { output: result.text.slice(0, outputLimit + 1) } : {},
           ...Number.isSafeInteger(value.exit_code) && typeof value.terminal_status === "string" ? { exit_code: value.exit_code, terminal_status: value.terminal_status } : {}
         };
       });
@@ -1842,7 +1859,8 @@ function convert(capture, native) {
           ...captureContents && typeof object(args).description === "string" ? { intent: string(object(args).description).slice(0, 1024) } : {},
           ...result?.exit_code !== undefined ? { exit_code: result.exit_code, outcome: result.terminal_status } : {},
           ...incomplete ? { incomplete: true } : { is_error: Boolean(failed) },
-          ...!result && outcome.kind ? { outcome: string(outcome.kind) } : {}
+          ...!result && outcome.kind ? { outcome: string(outcome.kind) } : {},
+          ...toolOutputAnnotations(results.get(string(d.call_id))?.output, captureContents)
         });
         if (tool) {
           tools.set(string(d.call_id), tool);
@@ -1876,7 +1894,8 @@ function convert(capture, native) {
           name,
           ...call ? {
             call_id: string(call.call_id),
-            ...captureContents ? toolArgumentAnnotations(args, true) : {}
+            ...captureContents ? toolArgumentAnnotations(args, true) : {},
+            ...toolOutputAnnotations(results.get(string(call.call_id))?.output, captureContents)
           } : {},
           ...task.end ? { is_error: Boolean(task.error) } : { incomplete: true }
         });

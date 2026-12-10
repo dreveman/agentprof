@@ -185,7 +185,9 @@ The development converter also accepts the journal:
 ```
 
 By default recordings contain bounded prompt text and tool arguments; the raw
-journal can also contain tool output. Set `AGENTPROF_CAPTURE_CONTENTS=0` before
+journal can also contain tool output. Set `AGENTPROF_TOOL_OUTPUT_CHARS` (for
+example `4096`, at most 65,536) to also keep that many UTF-16 code units of each
+tool result in the trace; code-mode script spans keep no output. Set `AGENTPROF_CAPTURE_CONTENTS=0` before
 launching Codex (or the exec recorder) for a metadata-only new capture. This
 strips prompt and argument values and tool output **before** the persistent
 journal is written; recovery cannot restore them. Prompt lengths from hooks,
