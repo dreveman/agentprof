@@ -14,19 +14,63 @@ import {
 } from './agentprof_native_bar';
 import {inIOSApp, openTraceFiles} from './agentprof_open_trace';
 import {
-  closeSecondaryPane,
-  isOverviewCollapsed,
+  closeSecondaryPane as closeAgentprofSecondaryPane,
+  isOverviewCollapsed as isAgentprofOverviewCollapsed,
   isSplitSecondaryEnabled,
   isWideSplitViewport,
-  navigate,
+  navigate as navigateAgentprof,
   navigateHome,
-  setOverviewCollapsed,
+  setOverviewCollapsed as setAgentprofOverviewCollapsed,
 } from '../../plugins/dev.agentprof.Agentprof/navigation';
+import {
+  closeSecondaryPane as closePytorchSecondaryPane,
+  isOverviewCollapsed as isPytorchOverviewCollapsed,
+  navigate as navigatePytorch,
+  setOverviewCollapsed as setPytorchOverviewCollapsed,
+} from '../../plugins/org.pytorch.PyTorchProfiler/navigation';
 import {EXAMPLES} from '../../plugins/dev.agentprof.Agentprof/examples';
 import './agentprof_topbar.scss';
 
 const REPO = 'https://github.com/dreveman/agentprof';
-const OVERVIEW_COMMAND = 'dev.agentprof.Agentprof.OpenOverview';
+const AGENTPROF_OVERVIEW_COMMAND = 'dev.agentprof.Agentprof.OpenOverview';
+const PYTORCH_OVERVIEW_COMMAND = 'org.pytorch.PyTorchProfiler.OpenOverview';
+
+interface ActiveOverviewController {
+  readonly route: string;
+  readonly isCollapsed: () => boolean;
+  readonly setCollapsed: (collapsed: boolean) => void;
+  readonly closeSecondaryPane: (trace: NonNullable<App['trace']>) => void;
+  readonly navigate: (trace: NonNullable<App['trace']>, route: string) => void;
+}
+
+const AGENTPROF_OVERVIEW: ActiveOverviewController = {
+  route: '/agentprof',
+  isCollapsed: isAgentprofOverviewCollapsed,
+  setCollapsed: setAgentprofOverviewCollapsed,
+  closeSecondaryPane: closeAgentprofSecondaryPane,
+  navigate: navigateAgentprof,
+};
+
+const PYTORCH_OVERVIEW: ActiveOverviewController = {
+  route: '/pytorch',
+  isCollapsed: isPytorchOverviewCollapsed,
+  setCollapsed: setPytorchOverviewCollapsed,
+  closeSecondaryPane: closePytorchSecondaryPane,
+  navigate: navigatePytorch,
+};
+
+export function resolveActiveOverview(
+  trace: App['trace'],
+  page?: string,
+): ActiveOverviewController | undefined {
+  if (!trace) return undefined;
+  const hasAgentprof = trace.commands.hasCommand(AGENTPROF_OVERVIEW_COMMAND);
+  const hasPytorch = trace.commands.hasCommand(PYTORCH_OVERVIEW_COMMAND);
+  if (page === '/pytorch' && hasPytorch) return PYTORCH_OVERVIEW;
+  if (hasAgentprof) return AGENTPROF_OVERVIEW;
+  if (hasPytorch) return PYTORCH_OVERVIEW;
+  return undefined;
+}
 
 function getSidePanel(): {visible: boolean; currentTabUri?: string} | undefined {
   try {
@@ -43,14 +87,15 @@ function overviewState(app: App) {
   const isWide = isWideSplitViewport();
   const sidePanel = getSidePanel();
   const sidePanelOpen = !isWide && Boolean(sidePanel?.visible);
-  const hasOverview = Boolean(trace?.commands.hasCommand(OVERVIEW_COMMAND));
+  const overview = resolveActiveOverview(trace, page);
+  const hasOverview = overview !== undefined;
   const onWelcomePage = page === '' || page === '/';
   const overviewExpanded =
-    hasOverview &&
+    overview !== undefined &&
     !onWelcomePage &&
-    !isOverviewCollapsed() &&
+    !overview.isCollapsed() &&
     !sidePanelOpen &&
-    (page === '/agentprof' || (splitEnabled && isWide));
+    (page === overview.route || (splitEnabled && isWide));
   return {
     trace,
     page,
@@ -58,6 +103,7 @@ function overviewState(app: App) {
     isWide,
     sidePanel,
     sidePanelOpen,
+    overview,
     hasOverview,
     overviewExpanded,
   };
@@ -72,32 +118,39 @@ export function goHome(app: App): void {
 }
 
 function toggleOverviewFromBar(app: App): void {
-  const {trace, page, splitEnabled, isWide, sidePanel, overviewExpanded} =
-    overviewState(app);
-  if (!trace) return;
+  const {
+    trace,
+    page,
+    splitEnabled,
+    isWide,
+    sidePanel,
+    overview,
+    overviewExpanded,
+  } = overviewState(app);
+  if (!trace || !overview) return;
   if (!isWide && sidePanel?.visible) {
     sidePanel.visible = false;
-    setOverviewCollapsed(false);
-    if (page !== '/agentprof') {
-      closeSecondaryPane(trace);
+    overview.setCollapsed(false);
+    if (page !== overview.route) {
+      overview.closeSecondaryPane(trace);
     }
     return;
   }
   if (overviewExpanded) {
-    setOverviewCollapsed(true);
-    if (page === '/agentprof') {
-      navigate(trace, '/viewer');
+    overview.setCollapsed(true);
+    if (page === overview.route) {
+      overview.navigate(trace, '/viewer');
     }
   } else {
-    setOverviewCollapsed(false);
+    overview.setCollapsed(false);
     if (
       !splitEnabled ||
       !isWide ||
       page === '' ||
       page === '/' ||
-      page === '/agentprof'
+      page === overview.route
     ) {
-      closeSecondaryPane(trace);
+      overview.closeSecondaryPane(trace);
     }
   }
 }
@@ -152,10 +205,14 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
   private syncPaneCloseButtons(app: App): void {
     if (typeof document === 'undefined') return;
     const closePane = () => {
-      if (app.trace?.commands.hasCommand(OVERVIEW_COMMAND)) {
-        closeSecondaryPane(app.trace);
+      const overview = resolveActiveOverview(
+        app.trace,
+        app.getCurrentRoute().page,
+      );
+      if (app.trace && overview) {
+        overview.closeSecondaryPane(app.trace);
       } else if (app.trace) {
-        navigate(app.trace, '/viewer');
+        navigateAgentprof(app.trace, '/viewer');
       } else {
         navigateHome(app);
       }
@@ -208,8 +265,16 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
   }
 
   view({attrs: {app}}: m.CVnode<{app: App}>) {
-    const {trace, page, isWide, sidePanel, sidePanelOpen, hasOverview, overviewExpanded} =
-      overviewState(app);
+    const {
+      trace,
+      page,
+      isWide,
+      sidePanel,
+      sidePanelOpen,
+      overview,
+      hasOverview,
+      overviewExpanded,
+    } = overviewState(app);
     const theme = app.settings.get<string>('theme');
     const go = (route: string) => {
       if (!isWide && sidePanel?.visible) {
@@ -218,10 +283,12 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
       }
       if (trace) {
         if (page === route) {
-          if (hasOverview) closeSecondaryPane(trace);
-          else if (route !== '/viewer') navigate(trace, '/viewer');
+          if (overview) overview.closeSecondaryPane(trace);
+          else if (route !== '/viewer') navigateAgentprof(trace, '/viewer');
+        } else if (overview) {
+          overview.navigate(trace, route);
         } else {
-          navigate(trace, route);
+          navigateAgentprof(trace, route);
         }
       } else {
         if (page === route) navigateHome(app);
@@ -229,7 +296,8 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
       }
     };
     const closeRecording = () => {
-      setOverviewCollapsed(false);
+      setAgentprofOverviewCollapsed(false);
+      setPytorchOverviewCollapsed(false);
       app.closeCurrentTrace();
       navigateHome(app);
     };

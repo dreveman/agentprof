@@ -1290,6 +1290,32 @@ try {
   assert.ok(streamedTitle.includes('ios-streamed.pftrace'), `Streamed trace loaded (${streamedTitle})`);
   await iosPage.close();
 
+  // Verify PyTorch Profiler trace coexistence under Agent Profiler branding:
+  // importing a PyTorch Kineto trace opens /pytorch with its tabs, split
+  // Timeline navigation, and topbar Overview toggle while keeping AgentProf branding.
+  await page.setViewportSize({width: 1440, height: 1000});
+  await page.locator('input.trace_file').setInputFiles(resolve('artifacts/examples/pytorch-synthetic.pftrace'));
+  await page.waitForURL(/#!\/pytorch/, {timeout: 60000});
+  await page.getByRole('heading', {name: 'What happened in this recording?', exact: true}).waitFor({timeout: 60000});
+  assert.match(await page.title(), /Agent Profiler$/);
+  await page.getByText('NVIDIA H100', {exact: false}).first().waitFor();
+  await page.locator('.pf-pytorch-overview__tabs .pf-tab-strip__tab-title').getByText('Operators', {exact: true}).click();
+  await page.getByText('aten::mm', {exact: true}).first().waitFor();
+  await page.locator('.pf-pytorch-overview__tabs .pf-tab-strip__tab-title').getByText('Memory', {exact: true}).click();
+  await page.getByText('Peak usage by device', {exact: true}).waitFor();
+  await page.locator('.pf-pytorch-overview__tabs .pf-tab-strip__tab-title').getByText('Accelerator', {exact: true}).click();
+  await page.getByText('Device kernels', {exact: true}).waitFor();
+  await page.locator('.pf-pytorch-device-kernels-header').first().click();
+  await page.getByText('gemm_bf16', {exact: true}).first().waitFor();
+  await action('Timeline');
+  await page.waitForURL(/#!\/viewer/);
+  assert.equal(await page.locator('.pf-page-split__primary .pf-pytorch-overview').isVisible(), true,
+    'PyTorch Overview stays mounted in the left split pane alongside Timeline');
+  await nav().getByRole('button', {name: 'Overview', exact: true}).click();
+  await page.locator('.pf-pytorch-overview--collapsed').waitFor();
+  await nav().getByRole('button', {name: 'Overview', exact: true}).click();
+  await page.locator('.pf-pytorch-overview__tabs').waitFor();
+
   assert.deepEqual(errors, [], 'Browser reported JavaScript errors');
   console.log('PASS browser: real harness examples, recorded-file merge, overview, reload, model/tool drill-down, file import, narrow layout, session summaries, native process labels, context composition and filters across four harnesses, timeline links and older trace fallback');
 } catch (error) {

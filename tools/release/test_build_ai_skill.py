@@ -42,15 +42,17 @@ class ReleaseSkillTest(unittest.TestCase):
         skill, metadata = self.extract()
         self.assertEqual(REVISION, metadata["agentprof_revision"])
         self.assertEqual(EPOCH, metadata["build_epoch"])
-        for path in builder.OVERLAY.rglob("*"):
-            if path.is_file():
-                relative = path.relative_to(builder.OVERLAY)
-                self.assertEqual(
-                    builder.render_workflow_source(path, relative),
-                    (skill / "workflows/agentprof" / relative).read_bytes(),
-                )
-        for path in builder.STDLIB.rglob("*.sql"):
-            self.assertEqual(path.read_bytes(), (skill / "workflows/agentprof/stdlib" / path.relative_to(builder.STDLIB)).read_bytes())
+        for domain, overlay in builder.workflow_overlays():
+            for path in overlay.rglob("*"):
+                if path.is_file():
+                    relative = path.relative_to(overlay)
+                    self.assertEqual(
+                        builder.render_workflow_source(path, relative, domain=domain),
+                        (skill / f"workflows/{domain}" / relative).read_bytes(),
+                    )
+        for dest_prefix, src_root in builder.stdlib_packages():
+            for path in src_root.rglob("*.sql"):
+                self.assertEqual(path.read_bytes(), (skill / dest_prefix / path.relative_to(src_root)).read_bytes())
 
     def test_rebuild_is_byte_identical(self):
         second = builder.build(self.root / "second", REVISION, EPOCH)

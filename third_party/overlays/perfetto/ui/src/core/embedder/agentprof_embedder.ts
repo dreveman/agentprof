@@ -49,5 +49,6 @@ export class AgentprofEmbedder implements Embedder {
     'dev.perfetto.LlmProtocolGemini',
     'dev.perfetto.Intelletto',
     'dev.agentprof.Agentprof',
+    'org.pytorch.PyTorchProfiler',
   ];
 }

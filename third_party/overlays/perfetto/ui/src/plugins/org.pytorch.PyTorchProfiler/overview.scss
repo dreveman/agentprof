@@ -1,0 +1,2615 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The collapsed overview's width: in the iOS app, as wide as its vertical bar
+// (pytorch_profiler_native_bar.ts).
+$collapsed-width: var(--pf-pytorch-native-bar-width, 48px);
+
+.pf-page-split__primary:has(.pf-pytorch-overview--collapsed) {
+  flex: 0 0 $collapsed-width !important;
+  min-width: $collapsed-width !important;
+  max-width: $collapsed-width !important;
+  overflow: hidden;
+
+  + .pf-resize-handle {
+    display: none;
+  }
+
+  ~ .pf-page-split__secondary {
+    flex: 1 1 auto !important;
+    max-width: calc(100% - #{$collapsed-width}) !important;
+  }
+}
+
+.pf-pytorch-overview {
+  box-sizing: border-box;
+  min-height: 100%;
+  overflow: auto;
+  padding: 16px;
+  color: var(--pf-color-text);
+
+  &:not(.pf-pytorch-overview--collapsed) {
+    container-type: inline-size;
+    container-name: pytorch-overview;
+  }
+
+  &--collapsed {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: $collapsed-width;
+    height: 100%;
+    padding: 12px 6px;
+    border-right: 1px solid var(--pf-color-border);
+    background: var(--pf-color-background);
+    cursor: pointer;
+    user-select: none;
+    overflow: hidden;
+  }
+
+  &__collapsed-label {
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    flex-shrink: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--pf-color-text);
+  }
+
+  &__collapsed-banner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 0;
+    padding: 10px 4px;
+    background: var(--pf-color-background-secondary);
+    border-radius: 3px;
+    font-size: var(--pf-font-size-m);
+    color: var(--pf-color-text);
+    overflow: hidden;
+  }
+
+  &__collapsed-file {
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    min-height: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__inner {
+    width: 95%;
+    min-width: 328px;
+    max-width: 1400px;
+    margin: 0 auto;
+    background: var(--pf-color-background);
+    border-radius: 12px;
+    box-shadow: 0 2px 6px var(--pf-color-box-shadow);
+    overflow: hidden;
+  }
+  &__header {
+    padding: 24px 28px 20px;
+    border-bottom: 1px solid var(--pf-color-border);
+  }
+  &__toolbar,
+  &__selectors,
+  &__span-picker,
+  &__actions,
+  &__card-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  &__toolbar,
+  &__selectors,
+  &__span-picker,
+  &__actions {
+    flex-wrap: nowrap;
+  }
+  &__actions {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  &__baseline-banner {
+    margin-top: 10px;
+    margin-bottom: 0;
+
+    .pf-pytorch-span-accelerator-icons {
+      margin-inline-end: 6px;
+      vertical-align: middle;
+    }
+  }
+  &__baseline-hint {
+    margin: 10px 0 0;
+    color: var(--pf-color-text-muted);
+    font-size: var(--pf-font-size-s);
+  }
+  &__toolbar,
+  &__card-heading {
+    justify-content: space-between;
+    gap: 12px;
+  }
+  &__selectors {
+    gap: 16px;
+    min-width: 0;
+    h1 {
+      flex-shrink: 0;
+    }
+  }
+  &__span-picker {
+    gap: 8px;
+    min-width: 0;
+    label,
+    > span {
+      color: var(--pf-color-text-muted);
+      font-size: 12px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    label {
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    select {
+      appearance: none;
+      -webkit-appearance: none;
+      max-width: 100%;
+      min-width: 0;
+      padding: 2px 22px 2px 6px;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6' fill='none' stroke='%23333333' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1L5 5L9 1'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 7px center;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+
+      .pf-theme-provider--dark & {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6' fill='none' stroke='%23dce0e5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1L5 5L9 1'/%3E%3C/svg%3E");
+      }
+    }
+  }
+  &__span-trigger.pf-menu-item {
+    min-width: 0;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    border: 1px solid var(--pf-color-border);
+    border-radius: 4px;
+    padding: 3px 6px;
+  }
+  &__span-option {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  &__span-option-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  &__span-hardware {
+    color: var(--pf-color-text-muted);
+  }
+  &__span-item.pf-menu-item {
+    min-width: 0;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  &__banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+    padding: 8px 12px;
+    background: var(--pf-color-background-secondary);
+    border-radius: 3px;
+    overflow-wrap: anywhere;
+    font-size: var(--pf-font-size-m);
+
+    &--multi {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+
+      &:hover {
+        background: color-mix(
+          in srgb,
+          var(--pf-color-background-secondary),
+          var(--pf-color-text) 4%
+        );
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--pf-color-primary);
+        outline-offset: 1px;
+      }
+    }
+
+    &-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    &-primary {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &-count {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--pf-color-primary) 14%, transparent);
+      color: var(--pf-color-text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    &-chevron {
+      margin-left: auto;
+      color: var(--pf-color-text-muted);
+      flex-shrink: 0;
+    }
+
+    &-list {
+      margin: 0;
+      padding: 0 0 0 26px;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      color: var(--pf-color-text);
+
+      li {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+  }
+  &__tabs {
+    height: auto;
+    > .pf-tab-strip {
+      padding: 0 28px;
+      overflow-x: auto;
+      border-bottom: none;
+      box-shadow: inset 0 -1px var(--pf-color-border);
+    }
+    > .pf-tabs__content {
+      overflow: visible;
+    }
+  }
+  &__content {
+    padding: 20px 28px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  &__card-heading {
+    margin-bottom: 16px;
+  }
+  &__summary .pf-pytorch-workload__metrics {
+    margin-bottom: 0;
+  }
+  &__summary > .pf-pytorch-recording-waterfall,
+  &__summary > .pf-pytorch-inference-timeline {
+    margin-top: 16px;
+  }
+  .pf-pytorch-inference-timeline__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0;
+  }
+  .pf-pytorch-recording-waterfall {
+    &__header {
+      cursor: pointer;
+      user-select: none;
+    }
+
+    &__controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+  }
+  h1,
+  h2 {
+    margin: 0;
+    font-size: var(--pf-font-size-xxl);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+}
+
+.pf-pytorch-workload {
+  padding: 16px;
+
+  h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+  }
+
+  &__heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    > .pf-icon {
+      color: var(--pf-color-primary);
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+    }
+  }
+
+  &__header p {
+    margin: 8px 0 24px;
+    color: var(--pf-color-text-muted);
+  }
+
+  &__highlights {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 24px;
+    margin: 0;
+
+    > div {
+      padding: 12px 14px;
+      min-height: 92px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      background: color-mix(
+        in srgb,
+        var(--pf-color-primary) 5%,
+        var(--pf-color-background-secondary)
+      );
+      border: 1px solid
+        color-mix(in srgb, var(--pf-color-primary) 28%, var(--pf-color-border));
+      border-radius: 6px;
+    }
+
+    dt {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--pf-color-text-muted);
+
+      .pf-icon {
+        font-size: 15px;
+        color: var(--pf-color-primary);
+      }
+    }
+
+    dd {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  &__metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 24px;
+    margin: 0 0 24px;
+
+    > div {
+      padding: 12px;
+      min-height: 90px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      background: var(--pf-color-background-secondary);
+      border: 1px solid var(--pf-color-border);
+      border-radius: 4px;
+    }
+
+    dt {
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: var(--pf-color-text-muted);
+    }
+
+    dd {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  &__interval {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr) 100px;
+    align-items: center;
+    gap: 12px;
+    padding: 3px 0;
+  }
+
+  &__step {
+    justify-self: start;
+  }
+
+  &__bar-track {
+    height: 10px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--pf-color-primary) 10%, transparent);
+  }
+
+  &__bar {
+    height: 100%;
+    border-radius: 3px;
+    background: var(--pf-color-primary);
+  }
+
+  &__duration {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__scope,
+  &__message {
+    color: var(--pf-color-text-muted);
+    line-height: 1.5;
+  }
+
+  &__scope {
+    margin: 18px 0 0;
+    font-size: 12px;
+  }
+
+  &__activity {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--pf-color-border);
+    font-size: 12px;
+  }
+
+  &__activity-scope {
+    color: var(--pf-color-text-muted);
+  }
+}
+
+.pf-pytorch-context {
+  margin: 16px 0 0;
+  > div {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    gap: 12px;
+    padding: 7px 0;
+  }
+  dt {
+    color: var(--pf-color-text-muted);
+    font-size: 12px;
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.pf-pytorch-overview__summary {
+  > h2,
+  > .pf-pytorch-overview__card-heading {
+    margin-bottom: 8px;
+  }
+
+  > .pf-pytorch-workload__message {
+    margin: 0 0 14px;
+  }
+
+  .pf-pytorch-context {
+    margin-top: 8px;
+    > div {
+      padding: 3px 0;
+    }
+  }
+
+  .pf-pytorch-workload__scope {
+    margin-top: 8px;
+    line-height: 1.35;
+  }
+}
+
+.pf-pytorch-summary-accelerators {
+  .pf-pytorch-accelerator-list {
+    margin: 12px 0;
+  }
+
+  .pf-pytorch-workload__metrics--accelerator {
+    margin-top: 10px;
+    margin-bottom: 0;
+    gap: 14px;
+
+    > div {
+      padding: 8px 12px;
+      min-height: 60px;
+    }
+
+    dt {
+      margin-bottom: 4px;
+      font-size: 11px;
+    }
+
+    dd {
+      font-size: 20px;
+    }
+  }
+}
+
+.pf-pytorch-accelerator-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.pf-pytorch-accelerator-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px !important;
+}
+
+.pf-pytorch-device-kernels-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--pf-color-border);
+  cursor: pointer;
+
+  &__info {
+    min-width: 0;
+
+    .pf-pytorch-subheading {
+      margin: 0 0 2px;
+    }
+
+    .pf-pytorch-workload__message {
+      margin: 0;
+      font-size: 13px;
+    }
+  }
+}
+
+.pf-pytorch-span-menu .pf-menu {
+  max-width: min(32rem, 90vw);
+  max-height: min(24rem, 60vh);
+  overflow: auto;
+}
+
+.pf-pytorch-accelerator-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--pf-font-size-s);
+  font-weight: 500;
+  color: var(--pf-color-text);
+
+  &__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 18px;
+    flex-shrink: 0;
+    color: var(--pf-color-text);
+
+    &--nvidia {
+      height: 22px;
+    }
+
+    &--amd {
+      height: 13px;
+    }
+
+    svg,
+    img {
+      width: auto;
+      height: 100%;
+      display: block;
+    }
+  }
+
+  &__count {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--pf-color-primary) 14%, transparent);
+    color: var(--pf-color-text);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.pf-pytorch-span-accelerator-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+
+  .pf-pytorch-accelerator-chip__icon {
+    height: 14px;
+
+    &--nvidia {
+      height: 16px;
+    }
+
+    &--amd {
+      height: 10px;
+    }
+
+    .pf-icon {
+      font-size: 14px;
+    }
+  }
+}
+
+.pf-pytorch-metric-box__value {
+  display: block;
+}
+
+.pf-pytorch-ranks {
+  .pf-pytorch-ranks-table {
+    > thead > tr > th:nth-child(2),
+    > tbody > .pf-pytorch-session-row > td:nth-child(2) {
+      text-align: left;
+    }
+
+    > thead > tr > th:nth-child(1) {
+      width: 18%;
+    }
+    > thead > tr > th:nth-child(2) {
+      width: 17%;
+    }
+    > thead > tr > th:nth-child(3) {
+      width: 12%;
+    }
+    > thead > tr > th:nth-child(4) {
+      width: 11%;
+    }
+    > thead > tr > th:nth-child(5) {
+      width: 12%;
+    }
+    > thead > tr > th:nth-child(6) {
+      width: 11%;
+    }
+    > thead > tr > th:nth-child(7) {
+      width: 15%;
+    }
+    > thead > tr > th:nth-child(8) {
+      width: 4%;
+    }
+  }
+}
+
+.pf-pytorch-rank-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pf-pytorch-rank-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+
+  &--straggler {
+    background: color-mix(
+      in srgb,
+      var(--pf-color-warning, #d89535) 18%,
+      transparent
+    );
+    color: var(--pf-color-warning, #d89535);
+  }
+}
+
+.pf-pytorch-rank-step-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.pf-pytorch-rank-delta {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--pf-color-text-muted);
+  font-variant-numeric: tabular-nums;
+
+  &--better {
+    color: #16a34a;
+  }
+
+  &--worse {
+    color: #dc2626;
+  }
+}
+
+.pf-pytorch-window-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  min-width: 120px;
+}
+
+.pf-pytorch-spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  width: 100%;
+  max-width: 140px;
+  height: 22px;
+
+  &__bar {
+    flex: 1 1 0;
+    min-width: 0;
+    background: var(--pf-color-accent, var(--pf-color-primary));
+    border-radius: 1px;
+  }
+}
+
+.pf-pytorch-pe-grid-section {
+  &__toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+
+  &__controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--pf-color-text-muted);
+    }
+  }
+
+  &__stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    font-size: 12px;
+    color: var(--pf-color-text-muted);
+    font-variant-numeric: tabular-nums;
+
+    strong {
+      color: var(--pf-color-text);
+      font-weight: 600;
+    }
+  }
+}
+
+.pf-pytorch-pe-grid {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  min-width: 640px;
+}
+
+.pf-pytorch-pe-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--pf-color-border);
+  border-radius: 5px;
+  color: var(--pf-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+
+  &:hover {
+    border-color: var(--pf-color-primary);
+  }
+
+  &--max {
+    border-color: color-mix(
+      in srgb,
+      var(--pf-color-primary) 55%,
+      var(--pf-color-border)
+    );
+  }
+
+  &--selected {
+    border-color: var(--pf-color-primary);
+    box-shadow: 0 0 0 1.5px var(--pf-color-primary);
+  }
+
+  &__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  &__coord {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--pf-color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__tag {
+    padding: 0 4px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--pf-color-primary) 22%, transparent);
+    color: var(--pf-color-primary);
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  &__value {
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+  }
+
+  &__sub {
+    font-size: 10px;
+    color: var(--pf-color-text-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__track {
+    margin-top: 3px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--pf-color-background);
+    overflow: hidden;
+  }
+
+  &__fill {
+    height: 100%;
+    background: var(--pf-color-primary);
+    border-radius: 2px;
+  }
+}
+
+.pf-pytorch-pe-inspector {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--pf-color-border);
+  border-radius: 5px;
+  background: var(--pf-color-background-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-pytorch-cudagraph-section {
+  margin-top: 10px;
+}
+
+.pf-pytorch-cudagraph {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+
+  &__toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  &__filters,
+  &__zoom {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  &__search {
+    min-width: 240px;
+    padding: 5px 10px;
+    border: 1px solid var(--pf-color-border);
+    border-radius: 4px;
+    background: var(--pf-color-background);
+    color: var(--pf-color-text);
+    font: inherit;
+    font-size: var(--pf-font-size-s);
+  }
+
+  &__minimap {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: flex-end;
+    gap: 1px;
+    height: 26px;
+    padding: 3px 4px;
+    border: 1px solid var(--pf-color-border);
+    border-radius: 4px;
+    background: var(--pf-color-background);
+    cursor: pointer;
+
+    &-bin {
+      flex: 1 1 0;
+      height: 100%;
+      display: flex;
+      align-items: flex-end;
+      opacity: 0.35;
+
+      &--active {
+        opacity: 1;
+      }
+    }
+
+    &-bar {
+      width: 100%;
+      background: var(--pf-color-primary);
+      border-radius: 1px;
+
+      &--critical {
+        background: var(--pf-color-warning, #d89535);
+      }
+    }
+
+    &-curtain {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: color-mix(
+        in srgb,
+        var(--pf-color-background) 68%,
+        transparent
+      );
+      pointer-events: none;
+    }
+
+    &-viewport {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-left: 1.5px solid var(--pf-color-primary);
+      border-right: 1.5px solid var(--pf-color-primary);
+      background: color-mix(in srgb, var(--pf-color-primary) 10%, transparent);
+      pointer-events: none;
+    }
+  }
+
+  &__canvas-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--pf-color-border);
+    border-radius: 6px;
+    background: var(--pf-color-background);
+    outline: none;
+
+    &:focus-visible {
+      border-color: var(--pf-color-primary);
+      box-shadow: 0 0 0 2px
+        color-mix(in srgb, var(--pf-color-primary) 28%, transparent);
+    }
+  }
+
+  &__svg {
+    display: block;
+    width: 100%;
+    min-width: 720px;
+    height: auto;
+  }
+
+  &__axis-label,
+  &__lane-label {
+    fill: var(--pf-color-text-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__lane-bg {
+    fill: var(--pf-color-background-secondary);
+  }
+
+  &__edge {
+    fill: none;
+    stroke: var(--pf-color-text-muted);
+    stroke-width: 1.25px;
+    opacity: 0.65;
+
+    &--inferred {
+      stroke-dasharray: 4 3;
+    }
+
+    &--cross {
+      stroke-width: 1.5px;
+      opacity: 0.85;
+    }
+
+    &--critical {
+      stroke: var(--pf-color-warning, #d89535);
+      stroke-width: 2px;
+      opacity: 1;
+    }
+  }
+
+  &__item {
+    cursor: pointer;
+
+    rect {
+      fill: var(--pf-color-primary);
+      stroke: var(--pf-color-background);
+      stroke-width: 1px;
+      opacity: 0.88;
+    }
+
+    &--collective rect {
+      fill: var(--pf-color-accent, #2e7d32);
+    }
+
+    &--critical rect {
+      fill: var(--pf-color-warning, #d89535);
+    }
+
+    &--cluster rect {
+      fill: color-mix(
+        in srgb,
+        var(--pf-color-primary) 55%,
+        var(--pf-color-background-secondary)
+      );
+      stroke: var(--pf-color-primary);
+      stroke-dasharray: 2 2;
+    }
+
+    &--selected rect {
+      stroke: var(--pf-color-text);
+      stroke-width: 2.5px;
+      opacity: 1;
+    }
+  }
+
+  &__node-label {
+    fill: #fff;
+    font-size: 10px;
+    font-weight: 600;
+    pointer-events: none;
+  }
+
+  &__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    font-size: var(--pf-font-size-s);
+    color: var(--pf-color-text-muted);
+
+    span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    i {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+    }
+  }
+
+  &__keyhint {
+    margin-left: auto;
+    font-family: var(--pf-font-monospace, var(--pf-font-family-monospace));
+    font-size: 11px;
+  }
+
+  &__swatch {
+    &--compute {
+      background: var(--pf-color-primary);
+    }
+    &--collective {
+      background: var(--pf-color-accent, #2e7d32);
+    }
+    &--critical {
+      background: var(--pf-color-warning, #d89535);
+    }
+    &--cluster {
+      background: color-mix(
+        in srgb,
+        var(--pf-color-primary) 55%,
+        var(--pf-color-background-secondary)
+      );
+      border: 1px dashed var(--pf-color-primary);
+    }
+  }
+
+  &__inspector {
+    padding: 12px 14px;
+    border: 1px solid var(--pf-color-border);
+    border-radius: 6px;
+    background: var(--pf-color-background);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    &-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    &-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1 1 0;
+      overflow: hidden;
+
+      strong,
+      .pf-pytorch-rank-badge {
+        flex-shrink: 0;
+      }
+    }
+  }
+
+  &__neighbors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+
+    .pf-button {
+      max-width: 100%;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+
+      > .pf-button__label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+  }
+}
+
+.pf-pytorch-metric-box__headline {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pf-pytorch-cellbar--stacked.pf-pytorch-metric-box__bar {
+  margin-top: 6px;
+  margin-left: 0;
+  max-width: none;
+  gap: 4px;
+}
+
+.pf-pytorch-metric-box__sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pf-color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-pytorch-functions,
+.pf-pytorch-operators,
+.pf-pytorch-kernels,
+.pf-pytorch-tensors,
+.pf-pytorch-memory,
+.pf-pytorch-ranks,
+.pf-pytorch-cudagraph-section,
+.pf-pytorch-workload-table-wrap {
+  overflow-x: auto;
+  min-width: 0;
+
+  .pf-pytorch-session-table {
+    width: 100%;
+    min-width: 600px;
+    table-layout: auto;
+    border-collapse: collapse;
+    font-size: var(--pf-font-size-s);
+
+    > thead > tr > th,
+    > tbody > .pf-pytorch-session-row > td {
+      padding: 6px 8px;
+      text-align: right;
+      border-bottom: 1px solid var(--pf-color-border);
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+
+    > thead > tr > th {
+      font-weight: 500;
+      color: var(--pf-color-text-muted);
+
+      &.pf-pytorch-sortable {
+        cursor: pointer;
+        user-select: none;
+
+        &:hover {
+          color: var(--pf-color-text);
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--pf-color-primary);
+          outline-offset: -2px;
+        }
+      }
+
+      &.pf-pytorch-sortable--active {
+        color: var(--pf-color-text);
+        font-weight: 600;
+      }
+
+      &[aria-sort="descending"] .pf-pytorch-sortable__label::after {
+        content: " ↓";
+      }
+
+      &[aria-sort="ascending"] .pf-pytorch-sortable__label::after {
+        content: " ↑";
+      }
+    }
+
+    > thead > tr > th:first-child,
+    > tbody > .pf-pytorch-session-row > td:first-child {
+      width: 34%;
+      max-width: 0;
+      padding-left: 6px;
+      text-align: left;
+    }
+
+    > thead > tr > th:nth-child(2),
+    > tbody > .pf-pytorch-session-row > td:nth-child(2) {
+      width: 15%;
+    }
+
+    > thead > tr > th:last-child:empty,
+    > tbody > .pf-pytorch-session-row > td[data-label=""] {
+      width: 38px;
+      padding-right: 4px;
+    }
+
+    > tbody > .pf-pytorch-session-row {
+      cursor: pointer;
+
+      &:hover {
+        background: var(--pf-color-background-secondary);
+      }
+
+      &--expanded {
+        background: var(--pf-color-background-secondary);
+
+        > td {
+          border-bottom: 0;
+        }
+
+        &:hover {
+          background: color-mix(
+            in srgb,
+            var(--pf-color-background-secondary),
+            var(--pf-color-text) 6%
+          );
+        }
+      }
+    }
+
+    > tbody > .pf-pytorch-session-expanded > td {
+      max-width: 0;
+      padding: 12px 16px 18px;
+      background: var(--pf-color-background-secondary);
+      border-bottom: 1px solid var(--pf-color-border);
+      text-align: left;
+    }
+
+    &--subagents {
+      > tbody > .pf-pytorch-session-row:hover,
+      > tbody > .pf-pytorch-session-row--expanded,
+      > tbody > .pf-pytorch-session-expanded > td {
+        background: color-mix(
+          in srgb,
+          var(--pf-color-background-secondary),
+          var(--pf-color-text) 6%
+        );
+      }
+
+      > tbody > .pf-pytorch-session-row--expanded:hover {
+        background: color-mix(
+          in srgb,
+          var(--pf-color-background-secondary),
+          var(--pf-color-text) 12%
+        );
+      }
+    }
+  }
+}
+
+.pf-pytorch-session-name {
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+}
+
+.pf-pytorch-operator-name-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pf-pytorch-timeline-link {
+  flex: none;
+  color: var(--pf-color-text-muted);
+}
+
+.pf-pytorch-session-row--focused {
+  box-shadow: inset 3px 0 0 var(--pf-color-primary);
+}
+
+.pf-pytorch-prompt-link {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  padding-left: 0;
+  white-space: nowrap;
+  text-align: left;
+
+  > .pf-button__label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  > .pf-right-icon {
+    flex: none;
+  }
+}
+
+.pf-pytorch-copyable-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+
+  &__text {
+    font-family: var(--pf-font-monospace, var(--pf-font-family-monospace));
+    font-size: var(--pf-font-size-s);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: text;
+  }
+}
+
+.pf-pytorch-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--pf-color-text-muted);
+  cursor: pointer;
+
+  svg {
+    width: 12px;
+    height: 12px;
+    display: block;
+  }
+
+  &:hover {
+    color: var(--pf-color-text);
+    background: color-mix(in srgb, var(--pf-color-text) 8%, transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--pf-color-primary);
+    outline-offset: 1px;
+  }
+}
+
+.pf-pytorch-cellbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 100px;
+
+  &--stacked {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    width: 100%;
+    min-width: 0;
+    max-width: 130px;
+    margin-left: auto;
+  }
+
+  &__track {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    height: 8px;
+    background: var(--pf-color-background);
+    border: 1px solid var(--pf-color-border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  &__fill {
+    height: 100%;
+    background: var(--pf-color-accent, var(--pf-color-primary));
+
+    &--baseline {
+      background: #22c55e;
+    }
+  }
+
+  &__pct {
+    flex: 0 0 auto;
+    text-align: right;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.pf-pytorch-session-details {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+  margin-bottom: 16px;
+
+  .pf-pytorch-cellbar--stacked {
+    margin-left: 0;
+  }
+}
+
+.pf-pytorch-session-fact {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+
+  &__value {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+
+    code {
+      font-family: var(--pf-font-monospace);
+      font-size: var(--pf-font-size-s);
+      user-select: text;
+    }
+  }
+}
+
+.pf-pytorch-label {
+  font-size: var(--pf-font-size-s);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--pf-color-text-muted);
+}
+
+.pf-pytorch-subheading {
+  margin: 18px 0 8px;
+  font-size: var(--pf-font-size-l);
+  font-weight: 600;
+}
+
+.pf-pytorch-function {
+  &__empty {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--pf-color-text-muted);
+  }
+
+  &__more {
+    margin-top: 6px;
+  }
+}
+
+.pf-pytorch-waterfall {
+  --pf-pytorch-wf-op: var(--pf-color-primary);
+  --pf-pytorch-wf-fn: #3979e8;
+  --pf-pytorch-wf-kernel: #18a389;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--pf-color-background);
+  border: 1px solid var(--pf-color-border);
+  border-radius: 6px;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    .pf-pytorch-subheading {
+      margin: 0;
+    }
+  }
+
+  &__window {
+    font-size: 12px;
+    color: var(--pf-color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__activity {
+    height: 8px;
+    display: flex;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--pf-color-border);
+
+    &--operator {
+      background: var(--pf-pytorch-wf-op);
+    }
+
+    &--kernel {
+      background: var(--pf-pytorch-wf-kernel);
+    }
+
+    &--overlap {
+      background: repeating-linear-gradient(
+        45deg,
+        var(--pf-pytorch-wf-op) 0 3px,
+        var(--pf-pytorch-wf-kernel) 3px 6px
+      );
+    }
+
+    &--gap {
+      background: var(--pf-color-border);
+    }
+  }
+
+  &__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 12px;
+    color: var(--pf-color-text-muted);
+
+    i {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 5px;
+    }
+  }
+
+  &__dot--operator {
+    background: var(--pf-pytorch-wf-op);
+  }
+
+  &__dot--kernel {
+    background: var(--pf-pytorch-wf-kernel);
+  }
+
+  &__dot--overlap {
+    background: repeating-linear-gradient(
+      45deg,
+      var(--pf-pytorch-wf-op) 0 3px,
+      var(--pf-pytorch-wf-kernel) 3px 6px
+    );
+  }
+
+  &__dot--gap {
+    background: var(--pf-color-border);
+  }
+
+  &__axis {
+    display: flex;
+    justify-content: space-between;
+    margin: 2px 92px 0 42%;
+    font-size: 11px;
+    color: var(--pf-color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__row {
+    display: grid;
+    grid-template-columns: minmax(0, 42%) minmax(0, 1fr) 80px;
+    gap: 12px;
+    align-items: center;
+    min-width: 0;
+
+    &--expandable {
+      cursor: pointer;
+    }
+  }
+
+  &__label {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    box-sizing: border-box;
+
+    .pf-button {
+      max-width: 100%;
+      text-align: left;
+      justify-content: flex-start;
+      padding-left: 0;
+    }
+  }
+
+  &__track {
+    height: 14px;
+    background: var(--pf-color-background-secondary);
+    border-radius: 3px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  &__bar {
+    position: absolute;
+    height: 100%;
+    border-radius: 2px;
+    min-width: 2px;
+
+    &--function {
+      background: var(--pf-pytorch-wf-fn);
+    }
+
+    &--operator {
+      background: var(--pf-pytorch-wf-op);
+    }
+
+    &--kernel {
+      background: var(--pf-pytorch-wf-kernel);
+    }
+
+    &--point {
+      width: 2px;
+      transform: translateX(-1px);
+    }
+  }
+
+  &__duration {
+    text-align: right;
+    font-size: 12px;
+    color: var(--pf-color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__note {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--pf-color-text-muted);
+  }
+}
+
+.pf-pytorch-memory {
+  &__controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 8px;
+
+    .pf-pytorch-subheading {
+      margin: 0;
+    }
+  }
+
+  &__device-picker {
+    font-size: 12px;
+    color: var(--pf-color-text-muted);
+
+    select {
+      padding: 4px 8px;
+      border: 1px solid var(--pf-color-border);
+      border-radius: 4px;
+      background: var(--pf-color-background);
+      color: var(--pf-color-text);
+      font: inherit;
+    }
+  }
+
+  &__chart {
+    width: 100%;
+    height: auto;
+    display: block;
+    overflow: hidden;
+    background: var(--pf-color-background-secondary);
+    border: 1px solid var(--pf-color-border);
+    border-radius: 6px;
+
+    text {
+      font-size: 12px;
+    }
+
+    g[role="button"] {
+      cursor: pointer;
+    }
+  }
+
+  &__selected {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 8px 12px;
+    background: var(--pf-color-background-secondary);
+    border: 1px solid var(--pf-color-border);
+    border-radius: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.pf-pytorch-baseline-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: var(--pf-color-background-secondary);
+  border-radius: 3px;
+  font-size: var(--pf-font-size-m);
+
+  &__swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    background: #22c55e;
+    flex: none;
+  }
+
+  &__text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.pf-pytorch-session-row--baseline {
+  box-shadow: inset 3px 0 0 #22c55e;
+}
+
+.pf-pytorch-kernel-detail-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  min-width: 0;
+
+  &__compare {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin: 0;
+  }
+}
+
+.pf-pytorch-kernel-sections {
+  margin-bottom: 16px;
+}
+
+.pf-pytorch-kernel-metric-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--pf-font-size-s);
+
+  caption {
+    text-align: left;
+    padding: 6px 0 8px;
+    color: var(--pf-color-text-muted);
+    font-size: 12px;
+  }
+
+  td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--pf-color-border);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  &__label {
+    width: 28%;
+    color: var(--pf-color-text-muted);
+
+    &--right {
+      border-left: 1px solid var(--pf-color-border);
+    }
+  }
+
+  &__value {
+    width: 22%;
+    text-align: right;
+  }
+}
+
+.pf-pytorch-metric-diff__delta {
+  color: var(--pf-color-text-muted);
+  font-size: 11px;
+
+  &--better {
+    color: #16a34a;
+  }
+
+  &--worse {
+    color: #dc2626;
+  }
+}
+
+.pf-pytorch-pct-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 90px;
+
+  &__track {
+    position: relative;
+    height: 7px;
+    background: color-mix(in srgb, #4ca0dc 18%, transparent);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  &__fill {
+    height: 100%;
+    background: #4ca0dc;
+  }
+
+  &__fill--baseline {
+    height: 100%;
+    background: #22c55e;
+  }
+
+  &__label {
+    font-size: 11px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.pf-pytorch-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  &--timings {
+    margin-top: 12px;
+    margin-bottom: 12px;
+  }
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    h2 {
+      margin: 0;
+    }
+  }
+
+  &__badge {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--pf-color-text-muted);
+    font-variant-numeric: tabular-nums;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--pf-color-background-secondary);
+    border: 1px solid var(--pf-color-border);
+  }
+
+  &__bar {
+    position: relative;
+    height: 8px;
+    background: color-mix(in srgb, #4ca0dc 18%, transparent);
+    border-radius: 4px;
+    overflow: hidden;
+
+    &--indeterminate .pf-pytorch-loading__fill {
+      width: 35%;
+      animation: pf-pytorch-loading-slide 1.2s ease-in-out infinite;
+    }
+  }
+
+  &__fill {
+    height: 100%;
+    background: #4ca0dc;
+    border-radius: 4px;
+    transition: width 120ms ease-out;
+  }
+
+  &__active {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--pf-color-background-secondary);
+    border: 1px solid var(--pf-color-border);
+  }
+
+  &__active-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+
+    strong {
+      font-size: 13px;
+    }
+
+    span {
+      font-size: 12px;
+      color: var(--pf-color-text-muted);
+    }
+  }
+
+  &__pulse {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #4ca0dc;
+    flex: none;
+    animation: pf-pytorch-loading-pulse 1s ease-in-out infinite;
+  }
+
+  &__steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  &__step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    font-size: 12px;
+    border: 1px solid transparent;
+
+    &--done {
+      .pf-icon {
+        color: #16a34a;
+      }
+    }
+
+    &--running {
+      background: var(--pf-color-background-secondary);
+      border-color: var(--pf-color-border);
+      font-weight: 500;
+    }
+
+    &--skipped,
+    &--pending {
+      color: var(--pf-color-text-muted);
+      opacity: 0.75;
+    }
+  }
+
+  &__step-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  &__step-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__step-detail {
+    font-size: 11px;
+    color: var(--pf-color-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__step-time {
+    flex: none;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--pf-color-text-muted);
+  }
+}
+
+.pf-pytorch-custom-card {
+  &__actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  &__sql {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--pf-color-border);
+    background: var(--pf-color-background-secondary);
+    font-family: var(--pf-font-monospace, var(--pf-font-family-monospace));
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  &__error {
+    color: var(--pf-color-danger, #dc2626);
+  }
+
+  &__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+
+    .pf-pytorch-function__more {
+      margin-top: 0;
+    }
+  }
+
+  &__summary {
+    font-size: 12px;
+    color: var(--pf-color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.pf-pytorch-custom-table-wrap {
+  .pf-pytorch-session-table.pf-pytorch-session-table--custom {
+    min-width: 100%;
+    width: 100%;
+    table-layout: auto;
+
+    > thead > tr > th,
+    > tbody > .pf-pytorch-session-row > td {
+      width: auto;
+      max-width: none;
+
+      &[data-align="left"] {
+        text-align: left;
+        max-width: 480px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      &[data-align="right"] {
+        text-align: right;
+        white-space: nowrap;
+      }
+    }
+
+    > tbody > .pf-pytorch-session-row:not([title]) {
+      cursor: default;
+    }
+
+    > thead > .pf-pytorch-custom-table__filters > th {
+      padding: 4px 6px 6px;
+      border-bottom: 1px solid var(--pf-color-border);
+      background: var(--pf-color-background);
+      font-weight: 400;
+    }
+  }
+}
+
+.pf-pytorch-custom-table {
+  &__filter-input {
+    width: 100%;
+    min-width: 72px;
+    box-sizing: border-box;
+    padding: 3px 6px;
+    border: 1px solid var(--pf-color-border);
+    border-radius: 4px;
+    background: var(--pf-color-background-secondary);
+    color: var(--pf-color-text);
+    font: inherit;
+    font-size: 11px;
+
+    &::placeholder {
+      color: var(--pf-color-text-muted);
+      opacity: 0.8;
+    }
+
+    &:focus {
+      outline: none;
+      border-color: var(--pf-color-primary);
+    }
+  }
+
+  &__empty > td {
+    padding: 16px 8px;
+    text-align: center;
+    color: var(--pf-color-text-muted);
+    border-bottom: 1px solid var(--pf-color-border);
+  }
+
+  &__primary-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  &__slice-icon {
+    font-size: 13px;
+    color: var(--pf-color-text-muted);
+  }
+}
+
+.pf-pytorch-workload .pf-pytorch-workload__interval.pf-pytorch-custom-bar-row {
+  grid-template-columns: minmax(90px, 180px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.pf-pytorch-custom-bar-row {
+  &__label {
+    font-size: var(--pf-font-size-s);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__tracks {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .pf-pytorch-workload__bar--baseline {
+    background: #22c55e;
+  }
+
+  .pf-pytorch-workload__duration {
+    white-space: nowrap;
+  }
+}
+
+@keyframes pf-pytorch-loading-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+@keyframes pf-pytorch-loading-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.85);
+  }
+}
+
+@mixin pytorch-overview-medium-tables {
+  .pf-pytorch-session-table:not(.pf-pytorch-session-table--custom) {
+    min-width: 0 !important;
+
+    &.pf-pytorch-ranks-table {
+      > thead > tr > th:nth-child(1),
+      > tbody > .pf-pytorch-session-row > td:nth-child(1) {
+        width: 22%;
+      }
+      > thead > tr > th:nth-child(2),
+      > tbody > .pf-pytorch-session-row > td:nth-child(2) {
+        width: 20%;
+      }
+      > thead > tr > th:nth-child(3) {
+        width: 16%;
+      }
+      > thead > tr > th:nth-child(5) {
+        width: 18%;
+      }
+      > thead > tr > th:nth-child(6) {
+        width: 18%;
+      }
+      > thead > tr > th:nth-child(8),
+      > tbody > .pf-pytorch-session-row > td:nth-child(8) {
+        width: 6%;
+      }
+    }
+
+    > thead > tr > th,
+    > tbody > .pf-pytorch-session-row > td {
+      &[data-label="P90"],
+      &[data-label="P95"],
+      &[data-label="P99"]:not(.pf-pytorch-workload-table *),
+      &[data-label="Std"],
+      &[data-label="Operators"],
+      &[data-label="Kernels"],
+      &[data-label="Compute kernels"],
+      &[data-label="Activity window"],
+      &[data-label="Input"],
+      &[data-label="Strides"],
+      &[data-label="Streams"],
+      &[data-label="P90 replay"],
+      &[data-label="P99 replay"],
+      &[data-label^="P90 / "],
+      &[data-label^="P99 / "],
+      &[data-label="Relative duration"] {
+        display: none;
+      }
+    }
+  }
+}
+
+@mixin pytorch-overview-narrow-tables {
+  .pf-pytorch-session-table:not(.pf-pytorch-session-table--custom) {
+    &.pf-pytorch-ranks-table {
+      > thead > tr > th:nth-child(1),
+      > tbody > .pf-pytorch-session-row > td:nth-child(1) {
+        width: 25%;
+      }
+      > thead > tr > th:nth-child(2),
+      > tbody > .pf-pytorch-session-row > td:nth-child(2) {
+        width: 30%;
+      }
+      > thead > tr > th:nth-child(3) {
+        width: 18%;
+      }
+      > thead > tr > th:nth-child(6) {
+        width: 21%;
+      }
+      > thead > tr > th:nth-child(8),
+      > tbody > .pf-pytorch-session-row > td:nth-child(8) {
+        width: 6%;
+      }
+    }
+
+    > thead > tr > th,
+    > tbody > .pf-pytorch-session-row > td {
+      &[data-label="Mean call"],
+      &[data-label="Mean time"],
+      &[data-label^="Mean / "],
+      &[data-label="Inclusive elapsed"],
+      &[data-label="Collective kernels"],
+      &[data-label="Call share"],
+      &[data-label="Total reserved"],
+      &[data-label="Kernels / replay"],
+      &[data-label="Self"],
+      &[data-label="Max"] {
+        display: none;
+      }
+    }
+  }
+}
+
+@media (max-width: 1150px) {
+  .pf-pytorch-overview {
+    @include pytorch-overview-medium-tables;
+  }
+}
+
+@container pytorch-overview (max-width: 1118px) {
+  @include pytorch-overview-medium-tables;
+}
+
+@media (max-width: 920px) {
+  .pf-pytorch-overview {
+    @include pytorch-overview-narrow-tables;
+  }
+}
+
+@container pytorch-overview (max-width: 888px) {
+  @include pytorch-overview-narrow-tables;
+}
+
+@mixin pytorch-overview-phone-layout {
+  .pf-pytorch-overview__inner {
+    width: 100%;
+  }
+
+  .pf-pytorch-overview__header,
+  .pf-pytorch-overview__content {
+    padding: 16px;
+  }
+
+  .pf-pytorch-overview__tabs > .pf-tab-strip {
+    padding-inline: 10px;
+  }
+
+  .pf-pytorch-workload {
+    padding: 16px;
+
+    .pf-pytorch-workload__highlights,
+    .pf-pytorch-workload__metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .pf-pytorch-workload__interval {
+      grid-template-columns: 66px minmax(0, 1fr) 80px;
+      gap: 8px;
+    }
+  }
+
+  .pf-pytorch-session-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pf-pytorch-waterfall {
+    .pf-pytorch-waterfall__axis {
+      margin-left: 0;
+      margin-right: 88px;
+    }
+
+    .pf-pytorch-waterfall__row {
+      grid-template-columns: minmax(0, 1fr) 80px;
+      gap: 4px 8px;
+    }
+
+    .pf-pytorch-waterfall__label {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .pf-pytorch-overview__toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .pf-pytorch-overview__selectors {
+    flex-wrap: nowrap;
+    gap: 8px;
+    flex: 1 1 0;
+    min-width: 0;
+
+    h1 {
+      flex-shrink: 0;
+    }
+  }
+
+  .pf-pytorch-overview__span-picker {
+    flex-wrap: nowrap;
+    flex: 1 1 0;
+    min-width: 0;
+
+    label,
+    > span {
+      display: none;
+    }
+
+    select,
+    .pf-pytorch-overview__span-trigger {
+      width: 100%;
+      min-width: 0;
+    }
+  }
+
+  .pf-pytorch-overview__card-heading {
+    flex-wrap: nowrap;
+
+    h2 {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+
+    > .pf-button {
+      flex-shrink: 0;
+    }
+  }
+
+  .pf-pytorch-overview__actions > .pf-button,
+  .pf-pytorch-overview__card-heading > .pf-button,
+  .pf-pytorch-device-kernels-header > .pf-button,
+  .pf-pytorch-baseline-banner > .pf-button,
+  .pf-pytorch-cudagraph__inspector-header > .pf-button {
+    padding: 4px 6px;
+    min-width: 0;
+
+    .pf-button__label {
+      display: none;
+    }
+
+    .pf-left-icon,
+    .pf-right-icon {
+      margin: 0;
+    }
+  }
+
+  .pf-pytorch-overview__tabs > .pf-tab-strip {
+    .pf-tab-strip__tab {
+      padding-inline: 10px;
+
+      .pf-tab-strip__tab-title {
+        display: none;
+      }
+    }
+  }
+
+  .pf-pytorch-session-table:not(.pf-pytorch-session-table--custom) {
+    min-width: 0 !important;
+
+    > thead > tr > th,
+    > tbody > .pf-pytorch-session-row > td {
+      padding: 6px 4px;
+    }
+
+    > thead > tr > th:first-child,
+    > tbody > .pf-pytorch-session-row > td:first-child {
+      width: 48%;
+    }
+
+    > thead > tr > th:last-child:empty,
+    > tbody > .pf-pytorch-session-row > td[data-label=""] {
+      width: 30px;
+      padding-right: 2px;
+    }
+
+    &.pf-pytorch-ranks-table {
+      > thead > tr > th:nth-child(1),
+      > tbody > .pf-pytorch-session-row > td:nth-child(1) {
+        width: 44%;
+      }
+
+      > thead > tr > th:nth-child(3) {
+        width: 22%;
+      }
+
+      > thead > tr > th:nth-child(6) {
+        width: 24%;
+      }
+
+      > thead > tr > th:nth-child(8),
+      > tbody > .pf-pytorch-session-row > td:nth-child(8) {
+        width: 10%;
+      }
+    }
+
+    > thead > tr > th,
+    > tbody > .pf-pytorch-session-row > td {
+      &[data-label="Span share"],
+      &[data-label="Self share"],
+      &[data-label="Compute share"],
+      &[data-label="Inclusive elapsed"],
+      &[data-label="Mean call"],
+      &[data-label="Mean time"],
+      &[data-label^="Mean / "],
+      &[data-label="P90"],
+      &[data-label="P95"],
+      &[data-label="P99"],
+      &[data-label^="P90 / "],
+      &[data-label^="P99 / "],
+      &[data-label="Std"],
+      &[data-label="Max"],
+      &[data-label="Operators"],
+      &[data-label="Kernels"],
+      &[data-label="Accelerator"],
+      &[data-label="Compute kernels"],
+      &[data-label="Collective kernels"],
+      &[data-label="Activity window"],
+      &[data-label="Input"],
+      &[data-label="Strides"],
+      &[data-label="Call share"],
+      &[data-label="Total reserved"],
+      &[data-label="Time"],
+      &[data-label="Kernels / replay"],
+      &[data-label="Streams"],
+      &[data-label="P90 replay"],
+      &[data-label="P99 replay"],
+      &[data-label="Self"],
+      &[data-label="Relative duration"] {
+        display: none;
+      }
+    }
+  }
+}
+
+@media (max-width: 720px) {
+  .pf-pytorch-overview {
+    padding: 8px;
+    @include pytorch-overview-phone-layout;
+  }
+}
+
+@container pytorch-overview (max-width: 688px) {
+  @include pytorch-overview-phone-layout;
+}
+
+.pf-pytorch-inference__phase {
+  margin-bottom: 8px;
+}
