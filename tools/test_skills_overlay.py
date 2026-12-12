@@ -25,12 +25,14 @@ class OverlayTest(unittest.TestCase):
         self.checkout = self.root / "checkout"
         self.overlays = self.root / "overlays"
         self.skills = self.root / "ai/skills/dev.agentprof/workflows"
+        self.pytorch_skills = self.root / "ai/skills/org.pytorch/workflows"
         self.stdlib = self.root / "stdlib"
         self.workflow = self.skills / "agentprof/run.md"
         self.workflow.parent.mkdir(parents=True)
         self.workflow.write_text("# AgentProf\n")
         self.patcher = patch.multiple(manager, CHECKOUT=self.checkout,
                                       OVERLAYS=self.overlays, SKILL_WORKFLOWS=self.skills,
+                                      PYTORCH_SKILL_WORKFLOWS=self.pytorch_skills,
                                       STDLIB=self.stdlib, OUT=self.checkout / "out/agentprof")
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
@@ -140,32 +142,36 @@ class PackagedSkillTest(unittest.TestCase):
             )
             skill_builder = importlib.util.module_from_spec(skill_builder_spec)
             skill_builder_spec.loader.exec_module(skill_builder)
-            for path in sorted(source.rglob("*")):
-                if path.is_file():
-                    relative = path.relative_to(source)
-                    self.assertEqual(
-                        skill_builder.render_workflow_source(path, relative),
-                        (skill / "workflows/agentprof" / relative).read_bytes(),
-                    )
-            stdlib = ROOT / "stdlib"
-            sql_files = sorted(stdlib.rglob("*.sql"))
-            self.assertGreaterEqual(len(sql_files), 8)
-            for path in sql_files:
-                relative = path.relative_to(stdlib)
-                self.assertEqual(path.read_bytes(),
-                                 (skill / "workflows/agentprof/stdlib" / relative).read_bytes())
-            pages = sorted(source.glob("*.md"))
-            self.assertEqual(7, len(pages))
             router = (skill / "SKILL.md").read_text()
-            for page in pages:
-                self.assertIn(f"$SKILL_ROOT/workflows/agentprof/{page.name}", router)
-                packaged_page = skill / "workflows/agentprof" / page.name
-                text = packaged_page.read_text()
-                self.assertNotIn("\x00", text)
-                self.assertTrue(text.startswith("# "))
-                self.assertNotIn("---\nname:", text)
-                for target in re.findall(r"\$SKILL_ROOT/([\w./-]+)", text):
-                    self.assertTrue((skill / target).exists(), target)
+            for domain, source, expected_pages in (
+                ("agentprof", ROOT / "ai/skills/dev.agentprof/workflows/agentprof", 7),
+                ("pytorch", ROOT / "ai/skills/org.pytorch/workflows/pytorch", 6),
+            ):
+                for path in sorted(source.rglob("*")):
+                    if path.is_file():
+                        relative = path.relative_to(source)
+                        self.assertEqual(
+                            skill_builder.render_workflow_source(path, relative, domain=domain),
+                            (skill / f"workflows/{domain}" / relative).read_bytes(),
+                        )
+                pages = sorted(source.glob("*.md"))
+                self.assertEqual(expected_pages, len(pages))
+                for page in pages:
+                    self.assertIn(f"$SKILL_ROOT/workflows/{domain}/{page.name}", router)
+                    packaged_page = skill / f"workflows/{domain}" / page.name
+                    text = packaged_page.read_text()
+                    self.assertNotIn("\x00", text)
+                    self.assertTrue(text.startswith("# "))
+                    self.assertNotIn("---\nname:", text)
+                    for target in re.findall(r"\$SKILL_ROOT/([\w./-]+)", text):
+                        self.assertTrue((skill / target).exists(), target)
+            for dest_prefix, src_root in skill_builder.stdlib_packages():
+                sql_files = sorted(src_root.rglob("*.sql"))
+                self.assertGreaterEqual(len(sql_files), 8)
+                for path in sql_files:
+                    relative = path.relative_to(src_root)
+                    self.assertEqual(path.read_bytes(),
+                                     (skill / dest_prefix / relative).read_bytes())
 
 
 class CaptureWorkflowTest(unittest.TestCase):

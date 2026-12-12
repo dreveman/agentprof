@@ -21,9 +21,24 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 CHECKOUT = ROOT / "third_party/src/perfetto"
 OVERLAY = ROOT / "ai/skills/dev.agentprof/workflows/agentprof"
+PYTORCH_OVERLAY = ROOT / "ai/skills/org.pytorch/workflows/pytorch"
 STDLIB = ROOT / "stdlib"
 ARCHIVE = "agentprof-ai-skill.zip"
 PROVENANCE = "AGENTPROF_RELEASE.json"
+
+
+def workflow_overlays():
+    return (
+        ("agentprof", OVERLAY),
+        ("pytorch", PYTORCH_OVERLAY),
+    )
+
+
+def stdlib_packages():
+    return (
+        ("workflows/agentprof/stdlib/dev", STDLIB / "dev"),
+        ("workflows/pytorch/stdlib/org", STDLIB / "org"),
+    )
 
 
 def digest(data):
@@ -77,7 +92,7 @@ def write_archive(skill, archive, metadata):
     return checksum
 
 
-def render_workflow_source(source, relative):
+def render_workflow_source(source, relative, domain="agentprof"):
     """Expected packaged bytes for an overlay workflow file after RFC-0052 rendering."""
     if source.suffix != ".md":
         return source.read_bytes()
@@ -93,7 +108,7 @@ def render_workflow_source(source, relative):
     if not related:
         return body.encode("utf-8")
     parent = relative.parent.as_posix()
-    prefix = f"workflows/agentprof/{parent}/" if parent != "." else "workflows/agentprof/"
+    prefix = f"workflows/{domain}/{parent}/" if parent != "." else f"workflows/{domain}/"
     lines = [
         f"- {when}: [{PurePosixPath(path).name}]($SKILL_ROOT/{prefix}{path})\n"
         for path, when in related
@@ -137,25 +152,27 @@ def extract_verified(archive, destination):
                                    wrapper, metadata["perfetto_version"])
     if metadata != expected_metadata:
         raise ValueError("release provenance mismatch")
-    for source in sorted(OVERLAY.rglob("*")):
-        if not source.is_file():
-            continue
-        relative = source.relative_to(OVERLAY)
-        packaged = skill / "workflows/agentprof" / relative
-        expected_bytes = render_workflow_source(source, relative)
-        if not packaged.is_file() or packaged.read_bytes() != expected_bytes:
-            raise ValueError(f"workflow export mismatch: {relative}")
-        if source.suffix == ".md":
-            if f"$SKILL_ROOT/workflows/agentprof/{relative.as_posix()}" not in router:
-                raise ValueError(f"missing workflow route: {relative}")
-            for target in re.findall(r"\$SKILL_ROOT/([\w./-]+)", packaged.read_text(encoding="utf-8")):
-                if not ((skill / target).is_file() or (skill / target).is_dir()):
-                    raise ValueError(f"missing workflow resource: {target}")
-    for source in sorted(STDLIB.rglob("*.sql")):
-        relative = source.relative_to(STDLIB)
-        packaged = skill / "workflows/agentprof/stdlib" / relative
-        if not packaged.is_file() or packaged.read_bytes() != source.read_bytes():
-            raise ValueError(f"stdlib export mismatch: {relative}")
+    for domain, overlay in workflow_overlays():
+        for source in sorted(overlay.rglob("*")):
+            if not source.is_file():
+                continue
+            relative = source.relative_to(overlay)
+            packaged = skill / f"workflows/{domain}" / relative
+            expected_bytes = render_workflow_source(source, relative, domain=domain)
+            if not packaged.is_file() or packaged.read_bytes() != expected_bytes:
+                raise ValueError(f"workflow export mismatch: {domain}/{relative}")
+            if source.suffix == ".md":
+                if f"$SKILL_ROOT/workflows/{domain}/{relative.as_posix()}" not in router:
+                    raise ValueError(f"missing workflow route: {domain}/{relative}")
+                for target in re.findall(r"\$SKILL_ROOT/([\w./-]+)", packaged.read_text(encoding="utf-8")):
+                    if not ((skill / target).is_file() or (skill / target).is_dir()):
+                        raise ValueError(f"missing workflow resource: {target}")
+    for dest_prefix, src_root in stdlib_packages():
+        for source in sorted(src_root.rglob("*.sql")):
+            relative = source.relative_to(src_root)
+            packaged = skill / dest_prefix / relative
+            if not packaged.is_file() or packaged.read_bytes() != source.read_bytes():
+                raise ValueError(f"stdlib export mismatch: {dest_prefix}/{relative}")
     return skill, metadata
 
 
@@ -183,9 +200,11 @@ def verify_runtime(skill, metadata):
         socket = root / "trace.sock"
         log = root / "server.log"
         pkg_dir = skill / "workflows/agentprof/stdlib/dev/agentprof"
+        pytorch_pkg_dir = skill / "workflows/pytorch/stdlib/org/pytorch"
         with log.open("w") as output:
             server = subprocess.Popen([str(wrapper), "server", "unix", "--path", str(socket),
                                        "--add-sql-package", f"{pkg_dir}@dev.agentprof",
+                                       "--add-sql-package", f"{pytorch_pkg_dir}@org.pytorch",
                                        "--idle-timeout", "60s", str(trace)],
                                       stdout=output, stderr=output)
             try:
@@ -198,7 +217,9 @@ def verify_runtime(skill, metadata):
                                 "INCLUDE PERFETTO MODULE dev.agentprof.captures; "
                                 "INCLUDE PERFETTO MODULE dev.agentprof.activity; "
                                 "INCLUDE PERFETTO MODULE dev.agentprof.turns; "
-                                "SELECT * FROM dev_agentprof_inventory;"],
+                                "INCLUDE PERFETTO MODULE org.pytorch.spans; "
+                                "SELECT * FROM dev_agentprof_inventory; "
+                                "SELECT * FROM org_pytorch_spans;"],
                                check=True, capture_output=True, timeout=60)
             finally:
                 if server.poll() is None:

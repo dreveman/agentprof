@@ -17,6 +17,7 @@ CHECKOUT = ROOT / "third_party/src/perfetto"
 OVERLAYS = ROOT / "third_party/overlays/perfetto"
 PATCHES = ROOT / "third_party/patches/perfetto"
 SKILL_WORKFLOWS = ROOT / "ai/skills/dev.agentprof/workflows"
+PYTORCH_SKILL_WORKFLOWS = ROOT / "ai/skills/org.pytorch/workflows"
 STDLIB = ROOT / "stdlib"
 OUT = CHECKOUT / "out/agentprof"
 NATIVE_OUT = CHECKOUT / "out/agentprof-native"
@@ -25,9 +26,12 @@ NATIVE_OUT = CHECKOUT / "out/agentprof-native"
 def overlay_files():
     roots = ((OVERLAYS, Path(".")),
              (SKILL_WORKFLOWS, Path("ai/skills/perfetto/workflows")),
-             (STDLIB, Path("ai/skills/perfetto/workflows/agentprof/stdlib")))
+             (PYTORCH_SKILL_WORKFLOWS, Path("ai/skills/perfetto/workflows")),
+             (STDLIB / "dev", Path("ai/skills/perfetto/workflows/agentprof/stdlib/dev")),
+             (STDLIB / "org", Path("ai/skills/perfetto/workflows/pytorch/stdlib/org")))
     files = [(source, prefix / source.relative_to(root))
              for root, prefix in roots
+             if root.is_dir()
              for source in sorted(root.rglob("*")) if source.is_file()]
     destinations = [relative for _, relative in files]
     if len(set(destinations)) != len(destinations):

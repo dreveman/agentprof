@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Sat, 14 Nov 2026 12:12:09 -0800
-Subject: [PATCH 12/18] ui: Allow embedders to disable service worker and hide
+Subject: [PATCH 12/19] ui: Allow embedders to disable service worker and hide
  side-panel toggle
 
 ---

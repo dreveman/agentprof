@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Fri, 4 Dec 2026 07:24:14 -0800
-Subject: [PATCH 13/18] ui: Keep primary split page stable once initial page is
+Subject: [PATCH 13/19] ui: Keep primary split page stable once initial page is
  resolved
 
 Use trace.initialPage.getWinner() for primaryPage as soon as onTraceLoad
