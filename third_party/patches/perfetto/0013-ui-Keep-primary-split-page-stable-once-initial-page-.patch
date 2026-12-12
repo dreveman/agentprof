@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Fri, 4 Dec 2026 07:24:14 -0800
-Subject: [PATCH 13/13] ui: Keep primary split page stable once initial page is
+Subject: [PATCH 13/14] ui: Keep primary split page stable once initial page is
  resolved
 
 Use trace.initialPage.getWinner() for primaryPage as soon as onTraceLoad
@@ -14,10 +14,10 @@ and remounting it inside .pf-page-split once isLoadingTrace flips false.
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/ui/src/frontend/ui_main.ts b/ui/src/frontend/ui_main.ts
-index e79e380ccb..ebba9b7628 100644
+index 918d7d80bd..e94eee4466 100644
 --- a/ui/src/frontend/ui_main.ts
 +++ b/ui/src/frontend/ui_main.ts
-@@ -73,8 +73,9 @@ export class UiMain implements m.ClassComponent {
+@@ -75,8 +75,9 @@ export class UiMain implements m.ClassComponent {
        (window.innerWidth || SPLIT_VIEWPORT_MIN_WIDTH_PX) >=
          SPLIT_VIEWPORT_MIN_WIDTH_PX;
      const primaryPage =

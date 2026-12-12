@@ -155,6 +155,7 @@ function baselineReferenceSample(
   if (isLatest) return {sample: base.samples.at(-1), label: 'Baseline'};
   const relT = Math.max(0, n(selected.ts) - curStart);
   let match = base.samples[0];
+  if (!match) return {label: 'Baseline'};
   for (const candidate of base.samples) {
     if (n(candidate.ts) - base.start <= relT) match = candidate;
     else break;
@@ -254,7 +255,8 @@ export class ContextView implements m.ClassComponent<Attrs> {
     const x = (ts: SqlValue | undefined) => xRel(n(ts) - start);
     const y = (tokens: number) => 175 - tokens / max * 155;
     const steps = (rows: Row[], field: string, origin = start) => rows.flatMap((s, i) => {
-      const right = i + 1 < rows.length ? xRel(n(rows[i + 1].ts) - origin) : xRel(n(s.ts) - origin);
+      const next = rows[i + 1];
+      const right = next !== undefined ? xRel(n(next.ts) - origin) : xRel(n(s.ts) - origin);
       return [`${xRel(n(s.ts) - origin)},${y(n(s[field]))}`, `${right},${y(n(s[field]))}`];
     }).join(' ');
     const keys = [...new Set(samples.flatMap(s => Object.keys(categories(s))))];
@@ -263,7 +265,8 @@ export class ContextView implements m.ClassComponent<Attrs> {
       for (const [i, s] of samples.entries()) {
         const values = categories(s), below = keys.slice(0, keys.indexOf(key)).reduce((sum, k) => sum + (values[k] ?? 0), 0);
         const left = samples.length === 1 ? 40 : x(s.ts);
-        const right = samples.length === 1 ? 960 : i + 1 < samples.length ? x(samples[i + 1].ts) : x(s.ts);
+        const next = samples[i + 1];
+        const right = samples.length === 1 ? 960 : next !== undefined ? x(next.ts) : x(s.ts);
         upper.push(`${left},${y(below + (values[key] ?? 0))}`, `${right},${y(below + (values[key] ?? 0))}`);
         lower.unshift(`${right},${y(below)}`, `${left},${y(below)}`);
       }

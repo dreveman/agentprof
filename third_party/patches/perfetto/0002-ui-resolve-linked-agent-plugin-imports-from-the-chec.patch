@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Fri, 25 Sep 2026 16:00:10 -0400
-Subject: [PATCH 02/13] ui: resolve linked agent plugin imports from the
+Subject: [PATCH 02/14] ui: resolve linked agent plugin imports from the
  checkout
 
 ---
@@ -9,10 +9,10 @@ Subject: [PATCH 02/13] ui: resolve linked agent plugin imports from the
  1 file changed, 22 insertions(+)
 
 diff --git a/ui/vite.config.mjs b/ui/vite.config.mjs
-index a95587e807..8a2029822d 100644
+index 5c0ffa3f02..f4a57172c2 100644
 --- a/ui/vite.config.mjs
 +++ b/ui/vite.config.mjs
-@@ -457,6 +457,27 @@ const BUNDLE_CONFIGS = {
+@@ -458,6 +458,27 @@ const BUNDLE_CONFIGS = {
  // frontend index.html drives the module graph.
  const BUNDLE = process.env.BUNDLE;
  
@@ -40,7 +40,7 @@ index a95587e807..8a2029822d 100644
  export default defineConfig(({command}) => {
    const isBuild = command === 'build';
    if (isBuild && !BUNDLE) {
-@@ -483,6 +504,7 @@ export default defineConfig(({command}) => {
+@@ -484,6 +505,7 @@ export default defineConfig(({command}) => {
      // magic "publicDir" handling so it doesn't try to serve it at /.
      publicDir: false,
      plugins: [

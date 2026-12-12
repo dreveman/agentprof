@@ -188,6 +188,7 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
 
   oncreate({dom, attrs: {app}}: m.CVnodeDOM<{app: App}>) {
     this.observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
       const width = Math.floor(entry.contentRect.width);
       if (width > 0 && width !== this.width) {
         this.width = width;

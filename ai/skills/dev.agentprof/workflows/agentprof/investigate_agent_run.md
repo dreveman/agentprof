@@ -1,11 +1,15 @@
+---
+requires: [query]
+related:
+  - path: capture_an_agent_run.md
+    when: No recording yet, or install the recording integrations
+---
 # Investigate an AgentProf run
 
 Use this workflow for “why was the agent slow?” or an unfamiliar AgentProf trace.
 It analyzes existing recordings from Pi, Claude Code, Codex and Muse. It does not
 launch a harness, call a model, record a session or upload a trace. If there is
-no recording yet, first use
-[capture a run]($SKILL_ROOT/workflows/agentprof/capture_an_agent_run.md) and
-return here once it verifies the artifact.
+no recording yet, capture one first and return here once the artifact is verified.
 
 If the trace is not already loaded, follow
 [querying.md]($SKILL_ROOT/infra-references/querying.md) first and start the warm

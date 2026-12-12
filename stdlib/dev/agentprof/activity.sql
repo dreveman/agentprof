@@ -109,8 +109,7 @@ SELECT
   (
     SELECT COUNT(DISTINCT COALESCE(t.machine_id, 0))
     FROM track AS t
-    JOIN dev_agentprof_track_process AS p
-      ON p.track_id = t.id
+    JOIN dev_agentprof_track_process AS p ON p.track_id = t.id
     WHERE
       p.capture_id IN (SELECT capture_id FROM dev_agentprof_slices)
   ) AS machines,
@@ -192,9 +191,7 @@ SELECT
   (w.ts - w.start_ts) / 1e6 AS offset_ms,
   COALESCE(MAX(a.tools), 0) AS tools
 FROM windows AS w
-LEFT JOIN dev_agentprof_activity AS a
-  ON a.ts < w.end_ts
-  AND a.ts + a.dur > w.ts
+LEFT JOIN dev_agentprof_activity AS a ON a.ts < w.end_ts AND a.ts + a.dur > w.ts
 WHERE
   w.ts IS NOT NULL
 GROUP BY

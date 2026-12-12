@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Sat, 14 Nov 2026 12:12:09 -0800
-Subject: [PATCH 12/13] ui: Allow embedders to disable service worker and hide
+Subject: [PATCH 12/14] ui: Allow embedders to disable service worker and hide
  side-panel toggle
 
 ---
@@ -12,19 +12,19 @@ Subject: [PATCH 12/13] ui: Allow embedders to disable service worker and hide
  4 files changed, 16 insertions(+), 3 deletions(-)
 
 diff --git a/ui/src/core/app_impl.ts b/ui/src/core/app_impl.ts
-index 8a8b088b75..a6833d7c25 100644
+index 74c3dab510..6146cff27f 100644
 --- a/ui/src/core/app_impl.ts
 +++ b/ui/src/core/app_impl.ts
-@@ -84,7 +84,7 @@ export class AppImpl implements App {
+@@ -107,7 +107,7 @@ export class AppImpl implements App {
    readonly sidePanel = new SidePanelManagerImpl();
    readonly perfDebugging = new PerfManager();
    readonly analytics: AnalyticsInternal;
 -  readonly serviceWorkerController = new ServiceWorkerController();
 +  readonly serviceWorkerController: ServiceWorkerController;
    readonly taskTracker = new TaskTrackerImpl();
+   readonly skills = new SkillManagerImpl(createBuiltinSkillSource());
    httpRpc = {
-     newEngineMode: 'USE_HTTP_RPC_IF_AVAILABLE' as NewEngineMode,
-@@ -155,6 +155,9 @@ export class AppImpl implements App {
+@@ -179,6 +179,9 @@ export class AppImpl implements App {
        self.location !== undefined &&
        self.location.search.indexOf('testing=1') >= 0;
      this.embedder = createEmbedder();
@@ -74,12 +74,12 @@ index 98bf30e23a..b56fb3bea7 100644
  
      if (!('serviceWorker' in navigator)) return; // Not supported.
 diff --git a/ui/src/frontend/topbar.ts b/ui/src/frontend/topbar.ts
-index a324bd9393..b282035969 100644
+index 40ce5fc37c..d52ac78cc7 100644
 --- a/ui/src/frontend/topbar.ts
 +++ b/ui/src/frontend/topbar.ts
-@@ -109,8 +109,10 @@ export class Topbar implements m.ClassComponent<TopbarAttrs> {
-       '.pf-topbar',
+@@ -112,8 +112,10 @@ export class Topbar implements m.ClassComponent<TopbarAttrs> {
        {
+         [OWNER_ATTRIBUTE]: CORE_OWNER,
          className: classNames(
 -          !app.sidebar.visible && 'pf-topbar--hide-sidebar',
            topbar !== undefined && 'pf-topbar--navigation',
@@ -89,8 +89,8 @@ index a324bd9393..b282035969 100644
          ),
        },
        topbar && m('.pf-topbar__navigation', m(topbar.navigation, {app})),
-@@ -119,7 +121,7 @@ export class Topbar implements m.ClassComponent<TopbarAttrs> {
-         '.pf-topbar__right',
+@@ -125,7 +127,7 @@ export class Topbar implements m.ClassComponent<TopbarAttrs> {
+         {[OWNER_ATTRIBUTE]: CORE_OWNER},
          topbar && m(topbar.actions, {app}),
          trace && m(TraceErrorIcon, {trace}),
 -        renderSidePanelToggle(app.sidePanel),

@@ -1,33 +1,33 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Sat, 14 Nov 2026 12:11:06 -0800
-Subject: [PATCH 10/13] ui: Support opening secondary pages in a split pane
+Subject: [PATCH 10/14] ui: Support opening secondary pages in a split pane
  alongside primary page
 
 ---
- ui/src/core/page_manager.ts          | 122 +++++++++++++++++++++++++--
- ui/src/core/page_manager_unittest.ts | 112 ++++++++++++++++++++++++
+ ui/src/core/page_manager.ts          | 130 +++++++++++++++++++++++++--
+ ui/src/core/page_manager_unittest.ts | 112 +++++++++++++++++++++++
  ui/src/frontend/index.ts             |  12 +++
  ui/src/frontend/ui_main.scss         |  17 ++++
  ui/src/frontend/ui_main.ts           |  25 +++++-
- 5 files changed, 278 insertions(+), 10 deletions(-)
+ 5 files changed, 287 insertions(+), 9 deletions(-)
  create mode 100644 ui/src/core/page_manager_unittest.ts
 
 diff --git a/ui/src/core/page_manager.ts b/ui/src/core/page_manager.ts
-index 02f4e68162..df4b250fee 100644
+index 517c4b057f..9a540d5cf9 100644
 --- a/ui/src/core/page_manager.ts
 +++ b/ui/src/core/page_manager.ts
-@@ -19,6 +19,9 @@ import type {PageHandler, PageManager} from '../public/page';
- import type {Analytics} from '../public/analytics';
+@@ -20,6 +20,9 @@ import type {Analytics} from '../public/analytics';
  import {Router} from './router';
  import {Gate} from '../base/mithril_utils';
+ import {withOwner} from '../base/owner_attribute';
 +import {ResizeHandle} from '../widgets/resize_handle';
 +
 +const MIN_SPLIT_PANE_PX = 360;
  
- export class PageManagerImpl implements PageManager {
-   private readonly registry = new Registry<PageHandler>((x) => x.route);
-@@ -29,6 +32,8 @@ export class PageManagerImpl implements PageManager {
+ // A page and the content it rendered.
+ interface RenderedPage {
+@@ -36,6 +39,8 @@ export class PageManagerImpl implements PageManager {
    // Track the current page for analytics - log when it changes
    private currentPage: string | undefined;
    private readonly analytics: Analytics;
@@ -36,7 +36,7 @@ index 02f4e68162..df4b250fee 100644
  
    constructor(analytics: Analytics) {
      this.analytics = analytics;
-@@ -42,8 +47,18 @@ export class PageManagerImpl implements PageManager {
+@@ -49,8 +54,18 @@ export class PageManagerImpl implements PageManager {
    }
  
    // Called by index.ts upon the main frame redraw callback.
@@ -56,8 +56,8 @@ index 02f4e68162..df4b250fee 100644
  
      // Log page changes to analytics
      if (this.currentPage !== route.page) {
-@@ -51,8 +66,17 @@ export class PageManagerImpl implements PageManager {
-       setTimeout(() => this.analytics.logEvent('User Actions', route.page), 0);
+@@ -61,8 +76,17 @@ export class PageManagerImpl implements PageManager {
+       );
      }
  
 -    this.previousPages.set(route.page, {
@@ -76,7 +76,7 @@ index 02f4e68162..df4b250fee 100644
        subpage: route.subpage,
      });
  
-@@ -61,18 +85,98 @@ export class PageManagerImpl implements PageManager {
+@@ -71,24 +95,114 @@ export class PageManagerImpl implements PageManager {
      // scrolling position is retained between page flips, which can be handy
      // when quickly switching between pages that have long scrolling content
      // such as the timeline page.
@@ -89,17 +89,22 @@ index 02f4e68162..df4b250fee 100644
          // is not loaded, fall back on the default route.
          const renderedPage =
            maybeRenderedPage ?? ensureExists(this.renderPageForRoute('/', ''));
--        return [key, renderedPage];
+         return [key, renderedPage] as const;
 -      })
--      .map(([key, page]) => {
--        return m(Gate, {open: key === route.page}, page);
-+        return [key, renderedPage] as const;
+-      .map(([key, {handler, content}]) => {
 +      },
 +    );
 +
 +    if (!useSplitContainer) {
-+      return entries.map(([key, page]) => {
-+        return m(Gate, {key, open: key === activePage}, page);
++      return entries.map(([key, {handler, content}]) => {
+         // Label the page with the owner of the page that was rendered (the
+         // home page, if the route fell back on it).
+         return m(
+           Gate,
+-          {open: key === route.page},
++          {key, open: key === activePage},
+           withOwner(handler.pluginId, content),
+         );
        });
 +    }
 +
@@ -139,7 +144,13 @@ index 02f4e68162..df4b250fee 100644
 +        },
 +        entries
 +          .filter(([key]) => key === primaryPage)
-+          .map(([key, page]) => m(Gate, {key, open: showPrimary}, page)),
++          .map(([key, {handler, content}]) =>
++            m(
++              Gate,
++              {key, open: showPrimary},
++              withOwner(handler.pluginId, content),
++            ),
++          ),
 +      ),
 +      isSplitOpen &&
 +        m(ResizeHandle, {
@@ -173,8 +184,12 @@ index 02f4e68162..df4b250fee 100644
 +          },
 +          entries
 +            .filter(([key]) => key !== primaryPage)
-+            .map(([key, page]) =>
-+              m(Gate, {key, open: key === activePage}, page),
++            .map(([key, {handler, content}]) =>
++              m(
++                Gate,
++                {key, open: key === activePage},
++                withOwner(handler.pluginId, content),
++              ),
 +            ),
 +        ),
 +    );
@@ -300,10 +315,10 @@ index 0000000000..9fdc115c51
 +  expect(openGateTexts).toEqual(['Timeline']);
 +});
 diff --git a/ui/src/frontend/index.ts b/ui/src/frontend/index.ts
-index 21a749b8cb..24f6b0f06f 100644
+index f55307fa01..ab3ce4bc73 100644
 --- a/ui/src/frontend/index.ts
 +++ b/ui/src/frontend/index.ts
-@@ -379,6 +379,18 @@ function onCssLoaded(app: AppImpl) {
+@@ -413,6 +413,18 @@ function onCssLoaded(app: AppImpl) {
      defaultValue: 'light',
    } as const);
  
@@ -348,10 +363,10 @@ index c322306fa5..294b78660b 100644
 +  }
 +}
 diff --git a/ui/src/frontend/ui_main.ts b/ui/src/frontend/ui_main.ts
-index cdc4e2d43d..e79e380ccb 100644
+index 1f37067b41..918d7d80bd 100644
 --- a/ui/src/frontend/ui_main.ts
 +++ b/ui/src/frontend/ui_main.ts
-@@ -37,7 +37,11 @@ const APP_TITLE = document.title || 'Perfetto UI';
+@@ -39,7 +39,11 @@ const APP_TITLE = document.title || 'Perfetto UI';
  
  // This components gets destroyed and recreated every time the current trace
  // changes. Note that in the beginning the current trace is undefined.
@@ -363,7 +378,7 @@ index cdc4e2d43d..e79e380ccb 100644
    // This function is invoked once per trace.
    constructor() {
      const app = AppImpl.instance;
-@@ -62,6 +66,17 @@ export class UiMain implements m.ClassComponent {
+@@ -64,6 +68,17 @@ export class UiMain implements m.ClassComponent {
        (trace?.engine.numRequestsPending ?? 0) > 0 ||
        taskTracker.hasPendingTasks();
  
@@ -381,8 +396,8 @@ index cdc4e2d43d..e79e380ccb 100644
      return m('main.pf-ui-main', [
        m(Sidebar, {app}),
        m(Topbar, {trace}),
-@@ -73,7 +88,10 @@ export class UiMain implements m.ClassComponent {
-         '.pf-ui-main__page-container',
+@@ -79,7 +94,10 @@ export class UiMain implements m.ClassComponent {
+         {[OWNER_ATTRIBUTE]: CORE_OWNER},
          m(SidePanelContainer, {
            sidePanelMgr: app.sidePanel,
 -          pageContent: app.pages.renderPageForCurrentRoute(),
@@ -393,7 +408,7 @@ index cdc4e2d43d..e79e380ccb 100644
          }),
        ),
        m(CookieConsent),
-@@ -85,5 +103,10 @@ export class UiMain implements m.ClassComponent {
+@@ -93,5 +111,10 @@ export class UiMain implements m.ClassComponent {
  
    oncreate({dom}: m.VnodeDOM) {
      initCssConstants(dom);

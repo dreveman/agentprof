@@ -1,3 +1,6 @@
+---
+requires: [query]
+---
 # Analyze AgentProf context pressure
 
 Use for context growth, model-window pressure, composition changes and compaction.

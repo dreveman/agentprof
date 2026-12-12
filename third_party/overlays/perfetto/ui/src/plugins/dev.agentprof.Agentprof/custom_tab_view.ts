@@ -138,6 +138,7 @@ function extractMetricsFromCard(card: CustomCardState): ReadonlyArray<{
     });
   }
   const curRow = res.rows[0];
+  if (!curRow) return [];
   const baseRow = res.rows.length > 1 ? res.rows[1] : undefined;
   return cols.map((col) => {
     const spec = colSpecByName.get(col);

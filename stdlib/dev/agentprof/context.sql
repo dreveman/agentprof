@@ -208,12 +208,8 @@ SELECT
       s.capture_id = r.capture_id
   ) AS retained_changes
 FROM dev_agentprof_capture_runs AS r
-LEFT JOIN ranked_desc AS c
-  ON c.capture_id = r.capture_id
-  AND c.rank = 1
-LEFT JOIN ranked_asc AS b
-  ON b.capture_id = r.capture_id
-  AND b.rank = 1
+LEFT JOIN ranked_desc AS c ON c.capture_id = r.capture_id AND c.rank = 1
+LEFT JOIN ranked_asc AS b ON b.capture_id = r.capture_id AND b.rank = 1
 ORDER BY
   r.start_ts,
   r.capture_id;
@@ -249,8 +245,7 @@ SELECT
   r.session,
   r.context_window_tokens AS window_tokens
 FROM counter AS c
-JOIN dev_agentprof_counter_tracks AS t
-  ON t.id = c.track_id
+JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
 JOIN dev_agentprof_capture_hierarchy AS h USING (capture_id)
 JOIN dev_agentprof_capture_runs AS r USING (capture_id)
 WHERE

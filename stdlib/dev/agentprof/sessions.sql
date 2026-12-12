@@ -92,8 +92,7 @@ WITH RECURSIVE
     UNION
     SELECT a.capture_id, p.parent_capture_id
     FROM ancestors AS a
-    JOIN _dev_agentprof_capture_parents AS p
-      ON p.capture_id = a.ancestor_id
+    JOIN _dev_agentprof_capture_parents AS p ON p.capture_id = a.ancestor_id
   ),
   roots AS (
     SELECT a.capture_id, MIN(a.ancestor_id) AS root_capture_id
@@ -163,8 +162,7 @@ FROM dev_agentprof_slices AS s
 JOIN dev_agentprof_capture_hierarchy AS h USING (capture_id)
 LEFT JOIN processes AS p USING (upid)
 LEFT JOIN sessions AS a USING (session)
-LEFT JOIN dev_agentprof_captures AS c
-  ON c.capture_id = s.capture_id
+LEFT JOIN dev_agentprof_captures AS c ON c.capture_id = s.capture_id
 GROUP BY
   s.track_id,
   s.capture_id
@@ -195,10 +193,8 @@ SELECT
   dst.ts AS to_ts,
   (dst.ts - (src.ts + MAX(src.dur, 0))) / 1e6 AS lag_ms
 FROM flow AS f
-JOIN dev_agentprof_slices AS src
-  ON src.id = f.slice_out
-JOIN dev_agentprof_slices AS dst
-  ON dst.id = f.slice_in
+JOIN dev_agentprof_slices AS src ON src.id = f.slice_out
+JOIN dev_agentprof_slices AS dst ON dst.id = f.slice_in
 WHERE
   src.capture_id != dst.capture_id
 ORDER BY
@@ -256,8 +252,7 @@ SELECT
   END AS round_trip_ms
 FROM dev_agentprof_capture_runs AS c
 JOIN dev_agentprof_capture_hierarchy AS h USING (capture_id)
-LEFT JOIN dev_agentprof_capture_runs AS p
-  ON p.capture_id = h.parent_capture_id
+LEFT JOIN dev_agentprof_capture_runs AS p ON p.capture_id = h.parent_capture_id
 LEFT JOIN spawns AS sp USING (capture_id)
 LEFT JOIN returns AS ret USING (capture_id)
 ORDER BY
@@ -453,9 +448,7 @@ SELECT
 FROM totals AS t
 JOIN owner_runs AS r USING (capture_id)
 JOIN configuration AS c USING (capture_id)
-LEFT JOIN prompts AS p
-  ON p.capture_id = t.capture_id
-  AND p.prompt_number = 1
+LEFT JOIN prompts AS p ON p.capture_id = t.capture_id AND p.prompt_number = 1
 LEFT JOIN token_rates USING (capture_id)
 LEFT JOIN model_busy USING (capture_id)
 ORDER BY
@@ -594,9 +587,7 @@ FROM dev_agentprof_capture_runs AS s
 JOIN dev_agentprof_capture_hierarchy AS h USING (capture_id)
 LEFT JOIN configuration AS c USING (capture_id)
 LEFT JOIN roles AS r USING (capture_id)
-LEFT JOIN prompts AS p
-  ON p.capture_id = s.capture_id
-  AND p.prompt_number = 1
+LEFT JOIN prompts AS p ON p.capture_id = s.capture_id AND p.prompt_number = 1
 LEFT JOIN token_rates USING (capture_id)
 LEFT JOIN model_busy USING (capture_id)
 ORDER BY

@@ -248,7 +248,9 @@ export class CustomTabStore {
     const cards: CustomCardState[] = [];
     const seenCardIds = new Set<string>();
     for (let i = 0; i < opts.cards.length; i++) {
-      const nextCard = await buildCardState(engine, opts.cards[i], `card-${i + 1}`);
+      const cardInput = opts.cards[i];
+      if (!cardInput) continue;
+      const nextCard = await buildCardState(engine, cardInput, `card-${i + 1}`);
       let uniqueId = nextCard.id;
       if (seenCardIds.has(uniqueId)) uniqueId = `${uniqueId}-${i + 1}`;
       seenCardIds.add(uniqueId);
@@ -414,15 +416,23 @@ export function resolveColumnSpecs(
   }
   for (let i = 0; i < columns.length; i++) {
     const col = columns[i];
+    if (col === undefined) continue;
+    const positionalSpec = specs.length === columns.length ? specs[i] : undefined;
     const match =
       byExact.get(col) ??
       byLower.get(col.toLowerCase()) ??
-      (specs.length === columns.length
+      (positionalSpec !== undefined
         ? {
-            ...specs[i],
+            ...positionalSpec,
             name: col,
-            format: specs[i].format !== undefined ? normalizeColumnFormat(specs[i].format) : undefined,
-            polarity: specs[i].polarity !== undefined ? normalizePolarity(specs[i].polarity) : undefined,
+            format:
+              positionalSpec.format !== undefined
+                ? normalizeColumnFormat(positionalSpec.format)
+                : undefined,
+            polarity:
+              positionalSpec.polarity !== undefined
+                ? normalizePolarity(positionalSpec.polarity)
+                : undefined,
           }
         : undefined);
     if (match !== undefined) map.set(col, match);
@@ -592,7 +602,7 @@ export function matchesColumnFilter(
   if (trimmed === '') return true;
   const opMatch = trimmed.match(/^(>=|<=|!=|<>|>|<|=)\s*(.+)$/);
   if (opMatch) {
-    const [, op, rhsText] = opMatch;
+    const [, op, rhsText = ''] = opMatch;
     const rhsTrimmed = rhsText.trim();
     const rhsNum = Number(rhsTrimmed.replace(/,/g, ''));
     if (typeof rawValue === 'number' && rhsTrimmed !== '' && Number.isFinite(rhsNum)) {

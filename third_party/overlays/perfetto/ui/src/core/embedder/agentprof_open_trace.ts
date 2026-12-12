@@ -173,7 +173,10 @@ function createResponseTraceStream(response: Response): {
 }
 
 export function registerHostOpenTrace(app: {
-  openTraceFromStream(stream: HostTraceStream, title?: string): Promise<unknown>;
+  openTraceFromStream(
+    stream: HostTraceStream,
+    opts?: {readonly title?: string},
+  ): Promise<unknown>;
 }): void {
   const host = getAgentprofHost<OpenTraceHost>();
   if (host?.platform !== 'ios') return;
@@ -189,6 +192,6 @@ export function registerHostOpenTrace(app: {
     const {stream, bytesTotal} = createResponseTraceStream(response);
     const title =
       bytesTotal > 0 ? `${label} (${Math.ceil(bytesTotal / 1e6)} MB)` : label;
-    await app.openTraceFromStream(stream, title);
+    await app.openTraceFromStream(stream, {title});
   };
 }

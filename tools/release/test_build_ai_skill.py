@@ -44,7 +44,11 @@ class ReleaseSkillTest(unittest.TestCase):
         self.assertEqual(EPOCH, metadata["build_epoch"])
         for path in builder.OVERLAY.rglob("*"):
             if path.is_file():
-                self.assertEqual(path.read_bytes(), (skill / "workflows/agentprof" / path.relative_to(builder.OVERLAY)).read_bytes())
+                relative = path.relative_to(builder.OVERLAY)
+                self.assertEqual(
+                    builder.render_workflow_source(path, relative),
+                    (skill / "workflows/agentprof" / relative).read_bytes(),
+                )
         for path in builder.STDLIB.rglob("*.sql"):
             self.assertEqual(path.read_bytes(), (skill / "workflows/agentprof/stdlib" / path.relative_to(builder.STDLIB)).read_bytes())
 

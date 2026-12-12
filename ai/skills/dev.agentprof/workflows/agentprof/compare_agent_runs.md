@@ -1,3 +1,6 @@
+---
+requires: [query]
+---
 # Compare AgentProf runs
 
 Use for before/after changes and comparisons across harnesses, models or workers

@@ -26,8 +26,7 @@ WITH RECURSIVE
     UNION
     SELECT a.track_id, t.parent_id
     FROM ancestry AS a
-    JOIN track AS t
-      ON t.id = a.ancestor_id
+    JOIN track AS t ON t.id = a.ancestor_id
     WHERE
       t.parent_id IS NOT NULL
   )
@@ -40,16 +39,11 @@ SELECT
     -1 - a.track_id
   ) AS capture_id
 FROM ancestry AS a
-JOIN track AS t
-  ON t.id = a.ancestor_id
-LEFT JOIN process_track AS p
-  ON p.id = a.ancestor_id
-LEFT JOIN process_counter_track AS c
-  ON c.id = a.ancestor_id
-LEFT JOIN thread_track AS tt
-  ON tt.id = a.ancestor_id
-LEFT JOIN thread AS th
-  ON th.utid = tt.utid
+JOIN track AS t ON t.id = a.ancestor_id
+LEFT JOIN process_track AS p ON p.id = a.ancestor_id
+LEFT JOIN process_counter_track AS c ON c.id = a.ancestor_id
+LEFT JOIN thread_track AS tt ON tt.id = a.ancestor_id
+LEFT JOIN thread AS th ON th.utid = tt.utid
 GROUP BY
   a.track_id;
 
@@ -59,61 +53,27 @@ WITH
   names(metric, display_name, group_name) AS (
     VALUES
       ('context.system', 'System instructions', 'Context'),
-      (
-        'context.rules',
-        'Rules and memory',
-        'Context'
-      ), ('context.skills', 'Skills', 'Context'),
-      (
-        'context.tools',
-        'Tool definitions',
-        'Context'
-      ), ('context.environment', 'Environment', 'Context'),
-      (
-        'context.prompts',
-        'User prompts',
-        'Context'
-      ), ('context.assistant', 'Assistant history', 'Context'),
-      (
-        'context.results',
-        'Tool results',
-        'Context'
-      ), ('context.summaries', 'Compaction summaries', 'Context'),
-      (
-        'context.overhead',
-        'Harness overhead',
-        'Context'
-      ), ('context.messages', 'Conversation', 'Context'),
-      (
-        'context.unattributed',
-        'Unattributed',
-        'Context'
-      ), ('llm.tokens.input', 'Input tokens', NULL),
-      (
-        'llm.tokens.output',
-        'Output tokens',
-        NULL
-      ), ('llm.context.estimated_tokens', 'Context size', NULL),
-      (
-        'llm.context.window_tokens',
-        'Context window',
-        NULL
-      ), ('runtime.rss', 'Resident memory', 'Runtime'),
-      (
-        'runtime.heap',
-        'JS heap',
-        'Runtime'
-      ), ('runtime.cpu', 'CPU time (interval)', 'Runtime'),
-      (
-        'tracing.droppedEvents',
-        'Dropped events',
-        'Tracing'
-      ), ('tracing.queueDepth', 'Queue depth', 'Tracing'),
-      (
-        'tracing.laneOverflows',
-        'Lane overflows',
-        'Tracing'
-      )
+      ('context.rules', 'Rules and memory', 'Context'),
+      ('context.skills', 'Skills', 'Context'),
+      ('context.tools', 'Tool definitions', 'Context'),
+      ('context.environment', 'Environment', 'Context'),
+      ('context.prompts', 'User prompts', 'Context'),
+      ('context.assistant', 'Assistant history', 'Context'),
+      ('context.results', 'Tool results', 'Context'),
+      ('context.summaries', 'Compaction summaries', 'Context'),
+      ('context.overhead', 'Harness overhead', 'Context'),
+      ('context.messages', 'Conversation', 'Context'),
+      ('context.unattributed', 'Unattributed', 'Context'),
+      ('llm.tokens.input', 'Input tokens', NULL),
+      ('llm.tokens.output', 'Output tokens', NULL),
+      ('llm.context.estimated_tokens', 'Context size', NULL),
+      ('llm.context.window_tokens', 'Context window', NULL),
+      ('runtime.rss', 'Resident memory', 'Runtime'),
+      ('runtime.heap', 'JS heap', 'Runtime'),
+      ('runtime.cpu', 'CPU time (interval)', 'Runtime'),
+      ('tracing.droppedEvents', 'Dropped events', 'Tracing'),
+      ('tracing.queueDepth', 'Queue depth', 'Tracing'),
+      ('tracing.laneOverflows', 'Lane overflows', 'Tracing')
   )
 SELECT t.id, n.metric AS name, n.display_name, n.group_name, m.capture_id
 FROM counter_track AS t
@@ -121,8 +81,7 @@ JOIN names AS n
   ON t.name IN (n.metric, n.display_name, 'Context: ' || n.display_name)
   OR (n.metric = 'llm.context.estimated_tokens'
   AND t.name = 'Context size (est.)')
-JOIN dev_agentprof_track_process AS m
-  ON m.track_id = t.id;
+JOIN dev_agentprof_track_process AS m ON m.track_id = t.id;
 
 -- OS thread tracks are shared across captures and have no capture parent. Join
 -- their capture spans to the generic capture track using its recorded UUID.
@@ -143,8 +102,7 @@ SELECT
     EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_capture_label')
   ) AS label
 FROM slice AS s
-JOIN dev_agentprof_track_process AS m
-  ON m.track_id = s.track_id
+JOIN dev_agentprof_track_process AS m ON m.track_id = s.track_id
 LEFT JOIN track AS root
   ON root.name = 'agentprof.capture'
   AND printf('%x', EXTRACT_ARG(root.source_arg_set_id, 'trace_id'))
@@ -222,15 +180,13 @@ WITH RECURSIVE
     UNION ALL
     SELECT s.id, c.capture_id
     FROM _dev_agentprof_slice_parent_lookup AS s
-    JOIN captured AS c
-      ON s.parent_id = c.id
+    JOIN captured AS c ON s.parent_id = c.id
     WHERE
       s.id NOT IN (SELECT slice_id FROM dev_agentprof_capture_markers)
   )
 SELECT c.id, c.capture_id
 FROM captured AS c
-JOIN slice AS s
-  ON s.id = c.id
+JOIN slice AS s ON s.id = c.id
 WHERE
   s.category GLOB 'pi.*'
   OR s.category GLOB 'claude.*'
@@ -300,21 +256,15 @@ SELECT
     0
   )) AS incomplete
 FROM slice AS s
-JOIN track AS t
-  ON t.id = s.track_id
-LEFT JOIN dev_agentprof_track_process AS m
-  ON m.track_id = t.id
-LEFT JOIN thread_track AS tt
-  ON tt.id = t.id
-LEFT JOIN thread AS th
-  ON th.utid = tt.utid
-LEFT JOIN dev_agentprof_slice_capture AS sc
-  ON sc.id = s.id
+JOIN track AS t ON t.id = s.track_id
+LEFT JOIN dev_agentprof_track_process AS m ON m.track_id = t.id
+LEFT JOIN thread_track AS tt ON tt.id = t.id
+LEFT JOIN thread AS th ON th.utid = tt.utid
+LEFT JOIN dev_agentprof_slice_capture AS sc ON sc.id = s.id
 LEFT JOIN dev_agentprof_captures AS cap_by_id
   ON sc.capture_id IS NULL
   AND cap_by_id.recorded_id = EXTRACT_ARG(s.arg_set_id, 'debug.capture_id')
-LEFT JOIN process AS p
-  ON p.upid = m.upid
+LEFT JOIN process AS p ON p.upid = m.upid
 LEFT JOIN dev_agentprof_captures AS cap
   ON cap.capture_id
   = COALESCE(sc.capture_id, cap_by_id.capture_id, m.capture_id)
@@ -408,10 +358,8 @@ WITH
   per_track AS (
     SELECT p.capture_id, t.id, t.name, MAX(c.value) AS maximum
     FROM counter AS c
-    JOIN dev_agentprof_counter_tracks AS t
-      ON t.id = c.track_id
-    JOIN dev_agentprof_track_process AS p
-      ON p.track_id = t.id
+    JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
+    JOIN dev_agentprof_track_process AS p ON p.track_id = t.id
     WHERE
       t.name IN (
         'llm.tokens.input',
@@ -438,8 +386,7 @@ WITH
       m.capture_id,
       MAX(EXTRACT_ARG(s.arg_set_id, 'debug.peak_context_tokens')) AS peak_context
     FROM dev_agentprof_capture_markers AS m
-    JOIN slice AS s
-      ON s.id = m.slice_id
+    JOIN slice AS s ON s.id = m.slice_id
     GROUP BY
       m.capture_id
   ),
@@ -499,8 +446,7 @@ SELECT
   t.display_name AS metric,
   MAX(c.value) AS value
 FROM counter AS c
-JOIN dev_agentprof_counter_tracks AS t
-  ON t.id = c.track_id
+JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
 WHERE
   t.name IN ('tracing.droppedEvents', 'tracing.laneOverflows')
 GROUP BY
@@ -584,8 +530,7 @@ SELECT
   (
     SELECT MAX(c.value)
     FROM counter AS c
-    JOIN dev_agentprof_counter_tracks AS t
-      ON t.id = c.track_id
+    JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
     WHERE
       t.capture_id = r.capture_id
       AND t.name = 'tracing.droppedEvents'
@@ -593,8 +538,7 @@ SELECT
   (
     SELECT MAX(c.value)
     FROM counter AS c
-    JOIN dev_agentprof_counter_tracks AS t
-      ON t.id = c.track_id
+    JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
     WHERE
       t.capture_id = r.capture_id
       AND t.name = 'tracing.laneOverflows'
@@ -602,8 +546,7 @@ SELECT
   (
     SELECT MAX(c.value)
     FROM counter AS c
-    JOIN dev_agentprof_counter_tracks AS t
-      ON t.id = c.track_id
+    JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
     WHERE
       t.capture_id = r.capture_id
       AND t.name = 'tracing.queueDepth'
@@ -618,8 +561,7 @@ SELECT
   (
     SELECT COUNT(DISTINCT COALESCE(t.machine_id, 0))
     FROM dev_agentprof_slices AS s
-    JOIN track AS t
-      ON t.id = s.track_id
+    JOIN track AS t ON t.id = s.track_id
     WHERE
       s.capture_id = r.capture_id
   ) AS machines,

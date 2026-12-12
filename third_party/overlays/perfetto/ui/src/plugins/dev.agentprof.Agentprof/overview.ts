@@ -504,7 +504,8 @@ export class Overview implements m.ClassComponent<Attrs> {
     void this.readRows(PROFILES_QUERY).then((rows) => {
       if (this.disposed) return;
       this.profiles = rows;
-      this.selectProfile(rows.length > 0 ? number(rows[0].capture_id) : undefined);
+      const firstProfile = rows[0];
+      this.selectProfile(firstProfile !== undefined ? number(firstProfile.capture_id) : undefined);
       m.redraw();
     }).catch((error) => {
       if (this.disposed) return;
@@ -1259,14 +1260,14 @@ export class Overview implements m.ClassComponent<Attrs> {
     const tools = () => this.section('tools', rows => {
       const currentTotalMs = rows.reduce((sum, row) => sum + number(row.work_ms), 0);
       const enrich = systemToolSummaryByTool !== undefined && systemToolSummaryByTool.size > 0;
-      const mergedRows = enrich ? rows.map(r => {
+      const mergedRows: Row[] = enrich ? rows.map(r => {
         const sys = systemToolSummaryByTool.get(value(r.tool));
         return sys ? {
           ...r,
-          cpu_ms: sys.cpu_ms,
-          uninterruptible_ms: sys.uninterruptible_ms,
-          spawned_children: sys.spawned_children,
-          concurrent_calls: sys.concurrent_calls,
+          cpu_ms: sys.cpu_ms ?? null,
+          uninterruptible_ms: sys.uninterruptible_ms ?? null,
+          spawned_children: sys.spawned_children ?? null,
+          concurrent_calls: sys.concurrent_calls ?? null,
         } : r;
       }) : rows;
       const columns: [string, string][] = [
@@ -1305,6 +1306,7 @@ export class Overview implements m.ClassComponent<Attrs> {
           this.card('What happened in this profile?',
             number(summary?.subagents) > 0 ? 'Profile totals including subagent sessions.' : 'Profile totals and session summary.', [
             this.section('headline', ([headline]) => {
+              if (!headline) return null;
               const curRate = numericOrUndefined(headline.output_tokens_per_s);
               const baseRate = comparingProfile ? numericOrUndefined(baselineProfile?.tokens_per_s) : undefined;
               const curWall = aligned ? numericOrUndefined(headline.wall_window_ms) : undefined;
@@ -1353,6 +1355,7 @@ export class Overview implements m.ClassComponent<Attrs> {
           ], 'Sessions'),
           this.card('Where was time spent?', `Measured model-response and completed tool intervals across ${scope}. Concurrent work is counted once.`,
             this.section('activity', ([a]) => {
+              if (!a) return null;
               if (!summary) return m('p', 'Reading clock information…');
               if (!aligned) return answer('Clock conversion errors were reported; combined time metrics are unavailable.');
               const baseA = comparingProfile && baselineAligned ? baselineData?.activity?.rows?.[0] : undefined;
@@ -1415,7 +1418,7 @@ export class Overview implements m.ClassComponent<Attrs> {
           this.card(singleModel ? 'How responsive was the model?' : 'How responsive were model responses?', `Responses grouped by provider and model across ${scope}. First content is measured from message start and may include thinking or tool-call content.`, models(), 'Turns'),
           this.card('Which tools took the most time?', `Completed tool work across ${scope}. Work can overlap; its sum is not elapsed wall time.`, tools(), 'Tools'),
           this.card('Was work happening in parallel?', `Concurrency of completed tools across ${scope}, over their measured active time.`,
-            this.section('activity', ([a]) => !aligned ? answer('Combined concurrency is unavailable because clock conversion errors were reported.') : [
+            this.section('activity', ([a]) => !a ? null : !aligned ? answer('Combined concurrency is unavailable because clock conversion errors were reported.') : [
               answer(number(a.peak_tools) > 1 ? `Up to ${value(a.peak_tools)} tools ran at once.` : 'No overlap was observed among completed tools.'),
               m('.ap-metrics', metric('Peak concurrent tools', value(a.peak_tools)),
                 metric('Time with 2+ tools', duration(a.parallel_ms)), metric('Tool-active time', duration(a.tool_active_ms))),
@@ -1481,7 +1484,7 @@ export class Overview implements m.ClassComponent<Attrs> {
                 m(TurnsView, {trace, rows, loader: this.loader, clockAligned: aligned, systemByPrompt}) :
                 m('p.ap-muted', 'No prompt-level interaction boundaries were retained. Recorded model responses and the full timeline remain available.');
             }, true)),
-          this.section('turn_unassigned', ([row]) => number(row?.events) > 0 &&
+          this.section('turn_unassigned', ([row]) => row && number(row.events) > 0 &&
             m('p.ap-muted', `${value(row.events)} operations could not be attributed unambiguously to a turn. Inspect them in the full timeline.`)),
           this.card('Model responses by provider and model', `Responses across ${scope}. Token sums cover reported values only. Coverage counts show responses with usage. First content is measured from message start and may include thinking or tool-call content; it is not provider-measured time to first token.`, models()),
           this.data.turns?.rows?.length === 0 && this.card('Recorded model responses', 'First 200 responses; no user-turn boundaries are available in this recording.',
@@ -1516,15 +1519,15 @@ export class Overview implements m.ClassComponent<Attrs> {
                 ? new Map(this.data.system_tools.rows.map(r => [number(r.tool_id), r]))
                 : undefined;
               const enrich = sysByToolId !== undefined && sysByToolId.size > 0;
-              const mergedRows = enrich ? rows.map(r => {
+              const mergedRows: Row[] = enrich ? rows.map(r => {
                 const sys = sysByToolId.get(number(r.id));
                 if (!sys) return r;
                 const hasCpu = sys.harness_running_ms !== null || sys.child_running_ms !== null;
                 return {
                   ...r,
                   cpu_ms: hasCpu ? number(sys.harness_running_ms) + number(sys.child_running_ms) : null,
-                  uninterruptible_ms: sys.uninterruptible_ms,
-                  child_processes: sys.child_processes,
+                  uninterruptible_ms: sys.uninterruptible_ms ?? null,
+                  child_processes: sys.child_processes ?? null,
                 };
               }) : rows;
               const columns: [string, string][] = [
