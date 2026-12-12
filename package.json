@@ -19,7 +19,7 @@
     "test:node-runtime": "AGENTPROF_SYSTEM_TRACE=0 bun test packages/pi-tracing/extensions/pi-tracing/node-runtime.test.ts packages/claude-tracing/direct.test.ts packages/claude-tracing/legacy.test.ts packages/codex-tracing/plugin.test.ts packages/codex-tracing/plugin-hook.test.ts packages/muse-tracing/record.test.ts",
     "trace:example": "bun tools/bundle-example.ts",
     "check:example": "AGENTPROF_SYSTEM_TRACE=0 npm run trace:fixture && AGENTPROF_SYSTEM_TRACE=0 bun tools/check-example.ts && npm run trace:example && bun tools/check-recorded-example.ts && bun tools/check-codemode-example.ts && bun tools/check-comparison-example.ts && bun tools/check-harness-examples.ts && bun tools/check-muse-example.ts && bun tools/check-example-context.ts && bun tools/check-example-privacy.ts",
-    "trace:fixture": "bun tools/generate-example.ts",
+    "trace:fixture": "bun tools/generate-example.ts && bun tools/generate-pytorch-fixture.ts",
     "trace:record": "python3 tools/record-example.py",
     "trace:record-codemode": "python3 tools/record-codemode-example.py",
     "trace:record-system": "bun tools/record-system.ts",
