@@ -14,12 +14,17 @@ if "AGENTPROF_SKILL_ROOT" in os.environ:
     SKILL_ROOT = Path(os.environ["AGENTPROF_SKILL_ROOT"])
     WORKFLOWS_DIR = SKILL_ROOT / "workflows/agentprof"
     STDLIB_PKG_DIR = WORKFLOWS_DIR / "stdlib/dev/agentprof"
+    PYTORCH_WORKFLOWS_DIR = SKILL_ROOT / "workflows/pytorch"
+    PYTORCH_STDLIB_PKG_DIR = PYTORCH_WORKFLOWS_DIR / "stdlib/org/pytorch"
 else:
     WORKFLOWS_DIR = ROOT / "ai/skills/dev.agentprof/workflows/agentprof"
     STDLIB_PKG_DIR = ROOT / "stdlib/dev/agentprof"
+    PYTORCH_WORKFLOWS_DIR = ROOT / "ai/skills/org.pytorch/workflows/pytorch"
+    PYTORCH_STDLIB_PKG_DIR = ROOT / "stdlib/org/pytorch"
 
 BINARY = os.environ.get("PERFETTO_TRACE_PROCESSOR")
 PACKAGE_ARG = f"{STDLIB_PKG_DIR}@dev.agentprof"
+PYTORCH_PACKAGE_ARG = f"{PYTORCH_STDLIB_PKG_DIR}@org.pytorch"
 
 _QUERY_BLOCK_RE = re.compile(
     r'trace_processor\s+query\s+--remote\s+SESSION\s+"([^"]+)"',
@@ -27,9 +32,9 @@ _QUERY_BLOCK_RE = re.compile(
 )
 
 
-def extract_workflow_queries():
+def extract_workflow_queries(directory=WORKFLOWS_DIR):
     queries = []
-    for page in sorted(WORKFLOWS_DIR.glob("*.md")):
+    for page in sorted(directory.glob("*.md")):
         blocks = _QUERY_BLOCK_RE.findall(page.read_text())
         for idx, sql in enumerate(blocks):
             queries.append((f"{page.name}#{idx + 1}", sql.strip()))
@@ -37,6 +42,7 @@ def extract_workflow_queries():
 
 
 WORKFLOW_QUERIES = extract_workflow_queries()
+PYTORCH_WORKFLOW_QUERIES = extract_workflow_queries(PYTORCH_WORKFLOWS_DIR)
 
 # Two captures reuse the session label but are separated by more than a day.
 _FIXTURE = """
@@ -410,6 +416,59 @@ class SqlViewSemanticsTest(unittest.TestCase):
             sess_sum = dict(db.execute("SELECT * FROM dev_agentprof_session_system_summary").fetchone())
             self.assertAlmostEqual(7.0, sess_sum["total_cpu_ms"])
             self.assertEqual(70000000, sess_sum["peak_tree_rss_bytes"])
+
+
+class PyTorchWorkflowSqlTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.empty = Path(temporary.name) / "empty.json"
+        self.empty.write_text('{"traceEvents": []}')
+
+    def query(self, sql, trace=None):
+        if not BINARY:
+            self.skipTest("PERFETTO_TRACE_PROCESSOR not set")
+        result = subprocess.run(
+            [BINARY, "query", "--add-sql-package", PYTORCH_PACKAGE_ARG, str(trace or self.empty)],
+            input=sql, text=True, capture_output=True, timeout=60,
+        )
+        self.assertEqual(0, result.returncode, result.stderr[-4000:])
+        return result.stdout
+
+    def test_pytorch_workflow_queries_on_empty_trace(self):
+        self.assertGreaterEqual(len(PYTORCH_WORKFLOW_QUERIES), 10)
+        for label, sql in PYTORCH_WORKFLOW_QUERIES:
+            with self.subTest(query=label):
+                self.query(sql)
+
+    def test_pytorch_modules_on_synthetic_fixture(self):
+        fixture = ROOT / "artifacts/examples/pytorch-synthetic.pftrace"
+        if not fixture.is_file():
+            self.skipTest("run npm run trace:fixture to build pytorch-synthetic.pftrace")
+        out = self.query(
+            """
+            INCLUDE PERFETTO MODULE org.pytorch.spans;
+            INCLUDE PERFETTO MODULE org.pytorch.accelerators;
+            INCLUDE PERFETTO MODULE org.pytorch.kernels;
+            INCLUDE PERFETTO MODULE org.pytorch.memory;
+            INCLUDE PERFETTO MODULE org.pytorch.operators;
+            INCLUDE PERFETTO MODULE org.pytorch.ranks;
+            INCLUDE PERFETTO MODULE org.pytorch.steps;
+            INCLUDE PERFETTO MODULE org.pytorch.tensors;
+            INCLUDE PERFETTO MODULE org.pytorch.workload;
+            SELECT CASE WHEN
+              (SELECT count(*) FROM org_pytorch_spans) = 1
+              AND (SELECT count(*) FROM org_pytorch_step_markers) = 2
+              AND (SELECT count(*) FROM org_pytorch_functions) = 1
+              AND (SELECT count(*) FROM org_pytorch_operators) = 1
+              AND (SELECT count(*) FROM org_pytorch_memory_summary) = 1
+              AND (SELECT count(*) FROM org_pytorch_accelerator_devices) = 1
+              AND (SELECT count(*) FROM org_pytorch_kernels) = 1
+            THEN 'PYTORCH_SQL_OK' ELSE 'FAILED' END AS result;
+            """,
+            trace=fixture,
+        )
+        self.assertIn("PYTORCH_SQL_OK", out, out[-1000:])
 
 
 if __name__ == "__main__":

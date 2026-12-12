@@ -25,6 +25,7 @@ import {
   exampleForAgent,
   type RecordingAgent,
 } from '../../plugins/dev.agentprof.Agentprof/examples';
+import {resolveActiveOverview} from './agentprof_topbar';
 import {
   closeSecondaryPane,
   setOverviewCollapsed,
@@ -135,8 +136,17 @@ const defaultCacheRecentProvider: RecentTracesProvider = {
   },
   async openRecentTrace(app: App, item: RecentTraceItem): Promise<void> {
     if (app.trace?.traceInfo.uuid === item.id) {
-      setOverviewCollapsed(false);
-      closeSecondaryPane(app.trace);
+      const overview = resolveActiveOverview(
+        app.trace,
+        app.getCurrentRoute().page,
+      );
+      if (overview) {
+        overview.setCollapsed(false);
+        overview.closeSecondaryPane(app.trace);
+      } else {
+        setOverviewCollapsed(false);
+        closeSecondaryPane(app.trace);
+      }
       return;
     }
     const source = await tryGetTrace(item.id);

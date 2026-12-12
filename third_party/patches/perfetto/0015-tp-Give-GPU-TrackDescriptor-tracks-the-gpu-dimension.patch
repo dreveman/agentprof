@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Wed, 9 Dec 2026 09:53:00 -0800
-Subject: [PATCH 15/19] tp: Give GPU TrackDescriptor tracks the gpu dimension
+Subject: [PATCH 15/20] tp: Give GPU TrackDescriptor tracks the gpu dimension
  (#8790)
 
 Read `GpuTrackDescriptor.gpu_id` from the GPU TrackDescriptor extension
