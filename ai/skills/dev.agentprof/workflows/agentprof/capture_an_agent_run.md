@@ -1,3 +1,6 @@
+---
+requires: [record, query]
+---
 # Capture an AgentProf run
 
 Use when there is no usable recording yet: install the recording integration

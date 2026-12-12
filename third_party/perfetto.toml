@@ -1,4 +1,4 @@
 # Upstream Perfetto source used by tools/perfetto.
 [perfetto]
 url = "https://github.com/google/perfetto.git"
-pin = "1e9c61e9844affd7dccd3d42d9ea9f3a3d10cf6d"
+pin = "c89e7fd166599eb98b9b568a06197b3f2a9d648d"

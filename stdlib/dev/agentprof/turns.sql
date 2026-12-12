@@ -454,8 +454,7 @@ SELECT
   w.start_ts + MAX(COALESCE(w.measured_ns, 0), 0) AS observed_end_ts
 FROM _dev_agentprof_turn_work AS w
 LEFT JOIN _dev_agentprof_turn_owners AS o USING (id)
-LEFT JOIN _dev_agentprof_turn_linked_requests AS linked
-  ON linked.id = w.id
+LEFT JOIN _dev_agentprof_turn_linked_requests AS linked ON linked.id = w.id
 WHERE
   linked.id IS NULL;
 
@@ -602,8 +601,7 @@ SELECT
   t.*,
   SUBSTR(EXTRACT_ARG(s.arg_set_id, 'debug.text'), 1, 2048) AS prompt_text
 FROM dev_agentprof_turns AS t
-LEFT JOIN slice AS s
-  ON s.id = t.prompt_id;
+LEFT JOIN slice AS s ON s.id = t.prompt_id;
 
 -- Unassigned operations grouped by capture and kind.
 CREATE PERFETTO VIEW dev_agentprof_turn_unassigned AS

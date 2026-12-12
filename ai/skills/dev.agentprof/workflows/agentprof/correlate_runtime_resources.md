@@ -1,3 +1,6 @@
+---
+requires: [query]
+---
 # Correlate AgentProf runtime and companion system resources
 
 Use when recorded harness CPU/RSS/JS-heap samples or a companion Linux system

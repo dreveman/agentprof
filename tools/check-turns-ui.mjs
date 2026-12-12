@@ -104,10 +104,10 @@ export async function checkTurns(page) {
   await page.locator('.ap-turn-event-link').first().waitFor();
   await page.setViewportSize({width: 1440, height: 1000});
   await page.getByRole('button', {name: 'More options', exact: true}).click();
-  await page.locator('.pf-menu-item[aria-label="Dark mode"]').click();
+  await page.locator('.pf-popup:not(.pf-popup--closing) .pf-menu-item[aria-label="Dark mode"]').click();
   await page.screenshot({path: resolve(root, 'artifacts/screenshots/turns-dark.png'), fullPage: true});
   await page.getByRole('button', {name: 'More options', exact: true}).click();
-  await page.locator('.pf-menu-item[aria-label="Dark mode"]').click();
+  await page.locator('.pf-popup:not(.pf-popup--closing) .pf-menu-item[aria-label="Dark mode"]').click();
 }
 
 async function checkSetupRetry(page) {

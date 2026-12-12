@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Sat, 14 Nov 2026 12:11:39 -0800
-Subject: [PATCH 11/13] ui: Open timeline split pane and scroll track into view
+Subject: [PATCH 11/14] ui: Open timeline split pane and scroll track into view
  on event selection
 
 ---
@@ -26,10 +26,10 @@ index f26514a340..f7d5690cad 100644
        // currently in view.
        element.scrollIntoView({behavior: 'smooth', block: 'nearest'});
 diff --git a/ui/src/core/selection_manager.ts b/ui/src/core/selection_manager.ts
-index 01a21348f9..0713dea0c7 100644
+index 4a96b27f1e..d386f031b8 100644
 --- a/ui/src/core/selection_manager.ts
 +++ b/ui/src/core/selection_manager.ts
-@@ -242,9 +242,15 @@ export class SelectionManagerImpl implements SelectionManager {
+@@ -243,9 +243,15 @@ export class SelectionManagerImpl implements SelectionManager {
      const tracksWithNoFilter: [SourceDataset, Track][] = [];
      const matches: {eventId: number; trackUri: string}[] = [];
  
@@ -48,7 +48,7 @@ index 01a21348f9..0713dea0c7 100644
        .map((track) => {
          const dataset = track.renderer.getDataset?.();
          if (!dataset) return undefined;
-@@ -329,7 +335,9 @@ export class SelectionManagerImpl implements SelectionManager {
+@@ -330,7 +336,9 @@ export class SelectionManagerImpl implements SelectionManager {
  
    async selectSqlEvent(sqlTableName: string, id: number, opts?: SelectionOpts) {
      const event = await this.resolveSqlEvent(sqlTableName, id);
@@ -59,7 +59,7 @@ index 01a21348f9..0713dea0c7 100644
    }
  
    private setSelection(selection: Selection, opts?: SelectionOpts) {
-@@ -337,7 +345,7 @@ export class SelectionManagerImpl implements SelectionManager {
+@@ -338,7 +346,7 @@ export class SelectionManagerImpl implements SelectionManager {
      this.onSelectionChange(selection, opts ?? {});
  
      if (opts?.scrollToSelection) {
@@ -69,10 +69,10 @@ index 01a21348f9..0713dea0c7 100644
    }
  
 diff --git a/ui/src/core/trace_impl.ts b/ui/src/core/trace_impl.ts
-index 3297b91316..9bedcbbfcd 100644
+index ed4aabe3d3..a1c796e5a5 100644
 --- a/ui/src/core/trace_impl.ts
 +++ b/ui/src/core/trace_impl.ts
-@@ -191,16 +191,31 @@ export class TraceImpl implements Trace, Disposable {
+@@ -201,16 +201,31 @@ export class TraceImpl implements Trace, Disposable {
      });
    }
  
@@ -105,7 +105,7 @@ index 3297b91316..9bedcbbfcd 100644
    }
  
    private onResultStep(searchResult: SearchResult) {
-@@ -219,6 +234,7 @@ export class TraceImpl implements Trace, Disposable {
+@@ -229,6 +244,7 @@ export class TraceImpl implements Trace, Disposable {
    private readonly omniboxProxy: OmniboxManagerImpl;
  
    scrollTo(where: ScrollToArgs): void {
@@ -114,7 +114,7 @@ index 3297b91316..9bedcbbfcd 100644
    }
  
 diff --git a/ui/src/plugins/dev.perfetto.TraceProcessorTrack/trace_processor_slice_track.ts b/ui/src/plugins/dev.perfetto.TraceProcessorTrack/trace_processor_slice_track.ts
-index 6497107469..31cc96bfa7 100644
+index 5fe6d1cdd5..4655efbc43 100644
 --- a/ui/src/plugins/dev.perfetto.TraceProcessorTrack/trace_processor_slice_track.ts
 +++ b/ui/src/plugins/dev.perfetto.TraceProcessorTrack/trace_processor_slice_track.ts
 @@ -160,8 +160,8 @@ async function getDataset(
@@ -138,10 +138,10 @@ index 6497107469..31cc96bfa7 100644
            unique: true,
          },
 diff --git a/ui/src/widgets/track_shell.ts b/ui/src/widgets/track_shell.ts
-index 5466f63448..92ca7fab28 100644
+index 31adca4c54..407df0ab25 100644
 --- a/ui/src/widgets/track_shell.ts
 +++ b/ui/src/widgets/track_shell.ts
-@@ -190,8 +190,8 @@ export class TrackShell implements m.ClassComponent<TrackShellAttrs> {
+@@ -198,8 +198,8 @@ export class TrackShell implements m.ClassComponent<TrackShellAttrs> {
      }
    }
  

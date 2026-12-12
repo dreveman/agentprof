@@ -287,14 +287,17 @@ test('registerHostOpenTrace streams fetched trace chunks into openTraceFromStrea
 
   const opened: Array<{title?: string; chunks: HostTraceChunk[]}> = [];
   const app = {
-    async openTraceFromStream(stream: HostTraceStream, title?: string) {
+    async openTraceFromStream(
+      stream: HostTraceStream,
+      opts?: {readonly title?: string},
+    ) {
       const chunks: HostTraceChunk[] = [];
       for (;;) {
         const chunk = await stream.readChunk();
         chunks.push(chunk);
         if (chunk.eof) break;
       }
-      opened.push({title, chunks});
+      opened.push({title: opts?.title, chunks});
     },
   };
 

@@ -1,3 +1,6 @@
+---
+requires: [query]
+---
 # Analyze AgentProf model performance
 
 Use for response latency, first-content latency, token throughput and model/provider

@@ -76,8 +76,7 @@ LEFT JOIN _dev_agentprof_tool_preflights AS pf
     EXTRACT_ARG(s.arg_set_id, 'debug.call_id'),
     EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_tool_call_id')
   )
-LEFT JOIN dev_agentprof_slices AS p
-  ON p.id = pf.id
+LEFT JOIN dev_agentprof_slices AS p ON p.id = pf.id
 WHERE
   s.kind IN ('tool-execution', 'script', 'model-call');
 
@@ -96,8 +95,7 @@ WITH RECURSIVE
     UNION ALL
     SELECT c.script_id, next.id, c.depth + 1
     FROM children AS c
-    JOIN dev_agentprof_tool_calls AS p
-      ON p.id = c.id
+    JOIN dev_agentprof_tool_calls AS p ON p.id = c.id
     JOIN dev_agentprof_tool_calls AS next
       ON next.capture_id = p.capture_id
       AND next.parent_call_id = p.call_id
@@ -218,8 +216,7 @@ SELECT
   p.line_count,
   COUNT(c.id) AS calls
 FROM dev_agentprof_tool_call_details AS p
-LEFT JOIN dev_agentprof_script_children AS c
-  ON c.script_id = p.id
+LEFT JOIN dev_agentprof_script_children AS c ON c.script_id = p.id
 WHERE
   p.kind = 'script'
 GROUP BY
@@ -333,8 +330,7 @@ SELECT
   t.reported_duration_ms,
   t.start_not_recorded
 FROM dev_agentprof_script_children AS c
-JOIN dev_agentprof_tool_call_details AS t
-  ON t.id = c.id
+JOIN dev_agentprof_tool_call_details AS t ON t.id = c.id
 ORDER BY
   c.script_id,
   t.ts,

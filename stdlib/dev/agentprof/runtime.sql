@@ -21,8 +21,7 @@ SELECT
   MAX(CASE WHEN t.name = 'runtime.cpu' OR c.value > 0 THEN c.value END) AS maximum,
   CASE WHEN t.name = 'runtime.cpu' THEN SUM(c.value) END AS sampled_cpu_us
 FROM counter AS c
-JOIN dev_agentprof_counter_tracks AS t
-  ON t.id = c.track_id
+JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
 WHERE
   t.name IN ('runtime.rss', 'runtime.heap', 'runtime.cpu')
 GROUP BY
@@ -47,7 +46,6 @@ SELECT
     ELSE 'bytes'
   END AS unit
 FROM counter AS c
-JOIN dev_agentprof_counter_tracks AS t
-  ON t.id = c.track_id
+JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
 WHERE
   t.name IN ('runtime.rss', 'runtime.heap', 'runtime.cpu');

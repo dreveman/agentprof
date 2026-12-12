@@ -77,6 +77,30 @@ def write_archive(skill, archive, metadata):
     return checksum
 
 
+def render_workflow_source(source, relative):
+    """Expected packaged bytes for an overlay workflow file after RFC-0052 rendering."""
+    if source.suffix != ".md":
+        return source.read_bytes()
+    text = source.read_text(encoding="utf-8")
+    if not text.startswith("---\n"):
+        return text.encode("utf-8")
+    end = text.find("\n---\n", 4)
+    if end == -1:
+        raise ValueError(f"unterminated frontmatter: {relative}")
+    frontmatter = text[4:end]
+    body = text[end + 5:]
+    related = re.findall(r"(?m)^\s*-\s*path:\s*(\S+)\s*\n\s*when:\s*(.+?)\s*$", frontmatter)
+    if not related:
+        return body.encode("utf-8")
+    parent = relative.parent.as_posix()
+    prefix = f"workflows/agentprof/{parent}/" if parent != "." else "workflows/agentprof/"
+    lines = [
+        f"- {when}: [{PurePosixPath(path).name}]($SKILL_ROOT/{prefix}{path})\n"
+        for path, when in related
+    ]
+    return (body.rstrip("\n") + "\n\n## Related workflows\n\n" + "".join(lines)).encode("utf-8")
+
+
 def extract_verified(archive, destination):
     expected = archive.with_suffix(".zip.sha256").read_text().strip()
     if expected != f"{digest(archive.read_bytes())}  {archive.name}":
@@ -118,12 +142,13 @@ def extract_verified(archive, destination):
             continue
         relative = source.relative_to(OVERLAY)
         packaged = skill / "workflows/agentprof" / relative
-        if not packaged.is_file() or packaged.read_bytes() != source.read_bytes():
+        expected_bytes = render_workflow_source(source, relative)
+        if not packaged.is_file() or packaged.read_bytes() != expected_bytes:
             raise ValueError(f"workflow export mismatch: {relative}")
         if source.suffix == ".md":
             if f"$SKILL_ROOT/workflows/agentprof/{relative.as_posix()}" not in router:
                 raise ValueError(f"missing workflow route: {relative}")
-            for target in re.findall(r"\$SKILL_ROOT/([\w./-]+)", source.read_text()):
+            for target in re.findall(r"\$SKILL_ROOT/([\w./-]+)", packaged.read_text(encoding="utf-8")):
                 if not ((skill / target).is_file() or (skill / target).is_dir()):
                     raise ValueError(f"missing workflow resource: {target}")
     for source in sorted(STDLIB.rglob("*.sql")):

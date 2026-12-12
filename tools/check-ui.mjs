@@ -35,12 +35,13 @@ try {
     assert.match(response.headers()['content-type'], /image\/svg\+xml/);
     assert.equal(await response.text(), await readFile('third_party/overlays/perfetto/ui/src/assets/agentprof-icon.svg', 'utf8'));
   };
+  const openPopup = () => page.locator('.pf-popup:not(.pf-popup--closing)');
   const more = () => page.getByRole('button', {name: 'More options', exact: true}).click();
   const action = async name => {
     const direct = page.locator(`.ap-navigation-actions > button[aria-label="${name}"]`);
     if (await direct.isVisible()) return direct.click();
     await more();
-    return page.locator(`.pf-menu-item[aria-label="${name}"]`).click();
+    return openPopup().locator(`.pf-menu-item[aria-label="${name}"]`).click();
   };
   const nav = () => page.getByRole('navigation', {name: 'Main navigation'});
   const assertMainThreads = async expectedCount => {
@@ -149,8 +150,8 @@ try {
   await action('Dark mode');
   await page.screenshot({path: 'artifacts/screenshots/agentprof-home-dark.png'});
   await more();
-  assert.equal(await page.locator('.pf-menu-item[aria-label="Dark mode"]').getAttribute('aria-checked'), 'true');
-  await page.locator('.pf-menu-item[aria-label="Dark mode"]').click();
+  assert.equal(await openPopup().locator('.pf-menu-item[aria-label="Dark mode"]').getAttribute('aria-checked'), 'true');
+  await openPopup().locator('.pf-menu-item[aria-label="Dark mode"]').click();
   await page.screenshot({path: 'artifacts/screenshots/agentprof-home.png'});
   for (const width of [1440, 1350, 1280, 1100, 1000, 900, 760, 390]) {
     await page.setViewportSize({width, height: 900});
@@ -722,7 +723,7 @@ try {
   assert.equal(await page.locator('.ap-profile-count').textContent(), '3 profiles');
   const selectProfileByName = async pattern => {
     await page.locator('#agentprof-profile').click();
-    await page.getByRole('menuitemradio', {name: pattern}).click();
+    await openPopup().getByRole('menuitemradio', {name: pattern}).click();
   };
   await selectProfileByName(/code-mode/);
   await comparison.getByText('model-0', {exact: true}).waitFor({timeout: 60000});
@@ -973,7 +974,7 @@ try {
   await page.getByRole('button', {name: 'Set as baseline'}).click();
   await page.locator('.ap-baseline-bar__swatch').waitFor();
   await page.locator('#agentprof-profile').click();
-  await page.getByRole('menuitemradio', {name: /Profile 2/}).click();
+  await openPopup().getByRole('menuitemradio', {name: /Profile 2/}).click();
   await page.locator('.ap-compare-bars-stack').first().waitFor({timeout: 60000});
   await page.locator('.ap-work-cell .ap-cellbar__fill--baseline').first().waitFor({timeout: 60000});
   assert.ok(await page.locator('.ap-delta--better').count() > 0, 'Better metrics show green deltas');
@@ -985,7 +986,7 @@ try {
   await page.getByRole('button', {name: 'Clear baseline'}).click();
   await page.locator('.ap-baseline-bar').waitFor({state: 'detached'});
   await page.locator('#agentprof-profile').click();
-  await page.getByRole('menuitemradio', {name: /Profile 1/}).click();
+  await openPopup().getByRole('menuitemradio', {name: /Profile 1/}).click();
   await page.locator('.ap-session-summary .ap-session-label').first().waitFor();
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Tools', {exact: true}).click();
   await page.getByRole('heading', {name: 'Scripted tool use', exact: true}).waitFor();
@@ -1100,7 +1101,7 @@ try {
   // Switching profiles on the Context tab shows each harness's own composition.
   for (const profilePattern of [/Profile 2/, /Profile 1/]) {
     await page.locator('#agentprof-profile').click();
-    await page.getByRole('menuitemradio', {name: profilePattern}).click();
+    await openPopup().getByRole('menuitemradio', {name: profilePattern}).click();
     await page.locator('.ap-context-chart polygon').first().waitFor();
     assert.ok(await page.locator('.ap-context-category').count() > 0, 'Every harness exposes measured composition');
     const selectedLabel = await page.getByLabel('Context session', {exact: true})
@@ -1110,7 +1111,7 @@ try {
   // Comparing on the Context tab shows headline deltas, baseline trajectory overlay, and parallel category bars.
   await page.getByRole('button', {name: 'Set as baseline'}).click();
   await page.locator('#agentprof-profile').click();
-  await page.getByRole('menuitemradio', {name: /Profile 2/}).click();
+  await openPopup().getByRole('menuitemradio', {name: /Profile 2/}).click();
   await page.locator('.ap-context-compare-row').waitFor({timeout: 60000});
   await page.locator('.ap-context-chart__baseline-line').waitFor({timeout: 60000});
   assert.equal(await page.locator('.ap-context-compare-row .ap-headline-metric').count(), 4);
@@ -1127,7 +1128,7 @@ try {
   await page.getByRole('button', {name: 'Clear baseline'}).click();
   await page.locator('.ap-baseline-bar').waitFor({state: 'detached'});
   await page.locator('#agentprof-profile').click();
-  await page.getByRole('menuitemradio', {name: /Profile 1/}).click();
+  await openPopup().getByRole('menuitemradio', {name: /Profile 1/}).click();
   await page.locator('.ap-context-chart polygon').first().waitFor();
   await page.getByLabel('Context category', {exact: true}).selectOption('results');
   await page.getByLabel('Context order', {exact: true}).selectOption('time');

@@ -1,3 +1,6 @@
+---
+requires: [query]
+---
 # Analyze AgentProf tools and delegation
 
 Use for slow tools, scripted calls, parallel work and child-agent relationships.

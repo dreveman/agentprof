@@ -135,11 +135,18 @@ class PackagedSkillTest(unittest.TestCase):
             self.assertTrue(os.access(skill / "bin/trace_processor", os.X_OK))
             self.assertEqual(["perfetto"], sorted(p.name for p in skill.parent.iterdir() if p.is_dir()))
             source = ROOT / "ai/skills/dev.agentprof/workflows/agentprof"
+            skill_builder_spec = importlib.util.spec_from_file_location(
+                "build_ai_skill", ROOT / "tools/release/build-ai-skill.py"
+            )
+            skill_builder = importlib.util.module_from_spec(skill_builder_spec)
+            skill_builder_spec.loader.exec_module(skill_builder)
             for path in sorted(source.rglob("*")):
                 if path.is_file():
                     relative = path.relative_to(source)
-                    self.assertEqual(path.read_bytes(),
-                                     (skill / "workflows/agentprof" / relative).read_bytes())
+                    self.assertEqual(
+                        skill_builder.render_workflow_source(path, relative),
+                        (skill / "workflows/agentprof" / relative).read_bytes(),
+                    )
             stdlib = ROOT / "stdlib"
             sql_files = sorted(stdlib.rglob("*.sql"))
             self.assertGreaterEqual(len(sql_files), 8)
@@ -152,7 +159,8 @@ class PackagedSkillTest(unittest.TestCase):
             router = (skill / "SKILL.md").read_text()
             for page in pages:
                 self.assertIn(f"$SKILL_ROOT/workflows/agentprof/{page.name}", router)
-                text = page.read_text()
+                packaged_page = skill / "workflows/agentprof" / page.name
+                text = packaged_page.read_text()
                 self.assertNotIn("\x00", text)
                 self.assertTrue(text.startswith("# "))
                 self.assertNotIn("---\nname:", text)

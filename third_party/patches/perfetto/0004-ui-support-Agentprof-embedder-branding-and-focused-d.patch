@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Sat, 26 Sep 2026 03:49:58 -0400
-Subject: [PATCH 04/13] ui: support Agentprof embedder branding and focused
+Subject: [PATCH 04/14] ui: support Agentprof embedder branding and focused
  defaults
 
 ---
@@ -69,24 +69,24 @@ index bdde74c313..f485a61693 100644
    // should not be enabled for this embedder.
    readonly analyticsId: string | undefined;
 diff --git a/ui/src/frontend/index.ts b/ui/src/frontend/index.ts
-index e6fb11051d..97505605de 100644
+index dbbff7e3ff..fa0738692e 100644
 --- a/ui/src/frontend/index.ts
 +++ b/ui/src/frontend/index.ts
-@@ -361,7 +361,8 @@ function onCssLoaded(app: AppImpl) {
-   document.body.innerHTML = '';
- 
-   const pages = app.pages;
--  pages.registerPage({route: '/', render: () => m(HomePage)});
-+  pages.registerPage({route: '/', render: () => app.embedder.homePage
-+    ? m(app.embedder.homePage, {app}) : m(HomePage)});
+@@ -396,7 +396,8 @@ function onCssLoaded(app: AppImpl) {
+   // registers the home page itself, so it names its owner here.
+   app.pages.registerPage({
+     route: '/',
+-    render: () => m(HomePage),
++    render: () =>
++      app.embedder.homePage ? m(app.embedder.homePage, {app}) : m(HomePage),
+     pluginId: CORE_OWNER,
+   });
    const router = new Router();
-   router.onRouteChanged = routeChange;
- 
 diff --git a/ui/src/frontend/ui_main.ts b/ui/src/frontend/ui_main.ts
-index 7ad231f40d..cdc4e2d43d 100644
+index 32992b56d8..1f37067b41 100644
 --- a/ui/src/frontend/ui_main.ts
 +++ b/ui/src/frontend/ui_main.ts
-@@ -42,12 +42,13 @@ export class UiMain implements m.ClassComponent {
+@@ -44,12 +44,13 @@ export class UiMain implements m.ClassComponent {
    constructor() {
      const app = AppImpl.instance;
      const trace = app.trace;
@@ -103,10 +103,10 @@ index 7ad231f40d..cdc4e2d43d 100644
    }
  
 diff --git a/ui/src/frontend/views/sidebar.ts b/ui/src/frontend/views/sidebar.ts
-index e6a7ba5fcd..dc91320ef0 100644
+index 59662b74c6..5e207ce885 100644
 --- a/ui/src/frontend/views/sidebar.ts
 +++ b/ui/src/frontend/views/sidebar.ts
-@@ -82,7 +82,10 @@ export class Sidebar implements m.ClassComponent<SidebarAttrs> {
+@@ -72,7 +72,10 @@ export class Sidebar implements m.ClassComponent<SidebarAttrs> {
        {
          className: `pf-sidebar__header--${getCurrentChannel()}`,
        },
@@ -119,10 +119,10 @@ index e6a7ba5fcd..dc91320ef0 100644
          m(
            'span.pf-sidebar__branding-badge',
 diff --git a/ui/vite.config.mjs b/ui/vite.config.mjs
-index 8a2029822d..eac6751add 100644
+index f4a57172c2..7a7c3dde82 100644
 --- a/ui/vite.config.mjs
 +++ b/ui/vite.config.mjs
-@@ -460,12 +460,14 @@ const BUNDLE = process.env.BUNDLE;
+@@ -461,12 +461,14 @@ const BUNDLE = process.env.BUNDLE;
  // Resolve imports in Agentprof's linked source files from their checkout paths.
  // Preserve pnpm's normal realpath behavior for third-party dependencies.
  function pluginAgentprofOverlays() {

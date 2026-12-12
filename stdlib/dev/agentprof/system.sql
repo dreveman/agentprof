@@ -36,12 +36,9 @@ WITH RECURSIVE
       p.end_ts AS proc_end_ts,
       0 AS depth
     FROM dev_agentprof_capture_runs AS r
-    JOIN dev_agentprof_capture_hierarchy AS h
-      ON h.capture_id = r.capture_id
-    JOIN capture_upids AS cu
-      ON cu.capture_id = r.capture_id
-    JOIN process AS p
-      ON p.upid = cu.upid
+    JOIN dev_agentprof_capture_hierarchy AS h ON h.capture_id = r.capture_id
+    JOIN capture_upids AS cu ON cu.capture_id = r.capture_id
+    JOIN process AS p ON p.upid = cu.upid
   ),
   tree(
     capture_id,
@@ -92,8 +89,7 @@ WITH RECURSIVE
       t.depth + 1,
       t.path || CAST(p.upid AS TEXT) || ','
     FROM tree AS t
-    JOIN process AS p
-      ON p.parent_upid = t.upid
+    JOIN process AS p ON p.parent_upid = t.upid
     WHERE
       t.depth < 16
       AND p.machine_id IS t.machine_id
@@ -150,8 +146,7 @@ WITH
   capture_machine AS (
     SELECT tp.capture_id, MIN(p.machine_id) AS machine_id
     FROM dev_agentprof_track_process AS tp
-    JOIN process AS p
-      ON p.upid = tp.upid
+    JOIN process AS p ON p.upid = tp.upid
     WHERE
       tp.upid IS NOT NULL
     GROUP BY
@@ -160,20 +155,17 @@ WITH
   sched_machines AS (
     SELECT DISTINCT th.machine_id
     FROM sched AS s
-    JOIN thread AS th
-      ON th.utid = s.utid
+    JOIN thread AS th ON th.utid = s.utid
   ),
   thread_state_machines AS (
     SELECT DISTINCT th.machine_id
     FROM thread_state AS ts
-    JOIN thread AS th
-      ON th.utid = ts.utid
+    JOIN thread AS th ON th.utid = ts.utid
   ),
   blocked_reason_machines AS (
     SELECT DISTINCT th.machine_id
     FROM thread_state AS ts
-    JOIN thread AS th
-      ON th.utid = ts.utid
+    JOIN thread AS th ON th.utid = ts.utid
     WHERE
       ts.blocked_function IS NOT NULL
   ),
@@ -194,8 +186,7 @@ WITH
   perf_machines AS (
     SELECT DISTINCT th.machine_id
     FROM perf_sample AS ps
-    JOIN thread AS th
-      ON th.utid = ps.utid
+    JOIN thread AS th ON th.utid = ps.utid
   ),
   any_system_machines AS (
     SELECT machine_id FROM sched_machines
@@ -261,12 +252,9 @@ WITH
       COALESCE(tc.process_tree_count, 0) AS process_tree_count,
       COALESCE(tc.child_process_count, 0) AS child_process_count
     FROM dev_agentprof_capture_runs AS r
-    JOIN dev_agentprof_capture_hierarchy AS h
-      ON h.capture_id = r.capture_id
-    LEFT JOIN capture_machine AS cm
-      ON cm.capture_id = r.capture_id
-    LEFT JOIN tree_counts AS tc
-      ON tc.capture_id = r.capture_id
+    JOIN dev_agentprof_capture_hierarchy AS h ON h.capture_id = r.capture_id
+    LEFT JOIN capture_machine AS cm ON cm.capture_id = r.capture_id
+    LEFT JOIN tree_counts AS tc ON tc.capture_id = r.capture_id
   )
 SELECT
   capture_id,
@@ -320,12 +308,9 @@ WITH
       ts.blocked_function,
       MIN(ts.ts + ts.dur, r.end_ts) - MAX(ts.ts, r.start_ts) AS overlap_ns
     FROM dev_agentprof_capture_process_tree AS pt
-    JOIN dev_agentprof_capture_runs AS r
-      ON r.capture_id = pt.capture_id
-    JOIN thread AS th
-      ON th.upid = pt.upid
-    JOIN thread_state AS ts
-      ON ts.utid = th.utid
+    JOIN dev_agentprof_capture_runs AS r ON r.capture_id = pt.capture_id
+    JOIN thread AS th ON th.upid = pt.upid
+    JOIN thread_state AS ts ON ts.utid = th.utid
     WHERE
       ts.dur > 0
       AND r.start_ts IS NOT NULL
@@ -418,13 +403,11 @@ WITH
       MAX(CASE WHEN pct.name = 'mem.rss' AND cnt.value > 0 THEN cnt.value END) AS peak_rss_bytes,
       MAX(CASE WHEN pct.name = 'mem.swap' AND cnt.value > 0 THEN cnt.value END) AS peak_swap_bytes
     FROM dev_agentprof_capture_process_tree AS pt
-    JOIN dev_agentprof_capture_runs AS r
-      ON r.capture_id = pt.capture_id
+    JOIN dev_agentprof_capture_runs AS r ON r.capture_id = pt.capture_id
     JOIN process_counter_track AS pct
       ON pct.upid = pt.upid
       AND pct.type = 'process_memory'
-    JOIN counter AS cnt
-      ON cnt.track_id = pct.id
+    JOIN counter AS cnt ON cnt.track_id = pct.id
     WHERE
       (r.start_ts IS NULL OR cnt.ts >= r.start_ts)
       AND (r.end_ts IS NULL OR cnt.ts <= r.end_ts)
@@ -435,12 +418,9 @@ WITH
   perf_agg AS (
     SELECT pt.capture_id, pt.upid, COUNT(*) AS perf_samples
     FROM dev_agentprof_capture_process_tree AS pt
-    JOIN dev_agentprof_capture_runs AS r
-      ON r.capture_id = pt.capture_id
-    JOIN thread AS th
-      ON th.upid = pt.upid
-    JOIN perf_sample AS ps
-      ON ps.utid = th.utid
+    JOIN dev_agentprof_capture_runs AS r ON r.capture_id = pt.capture_id
+    JOIN thread AS th ON th.upid = pt.upid
+    JOIN perf_sample AS ps ON ps.utid = th.utid
     WHERE
       (r.start_ts IS NULL OR ps.ts >= r.start_ts)
       AND (r.end_ts IS NULL OR ps.ts <= r.end_ts)
@@ -469,12 +449,8 @@ FROM dev_agentprof_capture_process_tree AS pt
 LEFT JOIN thread_agg AS ta
   ON ta.capture_id = pt.capture_id
   AND ta.upid = pt.upid
-LEFT JOIN mem_agg AS ma
-  ON ma.capture_id = pt.capture_id
-  AND ma.upid = pt.upid
-LEFT JOIN perf_agg AS pa
-  ON pa.capture_id = pt.capture_id
-  AND pa.upid = pt.upid;
+LEFT JOIN mem_agg AS ma ON ma.capture_id = pt.capture_id AND ma.upid = pt.upid
+LEFT JOIN perf_agg AS pa ON pa.capture_id = pt.capture_id AND pa.upid = pt.upid;
 
 -- Correlate completed tool calls with overlapping process-tree thread states
 -- and spawned child processes. Flags concurrent_tools when multiple tools
@@ -491,8 +467,7 @@ WITH
       t.dur,
       t.dur / 1e6 AS duration_ms
     FROM dev_agentprof_tool_calls AS t
-    JOIN dev_agentprof_capture_hierarchy AS h
-      ON h.capture_id = t.capture_id
+    JOIN dev_agentprof_capture_hierarchy AS h ON h.capture_id = t.capture_id
     WHERE
       t.dur > 0
   ),
@@ -547,10 +522,8 @@ WITH
     FROM completed_tools AS ct
     JOIN dev_agentprof_capture_process_tree AS pt
       ON pt.capture_id = ct.capture_id
-    JOIN thread AS th
-      ON th.upid = pt.upid
-    JOIN thread_state AS ts
-      ON ts.utid = th.utid
+    JOIN thread AS th ON th.upid = pt.upid
+    JOIN thread_state AS ts ON ts.utid = th.utid
     WHERE
       ts.dur > 0
       AND ts.ts < ct.ts + ct.dur
@@ -590,12 +563,9 @@ SELECT
   COALESCE(tc.spawned_children, 0) AS spawned_children,
   tc.child_processes
 FROM completed_tools AS ct
-LEFT JOIN overlaps AS o
-  ON o.tool_id = ct.tool_id
-LEFT JOIN tool_states AS ts
-  ON ts.tool_id = ct.tool_id
-LEFT JOIN tool_children AS tc
-  ON tc.tool_id = ct.tool_id;
+LEFT JOIN overlaps AS o ON o.tool_id = ct.tool_id
+LEFT JOIN tool_states AS ts ON ts.tool_id = ct.tool_id
+LEFT JOIN tool_children AS tc ON tc.tool_id = ct.tool_id;
 
 -- Per-capture host-level sys_stats summary clipped to the capture window.
 CREATE PERFETTO VIEW dev_agentprof_system_host_summary AS
@@ -603,8 +573,7 @@ WITH
   capture_machine AS (
     SELECT tp.capture_id, MIN(p.machine_id) AS machine_id
     FROM dev_agentprof_track_process AS tp
-    JOIN process AS p
-      ON p.upid = tp.upid
+    JOIN process AS p ON p.upid = tp.upid
     WHERE
       tp.upid IS NOT NULL
     GROUP BY
@@ -613,10 +582,8 @@ WITH
   cap_machine AS (
     SELECT r.capture_id, h.root_capture_id, r.start_ts, r.end_ts, cm.machine_id
     FROM dev_agentprof_capture_runs AS r
-    JOIN dev_agentprof_capture_hierarchy AS h
-      ON h.capture_id = r.capture_id
-    LEFT JOIN capture_machine AS cm
-      ON cm.capture_id = r.capture_id
+    JOIN dev_agentprof_capture_hierarchy AS h ON h.capture_id = r.capture_id
+    LEFT JOIN capture_machine AS cm ON cm.capture_id = r.capture_id
   ),
   cpu_deltas AS (
     SELECT
@@ -628,8 +595,7 @@ WITH
     JOIN cpu_counter_track AS ct
       ON ct.type = 'cpustat'
       AND ct.machine_id IS cm.machine_id
-    JOIN counter AS cnt
-      ON cnt.track_id = ct.id
+    JOIN counter AS cnt ON cnt.track_id = ct.id
     WHERE
       (cm.start_ts IS NULL OR cnt.ts >= cm.start_ts)
       AND (cm.end_ts IS NULL OR cnt.ts <= cm.end_ts)
@@ -686,8 +652,7 @@ WITH
     JOIN counter_track AS ct
       ON ct.machine_id IS cm.machine_id
       AND ct.type IN ('num_forks', 'vmstat', 'meminfo', 'cpu_frequency')
-    JOIN counter AS cnt
-      ON cnt.track_id = ct.id
+    JOIN counter AS cnt ON cnt.track_id = ct.id
     WHERE
       (cm.start_ts IS NULL OR cnt.ts >= cm.start_ts)
       AND (cm.end_ts IS NULL OR cnt.ts <= cm.end_ts)
@@ -708,10 +673,8 @@ SELECT
   END AS min_mem_available_pct,
   sa.avg_cpufreq_khz
 FROM cap_machine AS cm
-LEFT JOIN cpu_agg AS ca
-  ON ca.capture_id = cm.capture_id
-LEFT JOIN scalar_agg AS sa
-  ON sa.capture_id = cm.capture_id;
+LEFT JOIN cpu_agg AS ca ON ca.capture_id = cm.capture_id
+LEFT JOIN scalar_agg AS sa ON sa.capture_id = cm.capture_id;
 
 -- Per-profile (root_capture_id) system summary for Overview cards, System tab,
 -- and baseline comparison.
@@ -801,10 +764,8 @@ SELECT
   ha.min_mem_available_pct,
   ha.avg_cpufreq_khz
 FROM cov
-LEFT JOIN proc_agg AS pa
-  ON pa.root_capture_id = cov.root_capture_id
-LEFT JOIN host_agg AS ha
-  ON ha.root_capture_id = cov.root_capture_id;
+LEFT JOIN proc_agg AS pa ON pa.root_capture_id = cov.root_capture_id
+LEFT JOIN host_agg AS ha ON ha.root_capture_id = cov.root_capture_id;
 
 -- Per-profile, per-tool-name system activity rollup (for Tools summary tables).
 -- Preserves NULL CPU/I/O when kernel thread states were not recorded and counts
@@ -866,5 +827,4 @@ SELECT
   pa.peak_tree_rss_bytes,
   COALESCE(pa.perf_samples, 0) AS perf_samples
 FROM dev_agentprof_system_coverage AS cov
-LEFT JOIN proc_agg AS pa
-  ON pa.capture_id = cov.capture_id;
+LEFT JOIN proc_agg AS pa ON pa.capture_id = cov.capture_id;

@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Agentprof <agentprof@localhost>
+Date: Fri, 11 Dec 2026 21:14:39 -0800
+Subject: [PATCH 14/14] ui: Allow TrackEvent and thread-slice tracks when
+ merging same-machine traces
+
+---
+ ui/src/core/load_trace.ts | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/ui/src/core/load_trace.ts b/ui/src/core/load_trace.ts
+index 9f3783138e..80d20e3911 100644
+--- a/ui/src/core/load_trace.ts
++++ b/ui/src/core/load_trace.ts
+@@ -803,10 +803,21 @@ async function getTracingMetadataTimeBounds(engine: Engine): Promise<TimeSpan> {
+ // (type, machine_id, dimension_arg_set_id). Duplicate entries only occur when
+ // multiple traces are loaded onto the same machine, which breaks plugins that
+ // assume track dimensions are unique per machine (e.g. CpuFreq, Gpu).
++// TrackEvent and thread-slice tracks safely combine across merged recordings
++// from the same host process (e.g. multiple AgentProf captures), so exclude
++// them here.
+ async function hasDuplicateTracks(engine: Engine): Promise<boolean> {
+   const res = await engine.query(`
+     SELECT 1
+     FROM track
++    WHERE type NOT IN (
++      'global_track_event',
++      'process_track_event',
++      'thread_track_event',
++      'track_event',
++      'thread_execution',
++      'thread_overlapping_slice'
++    )
+     GROUP BY type, machine_id, dimension_arg_set_id
+     HAVING COUNT(*) > 1
+     LIMIT 1
