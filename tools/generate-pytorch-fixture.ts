@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: Apache-2.0
+// Deterministic synthetic PyTorch Kineto .pftrace fixture for SQL and UI tests.
+import {mkdir, writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {
+  buildTracePacket,
+  buildTrackDescriptor,
+  buildTrackEvent,
+  CLOCK_BOOTTIME,
+  concat,
+  encodeBytesField,
+  encodeStringField,
+  encodeUint32Field,
+  encodeUint64Field,
+  framePacket,
+  toU8,
+  TRACK_EVENT_BEGIN,
+  TRACK_EVENT_END,
+  TRACK_EVENT_INSTANT,
+} from '../packages/pi-tracing/extensions/pi-tracing/encoder.ts';
+
+function buildGpuInfoPacket(tsNs: bigint): Uint8Array {
+  // TracePacket.gpu_info (field 128) -> GpuInfo.gpus (field 1) -> Gpu
+  // Gpu: name=1, vendor=2, model=3, architecture=4
+  const gpu = concat(
+    encodeStringField(1, 'NVIDIA H100'),
+    encodeStringField(2, 'NVIDIA'),
+    encodeStringField(3, 'H100'),
+    encodeStringField(4, 'Hopper'),
+  );
+  const gpuInfo = encodeBytesField(1, gpu);
+  return toU8(
+    concat(encodeUint64Field(8, tsNs), encodeBytesField(128, gpuInfo)),
+  );
+}
+
+function buildGpuInternedSpecsPacket(
+  tsNs: bigint,
+  seqId: number,
+  pid: number,
+  kernelName: string,
+): Uint8Array {
+  // TracePacket: timestamp=8, trusted_packet_sequence_id=10, interned_data=12,
+  //   sequence_flags=13 (SEQ_INCREMENTAL_STATE_CLEARED = 1),
+  //   gpu_render_stage_event=53 (context_spec for pid binding)
+  // InternedData.graphics_contexts (field 23): iid=1, pid=2, api=3 (CUDA=4)
+  // InternedData.gpu_specifications (field 24):
+  //   iid=1, name=2, category=4 (COMPUTE=2)
+  const graphicsCtx = concat(
+    encodeUint64Field(1, 1),
+    encodeUint32Field(2, pid),
+    encodeUint32Field(3, 4),
+  );
+  const hwQueueSpec = concat(
+    encodeUint64Field(1, 1),
+    encodeStringField(2, 'Stream #7'),
+  );
+  const computeStageSpec = concat(
+    encodeUint64Field(1, 2),
+    encodeStringField(2, kernelName),
+    encodeUint32Field(4, 2),
+  );
+  const internedData = concat(
+    encodeBytesField(23, graphicsCtx),
+    encodeBytesField(24, hwQueueSpec),
+    encodeBytesField(24, computeStageSpec),
+  );
+  return toU8(
+    concat(
+      encodeUint64Field(8, tsNs),
+      encodeUint32Field(10, seqId),
+      encodeBytesField(12, internedData),
+      encodeUint32Field(13, 1),
+    ),
+  );
+}
+
+function buildGpuKernelPacket(
+  tsNs: bigint,
+  durNs: bigint,
+  seqId: number,
+  name: string,
+  submissionId: number,
+): Uint8Array {
+  // GpuRenderStageEvent: event_id=1, duration=2, context=5, extra_data=6,
+  //   submission_id=10, gpu_id=11, hw_queue_iid=13, stage_iid=14
+  const event = concat(
+    encodeUint64Field(1, submissionId),
+    encodeUint64Field(2, durNs),
+    encodeUint64Field(5, 1),
+    encodeBytesField(
+      6,
+      concat(encodeStringField(1, 'stream'), encodeStringField(2, '7')),
+    ),
+    encodeBytesField(
+      6,
+      concat(encodeStringField(1, 'kernel_name'), encodeStringField(2, name)),
+    ),
+    encodeUint32Field(10, submissionId),
+    encodeUint32Field(11, 0),
+    encodeUint64Field(13, 1),
+    encodeUint64Field(14, 2),
+  );
+  return toU8(
+    concat(
+      encodeUint64Field(8, tsNs),
+      encodeUint32Field(10, seqId),
+      encodeUint32Field(13, 2), // SEQ_NEEDS_INCREMENTAL_STATE
+      encodeBytesField(53, event),
+    ),
+  );
+}
+
+export function buildSyntheticPyTorchTrace(): Uint8Array {
+  const seqId = 42;
+  const pid = 2001;
+  const tid = 2001;
+  const procUuid = 1000n;
+  const threadUuid = 1001n;
+  const profilerParentUuid = 1002n;
+  const spansTrackUuid = 1003n;
+
+  const packets: Uint8Array[] = [];
+  const push = (packet: Uint8Array) => packets.push(framePacket(packet));
+
+  push(
+    buildTracePacket({
+      timestampNs: 1_000_000n,
+      clockId: CLOCK_BOOTTIME,
+      seqId,
+      trackDescriptor: buildTrackDescriptor({
+        uuid: procUuid,
+        process: {pid, processName: 'python3', labels: []},
+      }),
+    }),
+  );
+  push(
+    buildTracePacket({
+      timestampNs: 1_000_000n,
+      clockId: CLOCK_BOOTTIME,
+      seqId,
+      trackDescriptor: buildTrackDescriptor({
+        uuid: threadUuid,
+        parentUuid: procUuid,
+        thread: {pid, tid, threadName: 'main'},
+      }),
+    }),
+  );
+  push(
+    buildTracePacket({
+      timestampNs: 1_000_000n,
+      clockId: CLOCK_BOOTTIME,
+      seqId,
+      trackDescriptor: buildTrackDescriptor({
+        uuid: profilerParentUuid,
+        parentUuid: procUuid,
+        name: 'PyTorch Profiler',
+      }),
+    }),
+  );
+  push(
+    buildTracePacket({
+      timestampNs: 1_000_000n,
+      clockId: CLOCK_BOOTTIME,
+      seqId,
+      trackDescriptor: buildTrackDescriptor({
+        uuid: spansTrackUuid,
+        parentUuid: profilerParentUuid,
+        name: 'Spans',
+      }),
+    }),
+  );
+
+  push(buildGpuInfoPacket(1_000_000n));
+  push(buildGpuInternedSpecsPacket(1_000_000n, seqId, pid, 'gemm_bf16'));
+
+  const emitSlice = (
+    trackUuid: bigint,
+    category: string,
+    name: string,
+    startNs: bigint,
+    endNs: bigint,
+    debugAnnotations?: Record<string, string | number | boolean>,
+  ) => {
+    push(
+      buildTracePacket({
+        timestampNs: startNs,
+        clockId: CLOCK_BOOTTIME,
+        seqId,
+        trackEvent: buildTrackEvent({
+          type: TRACK_EVENT_BEGIN,
+          trackUuid,
+          categories: [category],
+          name,
+          debugAnnotations,
+        }),
+      }),
+    );
+    push(
+      buildTracePacket({
+        timestampNs: endNs,
+        clockId: CLOCK_BOOTTIME,
+        seqId,
+        trackEvent: buildTrackEvent({
+          type: TRACK_EVENT_END,
+          trackUuid,
+          categories: [],
+        }),
+      }),
+    );
+  };
+
+  // Profiler span: 10ms .. 50ms
+  emitSlice(
+    spansTrackUuid,
+    'pytorch',
+    'PyTorch Profiler',
+    10_000_000n,
+    50_000_000n,
+  );
+
+  // Step 1
+  emitSlice(
+    threadUuid,
+    'user_annotation',
+    'ProfilerStep#1',
+    11_000_000n,
+    29_000_000n,
+  );
+  emitSlice(
+    threadUuid,
+    'user_annotation',
+    '## forward ##',
+    12_000_000n,
+    24_000_000n,
+  );
+  emitSlice(threadUuid, 'cpu_op', 'aten::mm', 13_000_000n, 20_000_000n);
+  push(
+    buildTracePacket({
+      timestampNs: 14_000_000n,
+      clockId: CLOCK_BOOTTIME,
+      seqId,
+      trackEvent: buildTrackEvent({
+        type: TRACK_EVENT_INSTANT,
+        trackUuid: threadUuid,
+        categories: ['cpu_instant_event'],
+        name: '[memory]',
+        debugAnnotations: {
+          'Device Type': 1,
+          'Device Id': 0,
+          'Bytes': 4_194_304,
+          'Total Allocated': 8_388_608,
+          'Total Reserved': 16_777_216,
+        },
+      }),
+    }),
+  );
+  emitSlice(
+    threadUuid,
+    'cuda_runtime',
+    'cudaLaunchKernel',
+    14_500_000n,
+    15_500_000n,
+  );
+  push(buildGpuKernelPacket(16_000_000n, 7_000_000n, seqId, 'gemm_bf16', 1));
+
+  // Step 2
+  emitSlice(
+    threadUuid,
+    'user_annotation',
+    'ProfilerStep#2',
+    30_000_000n,
+    48_000_000n,
+  );
+  emitSlice(
+    threadUuid,
+    'user_annotation',
+    '## forward ##',
+    31_000_000n,
+    43_000_000n,
+  );
+  emitSlice(threadUuid, 'cpu_op', 'aten::mm', 32_000_000n, 39_000_000n);
+  push(buildGpuKernelPacket(34_000_000n, 6_000_000n, seqId, 'gemm_bf16', 2));
+
+  return toU8(concat(...packets));
+}
+
+if (import.meta.main) {
+  const outDir = resolve('artifacts/examples');
+  await mkdir(outDir, {recursive: true});
+  const outPath = resolve(outDir, 'pytorch-synthetic.pftrace');
+  await writeFile(outPath, buildSyntheticPyTorchTrace());
+  console.log(outPath);
+}
