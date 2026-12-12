@@ -310,7 +310,7 @@ recorded source to count lines, with partial source marked as a lower bound.
 Pi's current hooks do not supply intent, so pi-tracing
 records arguments without inventing an explanation. Timeline links reveal the
 full recorded arguments; when tool output is on, the slice details also show
-`output`.
+`output`, and the Tools tab adds an Output column to Slow and incomplete calls.
 
 The `tracing` span on Pi's main OS thread covers capture start through manual stop
 or Pi exit. It records `kind = capture`, `schema_version = 1`,
