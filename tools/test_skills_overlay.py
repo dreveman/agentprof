@@ -193,5 +193,55 @@ class CaptureWorkflowTest(unittest.TestCase):
         self.assertIn(".pftrace.capture/", page)
 
 
+class WasmCacheKeyTest(unittest.TestCase):
+    def _write_patch(self, patches_dir: Path, name: str, rel_path: str, body: str) -> Path:
+        patch_path = patches_dir / name
+        patch_path.write_text(
+            "From: Agentprof <agentprof@localhost>\n"
+            "Subject: [PATCH] test\n\n"
+            f"diff --git a/{rel_path} b/{rel_path}\n"
+            f"--- a/{rel_path}\n"
+            f"+++ b/{rel_path}\n"
+            "@@ -1 +1 @@\n"
+            f"+{body}\n"
+        )
+        return patch_path
+
+    def test_ui_and_ai_patches_do_not_invalidate_wasm_cache_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "third_party").mkdir()
+            (root / "third_party/perfetto.toml").write_text('[perfetto]\npin = "abc123"\n')
+            patches = root / "third_party/patches/perfetto"
+            patches.mkdir(parents=True)
+            self._write_patch(patches, "0001-tp.patch", "src/trace_processor/foo.cc", "a")
+
+            with patch.multiple(manager, ROOT=root, PATCHES=patches):
+                baseline = manager.wasm_cache_key()
+
+                # Adding pure UI and AI patches keeps the WASM key identical.
+                self._write_patch(patches, "0002-ui.patch", "ui/src/plugins/foo.ts", "b")
+                self._write_patch(patches, "0003-ai.patch", "ai/skills/perfetto/SKILL.md", "c")
+                self.assertEqual(manager.wasm_cache_key(), baseline)
+
+                # Renumbering a C++ patch without changing its diff keeps the key identical.
+                (patches / "0001-tp.patch").rename(patches / "0010-tp.patch")
+                self.assertEqual(manager.wasm_cache_key(), baseline)
+
+                # Changing ui/build.mjs invalidates the key because it drives WASM builds.
+                build_patch = self._write_patch(patches, "0011-build.patch", "ui/build.mjs", "d")
+                self.assertNotEqual(manager.wasm_cache_key(), baseline)
+                build_patch.unlink()
+                self.assertEqual(manager.wasm_cache_key(), baseline)
+
+                # Changing a C++ patch or the Perfetto pin invalidates the key.
+                self._write_patch(patches, "0010-tp.patch", "src/trace_processor/foo.cc", "changed")
+                after_cpp = manager.wasm_cache_key()
+                self.assertNotEqual(after_cpp, baseline)
+
+                (root / "third_party/perfetto.toml").write_text('[perfetto]\npin = "def456"\n')
+                self.assertNotEqual(manager.wasm_cache_key(), after_cpp)
+
+
 if __name__ == "__main__":
     unittest.main()
