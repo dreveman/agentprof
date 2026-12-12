@@ -63,6 +63,10 @@ def pin():
 
 
 def patch_id(data):
+    if not data.startswith(b"diff --git "):
+        marker = b"\ndiff --git "
+        if marker in data:
+            data = b"diff --git " + data.split(marker, 1)[1]
     result = subprocess.run(["git", "patch-id", "--stable"], input=data,
                             stdout=subprocess.PIPE, check=True)
     return result.stdout.split()[0]

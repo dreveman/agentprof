@@ -1,0 +1,214 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Agentprof <agentprof@localhost>
+Date: Wed, 9 Dec 2026 12:43:42 -0700
+Subject: [PATCH 16/18] tp: Give GPU TrackDescriptor tracks the gpu_domain
+ dimension (#9222)
+
+Parse `GpuTrackDescriptor.gpu_domain_id` in the `gpu_track_descriptor`
+plugin into a well-known `gpu_domain` dimension next to the gpu one. As
+a TrackDescriptor dimension, it follows the same rules: it is part of
+the track's identity, it can be declared below the track which declares
+the gpu, and a descendant declaring a different value keeps the
+inherited one (`track_dimension_conflicting_value`). `gpu_domain` is now
+a reserved dimension name.
+
+Tests:
+New diff tests `TrackEvent.track_event_gpu_domain*`; they fail without
+the change. All 1,883 diff tests pass (3 skipped for a missing
+symbolizer), as do `tools/gen_all --check-only` and
+`tools/run_presubmit`.
+---
+ protos/perfetto/trace/perfetto_trace.proto    |   2 +
+ .../trace/track_event/track_dimension.proto   |   2 +
+ .../importers/proto/track_event_tokenizer.cc  |   4 +-
+ .../gpu_track_descriptor.cc                   |   7 +-
+ .../diff_tests/parser/track_event/tests.py    | 107 ++++++++++++++++++
+ 5 files changed, 119 insertions(+), 3 deletions(-)
+
+diff --git a/protos/perfetto/trace/perfetto_trace.proto b/protos/perfetto/trace/perfetto_trace.proto
+index efe0ab7360..0bc4087f92 100644
+--- a/protos/perfetto/trace/perfetto_trace.proto
++++ b/protos/perfetto/trace/perfetto_trace.proto
+@@ -18797,6 +18797,8 @@ message StateDescriptor {}
+ //  * `machine`: the machine the track belongs to.
+ //  * `gpu`: the GPU the track belongs to (`GpuTrackDescriptor.gpu_id` for
+ //    TrackDescriptor tracks).
++//  * `gpu_domain`: the domain of the GPU the track belongs to
++//    (`GpuTrackDescriptor.gpu_domain_id` for TrackDescriptor tracks).
+ //  * `cpu`: the CPU the track belongs to.
+ //  * `process`: the process the track belongs to.
+ //  * `thread`: the thread the track belongs to.
+diff --git a/protos/perfetto/trace/track_event/track_dimension.proto b/protos/perfetto/trace/track_event/track_dimension.proto
+index 4c5ecd7485..fb6c574436 100644
+--- a/protos/perfetto/trace/track_event/track_dimension.proto
++++ b/protos/perfetto/trace/track_event/track_dimension.proto
+@@ -34,6 +34,8 @@ package perfetto.protos;
+ //  * `machine`: the machine the track belongs to.
+ //  * `gpu`: the GPU the track belongs to (`GpuTrackDescriptor.gpu_id` for
+ //    TrackDescriptor tracks).
++//  * `gpu_domain`: the domain of the GPU the track belongs to
++//    (`GpuTrackDescriptor.gpu_domain_id` for TrackDescriptor tracks).
+ //  * `cpu`: the CPU the track belongs to.
+ //  * `process`: the process the track belongs to.
+ //  * `thread`: the thread the track belongs to.
+diff --git a/src/trace_processor/importers/proto/track_event_tokenizer.cc b/src/trace_processor/importers/proto/track_event_tokenizer.cc
+index 8a78feba2c..7ff1771f9c 100644
+--- a/src/trace_processor/importers/proto/track_event_tokenizer.cc
++++ b/src/trace_processor/importers/proto/track_event_tokenizer.cc
+@@ -96,8 +96,8 @@ using protos::pbzero::CounterDescriptor;
+ // cannot declare a custom dimension with one of these names. Keep in sync with
+ // the list of reserved names documented in track_dimension.proto.
+ bool IsWellKnownDimensionName(base::StringView name) {
+-  return name == "machine" || name == "gpu" || name == "cpu" ||
+-         name == "process" || name == "thread";
++  return name == "machine" || name == "gpu" || name == "gpu_domain" ||
++         name == "cpu" || name == "process" || name == "thread";
+ }
+ 
+ // Parses `TrackDescriptor.dimensions` into |reservation|. Dimensions without a
+diff --git a/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc b/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
+index 8afbe15357..7169147ba5 100644
+--- a/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
++++ b/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
+@@ -44,7 +44,8 @@ class GpuTrackDescriptorParser : public TrackEventExtensionParser {
+       : TrackEventExtensionParser(parser_context),
+         trace_context_(context),
+         ugpu_key_(context->storage->InternString("ugpu")),
+-        gpu_key_(context->storage->InternString("gpu")) {
++        gpu_key_(context->storage->InternString("gpu")),
++        gpu_domain_key_(context->storage->InternString("gpu_domain")) {
+     RegisterTrackDescriptorExtension(
+         GpuTrackDescriptorExtension::kGpuTrackFieldNumber);
+   }
+@@ -67,12 +68,16 @@ class GpuTrackDescriptorParser : public TrackEventExtensionParser {
+         descriptor->dimensions.push_back({gpu_key_, gpu_id});
+       }
+     }
++    if (gpu.has_gpu_domain_id()) {
++      descriptor->dimensions.push_back({gpu_domain_key_, gpu.gpu_domain_id()});
++    }
+   }
+ 
+  private:
+   TraceProcessorContext* const trace_context_;
+   const StringId ugpu_key_;
+   const StringId gpu_key_;
++  const StringId gpu_domain_key_;
+ };
+ 
+ class GpuTrackDescriptorPlugin : public Plugin<GpuTrackDescriptorPlugin> {
+diff --git a/test/trace_processor/diff_tests/parser/track_event/tests.py b/test/trace_processor/diff_tests/parser/track_event/tests.py
+index 2aa9fa6afa..696ee636bb 100644
+--- a/test/trace_processor/diff_tests/parser/track_event/tests.py
++++ b/test/trace_processor/diff_tests/parser/track_event/tests.py
+@@ -3044,3 +3044,110 @@ class TrackEvent(TestSuite):
+         "track_descriptor_shared_thread_custom_dimensions",1
+         "track_dimension_conflicting_value",1
+         """))
++
++  # A GpuTrackDescriptor's gpu_domain_id gives the track and its descendants
++  # the well-known gpu_domain dimension, next to the gpu one. A domain can be
++  # declared below the track which declares the gpu, or without a gpu.
++  def test_track_event_gpu_domain(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet { trusted_packet_sequence_id: 1 timestamp: 0 incremental_state_cleared: true
++          track_descriptor { uuid: 1 name: "GPU 0"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 2 parent_uuid: 1 name: "domain 3"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_domain_id: 3 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 3 parent_uuid: 2 name: "domain 3 counter" counter {} } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 4 name: "GPU 1 domain 0"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              gpu_id: 1 gpu_domain_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 1 type: TYPE_INSTANT name: "a" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 2 type: TYPE_INSTANT name: "b" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 3 type: TYPE_COUNTER counter_value: 1 } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 4 type: TYPE_INSTANT name: "c" } }
++        """),
++        query="""
++        SELECT
++          t.name,
++          extract_arg(t.dimension_arg_set_id, 'gpu') AS gpu,
++          extract_arg(t.dimension_arg_set_id, 'gpu_domain') AS gpu_domain
++        FROM track AS t
++        WHERE t.name IS NOT NULL
++        ORDER BY t.name;
++        """,
++        out=Csv("""
++        "name","gpu","gpu_domain"
++        "GPU 0",0,"[NULL]"
++        "GPU 1 domain 0",1,0
++        "domain 3",0,3
++        "domain 3 counter",0,3
++        """))
++
++  # A gpu_domain_id conflicting with the inherited one is ignored, and
++  # gpu_domain is a reserved dimension name. Each error is recorded once, even
++  # if the descriptor is re-emitted.
++  def test_track_event_gpu_domain_errors(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet { trusted_packet_sequence_id: 1 timestamp: 0 incremental_state_cleared: true
++          track_descriptor { uuid: 1 name: "parent"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              gpu_id: 0 gpu_domain_id: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 2 parent_uuid: 1 name: "conflicting child"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_domain_id: 2 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 3 name: "no gpu"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_domain_id: 4 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 10
++          track_descriptor { uuid: 3 name: "no gpu"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_domain_id: 4 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 4 name: "reserved"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            dimensions { name: "gpu_domain" int_value: 5 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 1 type: TYPE_INSTANT name: "a" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 2 type: TYPE_INSTANT name: "b" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 3 type: TYPE_INSTANT name: "c" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 4 type: TYPE_INSTANT name: "d" } }
++        """),
++        query="""
++        SELECT
++          t.name AS name,
++          extract_arg(t.dimension_arg_set_id, 'gpu_domain') AS value
++        FROM track AS t
++        WHERE t.name IS NOT NULL
++        UNION ALL
++        SELECT name, value
++        FROM stats
++        WHERE name IN (
++          'track_descriptor_reserved_dimension_name',
++          'track_dimension_conflicting_value')
++        ORDER BY name;
++        """,
++        out=Csv("""
++        "name","value"
++        "conflicting child",1
++        "no gpu",4
++        "parent",1
++        "reserved","[NULL]"
++        "track_descriptor_reserved_dimension_name",1
++        "track_dimension_conflicting_value",1
++        """))
