@@ -1,0 +1,871 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Agentprof <agentprof@localhost>
+Date: Wed, 9 Dec 2026 09:53:00 -0800
+Subject: [PATCH 15/18] tp: Give GPU TrackDescriptor tracks the gpu dimension
+ (#8790)
+
+Read `GpuTrackDescriptor.gpu_id` from the GPU TrackDescriptor extension
+and give the track and its descendants the well-known gpu dimension: the
+same `ugpu` and `gpu` dimension args as the tracks of GPU data sources,
+so they share the GPU's row in the `gpu` table and can be joined with
+each other. Like custom dimensions, the gpu is part of the track's
+identity, a descendant declaring a different gpu keeps the inherited one
+(`track_dimension_conflicting_value`) and a negative gpu_id is ignored
+(`track_descriptor_invalid_gpu_id`).
+
+Track types and the UI are unchanged.
+
+Test plan:
+New diff tests `TrackEvent.track_event_gpu_track_descriptor*`; they fail
+without the change. All 1,881 diff tests pass (3 skipped for a missing
+symbolizer), as do the relevant `perfetto_unittests` and
+`tools/run_presubmit`.
+---
+ Android.bp                                    |  12 ++
+ BUILD                                         |  12 ++
+ src/trace_processor/BUILD.gn                  |   1 +
+ .../proto/track_event_extension_parser.cc     |  10 ++
+ .../proto/track_event_extension_parser.h      |  41 ++++-
+ .../importers/proto/track_event_module.cc     |   5 +-
+ .../importers/proto/track_event_tokenizer.cc  |  78 +++++++--
+ .../importers/proto/track_event_tokenizer.h   |  10 +-
+ .../importers/proto/track_event_tracker.cc    |   8 +-
+ .../plugins/gpu_track_descriptor/BUILD.gn     |  34 ++++
+ .../gpu_track_descriptor.cc                   | 105 ++++++++++++
+ .../gpu_track_descriptor.h                    |  26 +++
+ src/trace_processor/storage/stats.h           |  13 +-
+ src/trace_processor/trace_processor_impl.cc   |   2 +
+ .../diff_tests/parser/track_event/tests.py    | 155 ++++++++++++++++++
+ 15 files changed, 486 insertions(+), 26 deletions(-)
+ create mode 100644 src/trace_processor/plugins/gpu_track_descriptor/BUILD.gn
+ create mode 100644 src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
+ create mode 100644 src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.h
+
+diff --git a/Android.bp b/Android.bp
+index b05d6644f4..c26a0a927b 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -3249,6 +3249,7 @@ cc_test {
+         ":perfetto_src_trace_processor_plugins_flamechart_intrinsics",
+         ":perfetto_src_trace_processor_plugins_flamegraph_flamegraph",
+         ":perfetto_src_trace_processor_plugins_flamegraph_intrinsics",
++        ":perfetto_src_trace_processor_plugins_gpu_track_descriptor_gpu_track_descriptor",
+         ":perfetto_src_trace_processor_plugins_graph_scan_graph_scan",
+         ":perfetto_src_trace_processor_plugins_graph_traversal_graph_traversal",
+         ":perfetto_src_trace_processor_plugins_import_import",
+@@ -20937,6 +20938,14 @@ filegroup {
+     ],
+ }
+ 
++// GN: //src/trace_processor/plugins/gpu_track_descriptor:gpu_track_descriptor
++filegroup {
++    name: "perfetto_src_trace_processor_plugins_gpu_track_descriptor_gpu_track_descriptor",
++    srcs: [
++        "src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc",
++    ],
++}
++
+ // GN: //src/trace_processor/plugins/graph_scan:graph_scan
+ filegroup {
+     name: "perfetto_src_trace_processor_plugins_graph_scan_graph_scan",
+@@ -22154,6 +22163,7 @@ cc_library_static {
+         ":perfetto_src_trace_processor_plugins_flamechart_intrinsics",
+         ":perfetto_src_trace_processor_plugins_flamegraph_flamegraph",
+         ":perfetto_src_trace_processor_plugins_flamegraph_intrinsics",
++        ":perfetto_src_trace_processor_plugins_gpu_track_descriptor_gpu_track_descriptor",
+         ":perfetto_src_trace_processor_plugins_graph_scan_graph_scan",
+         ":perfetto_src_trace_processor_plugins_graph_traversal_graph_traversal",
+         ":perfetto_src_trace_processor_plugins_import_import",
+@@ -25312,6 +25322,7 @@ cc_test {
+         ":perfetto_src_trace_processor_plugins_flamegraph_flamegraph",
+         ":perfetto_src_trace_processor_plugins_flamegraph_intrinsics",
+         ":perfetto_src_trace_processor_plugins_flamegraph_unittests",
++        ":perfetto_src_trace_processor_plugins_gpu_track_descriptor_gpu_track_descriptor",
+         ":perfetto_src_trace_processor_plugins_graph_scan_graph_scan",
+         ":perfetto_src_trace_processor_plugins_graph_traversal_graph_traversal",
+         ":perfetto_src_trace_processor_plugins_import_import",
+@@ -26483,6 +26494,7 @@ cc_library_static {
+         ":perfetto_src_trace_processor_plugins_flamechart_intrinsics",
+         ":perfetto_src_trace_processor_plugins_flamegraph_flamegraph",
+         ":perfetto_src_trace_processor_plugins_flamegraph_intrinsics",
++        ":perfetto_src_trace_processor_plugins_gpu_track_descriptor_gpu_track_descriptor",
+         ":perfetto_src_trace_processor_plugins_graph_scan_graph_scan",
+         ":perfetto_src_trace_processor_plugins_graph_traversal_graph_traversal",
+         ":perfetto_src_trace_processor_plugins_import_import",
+diff --git a/BUILD b/BUILD
+index 259d331b99..a356d65d03 100644
+--- a/BUILD
++++ b/BUILD
+@@ -538,6 +538,7 @@ perfetto_cc_library(
+         ":src_trace_processor_plugins_flamechart_intrinsics",
+         ":src_trace_processor_plugins_flamegraph_flamegraph",
+         ":src_trace_processor_plugins_flamegraph_intrinsics",
++        ":src_trace_processor_plugins_gpu_track_descriptor_gpu_track_descriptor",
+         ":src_trace_processor_plugins_graph_scan_graph_scan",
+         ":src_trace_processor_plugins_graph_traversal_graph_traversal",
+         ":src_trace_processor_plugins_graph_traversal_tables",
+@@ -870,6 +871,7 @@ perfetto_cc_library(
+         ":src_trace_processor_plugins_flamechart_intrinsics",
+         ":src_trace_processor_plugins_flamegraph_flamegraph",
+         ":src_trace_processor_plugins_flamegraph_intrinsics",
++        ":src_trace_processor_plugins_gpu_track_descriptor_gpu_track_descriptor",
+         ":src_trace_processor_plugins_graph_scan_graph_scan",
+         ":src_trace_processor_plugins_graph_traversal_graph_traversal",
+         ":src_trace_processor_plugins_graph_traversal_tables",
+@@ -5290,6 +5292,15 @@ perfetto_filegroup(
+     ],
+ )
+ 
++# GN target: //src/trace_processor/plugins/gpu_track_descriptor:gpu_track_descriptor
++perfetto_filegroup(
++    name = "src_trace_processor_plugins_gpu_track_descriptor_gpu_track_descriptor",
++    srcs = [
++        "src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc",
++        "src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.h",
++    ],
++)
++
+ # GN target: //src/trace_processor/plugins/graph_scan:graph_scan
+ perfetto_filegroup(
+     name = "src_trace_processor_plugins_graph_scan_graph_scan",
+@@ -12422,6 +12433,7 @@ perfetto_cc_library(
+         ":src_trace_processor_plugins_flamechart_intrinsics",
+         ":src_trace_processor_plugins_flamegraph_flamegraph",
+         ":src_trace_processor_plugins_flamegraph_intrinsics",
++        ":src_trace_processor_plugins_gpu_track_descriptor_gpu_track_descriptor",
+         ":src_trace_processor_plugins_graph_scan_graph_scan",
+         ":src_trace_processor_plugins_graph_traversal_graph_traversal",
+         ":src_trace_processor_plugins_graph_traversal_tables",
+diff --git a/src/trace_processor/BUILD.gn b/src/trace_processor/BUILD.gn
+index e274a84524..bdad97849a 100644
+--- a/src/trace_processor/BUILD.gn
++++ b/src/trace_processor/BUILD.gn
+@@ -254,6 +254,7 @@ if (enable_perfetto_trace_processor_sqlite) {
+       "plugins/experimental_slice_layout",
+       "plugins/flamechart:intrinsics",
+       "plugins/flamegraph:intrinsics",
++      "plugins/gpu_track_descriptor",
+       "plugins/graph_scan",
+       "plugins/graph_traversal",
+       "plugins/import",
+diff --git a/src/trace_processor/importers/proto/track_event_extension_parser.cc b/src/trace_processor/importers/proto/track_event_extension_parser.cc
+index 32a883b510..689386df2d 100644
+--- a/src/trace_processor/importers/proto/track_event_extension_parser.cc
++++ b/src/trace_processor/importers/proto/track_event_extension_parser.cc
+@@ -32,9 +32,19 @@ TrackEventExtensionParser::Result TrackEventExtensionParser::OnTrackEventField(
+   return Result::kIgnored;
+ }
+ 
++void TrackEventExtensionParser::OnTrackDescriptorField(
++    const TypedProtoField&,
++    TrackDescriptorFieldContext*) {}
++
+ void TrackEventExtensionParser::RegisterTrackEventExtension(uint32_t field_id) {
+   PERFETTO_CHECK(!context_->parsers_by_field.Find(field_id));
+   context_->parsers_by_field.Insert(field_id, this);
+ }
+ 
++void TrackEventExtensionParser::RegisterTrackDescriptorExtension(
++    uint32_t field_id) {
++  PERFETTO_CHECK(!context_->descriptor_parsers_by_field.Find(field_id));
++  context_->descriptor_parsers_by_field.Insert(field_id, this);
++}
++
+ }  // namespace perfetto::trace_processor
+diff --git a/src/trace_processor/importers/proto/track_event_extension_parser.h b/src/trace_processor/importers/proto/track_event_extension_parser.h
+index 47443b9a22..fff709ce6f 100644
+--- a/src/trace_processor/importers/proto/track_event_extension_parser.h
++++ b/src/trace_processor/importers/proto/track_event_extension_parser.h
+@@ -75,6 +75,30 @@ struct TrackEventFieldContext {
+   }
+ };
+ 
++// A dimension contributed by the parser of an extension of a TrackDescriptor.
++// The importer treats it like the dimensions the producer declares in
++// `TrackDescriptor.dimensions`: it is part of the identity of the track, it is
++// inherited by the parent_uuid descendants of the track, and it becomes an arg
++// of the track's dimensions, keyed by |name|.
++struct TrackDescriptorDimension {
++  StringId name = kNullStringId;
++  int64_t value = 0;
++};
++
++// The TrackDescriptor a field belongs to, and what the parser of the field
++// contributes to it.
++struct TrackDescriptorFieldContext {
++  uint64_t uuid = 0;
++  PacketSequenceStateGeneration* sequence_state = nullptr;
++
++  // Dimensions of the track contributed by the field.
++  std::vector<TrackDescriptorDimension> dimensions;
++  // Errors in the field (stats keys), recorded with the uuid of the track. Like
++  // the errors in `TrackDescriptor.dimensions`, they are recorded only for the
++  // first descriptor of the track, not for its re-emissions.
++  std::vector<size_t> errors;
++};
++
+ // Parses the TrackEvent fields it registered for. Every field of an event
+ // that the importer does not consume for the row itself is dispatched, in
+ // order, to the parser registered for its id and then reflected into the
+@@ -96,20 +120,33 @@ class TrackEventExtensionParser {
+   virtual Result OnTrackEventField(const TrackEventExtensionField& field,
+                                    const TrackEventFieldContext& event);
+ 
++  // Parses a field of a TrackDescriptor this parser registered for: an
++  // out-of-tree extension of TrackDescriptor (`extensions 1000 to 9999`).
++  // Called when the descriptor is tokenized, before its track is reserved.
++  virtual void OnTrackDescriptorField(const TypedProtoField& field,
++                                      TrackDescriptorFieldContext* descriptor);
++
+  protected:
+   // Registers this parser as the owner of |field_id| (CHECKs if already
+   // owned).
+   void RegisterTrackEventExtension(uint32_t field_id);
+ 
++  // Registers this parser as the owner of the TrackDescriptor field |field_id|
++  // (CHECKs if already owned).
++  void RegisterTrackDescriptorExtension(uint32_t field_id);
++
+   TrackEventExtensionParserContext* context_;
+ };
+ 
+ // Per-trace registry of TrackEvent field parsers, mirroring
+-// ProtoImporterModuleContext: |parsers| owns them and |parsers_by_field| maps
+-// each registered field id to its owner.
++// ProtoImporterModuleContext: |parsers| owns them, |parsers_by_field| maps
++// each registered TrackEvent field id to its owner and
++// |descriptor_parsers_by_field| each registered TrackDescriptor field id.
+ struct TrackEventExtensionParserContext {
+   std::vector<std::unique_ptr<TrackEventExtensionParser>> parsers;
+   base::FlatHashMap<uint32_t, TrackEventExtensionParser*> parsers_by_field;
++  base::FlatHashMap<uint32_t, TrackEventExtensionParser*>
++      descriptor_parsers_by_field;
+ };
+ 
+ }  // namespace perfetto::trace_processor
+diff --git a/src/trace_processor/importers/proto/track_event_module.cc b/src/trace_processor/importers/proto/track_event_module.cc
+index 010e0c8cb9..b15abafcf7 100644
+--- a/src/trace_processor/importers/proto/track_event_module.cc
++++ b/src/trace_processor/importers/proto/track_event_module.cc
+@@ -42,7 +42,10 @@ TrackEventModule::TrackEventModule(ProtoImporterModuleContext* module_context,
+                                    TraceProcessorContext* context)
+     : ProtoImporterModule(module_context),
+       track_event_tracker_(new TrackEventTracker(context)),
+-      tokenizer_(module_context, context, track_event_tracker_.get()),
++      tokenizer_(module_context,
++                 context,
++                 track_event_tracker_.get(),
++                 &extension_parser_context_),
+       parser_(&extension_parser_context_, context, track_event_tracker_.get()) {
+   RegisterForField(TracePacket::kTrackEventRangeOfInterestFieldNumber);
+   RegisterForField(TracePacket::kTrackDescriptorFieldNumber);
+diff --git a/src/trace_processor/importers/proto/track_event_tokenizer.cc b/src/trace_processor/importers/proto/track_event_tokenizer.cc
+index 9c994ae390..8a78feba2c 100644
+--- a/src/trace_processor/importers/proto/track_event_tokenizer.cc
++++ b/src/trace_processor/importers/proto/track_event_tokenizer.cc
+@@ -48,8 +48,10 @@
+ #include "src/trace_processor/importers/proto/packet_sequence_state_generation.h"
+ #include "src/trace_processor/importers/proto/proto_importer_module.h"
+ #include "src/trace_processor/importers/proto/proto_trace_reader.h"
++#include "src/trace_processor/importers/proto/track_event_extension_parser.h"
+ #include "src/trace_processor/importers/proto/track_event_sequence_state.h"
+ #include "src/trace_processor/importers/proto/track_event_tracker.h"
++#include "src/trace_processor/importers/proto/typed_proto_field.h"
+ #include "src/trace_processor/sorter/trace_sorter.h"
+ #include "src/trace_processor/storage/metadata.h"
+ #include "src/trace_processor/storage/stats.h"
+@@ -175,14 +177,20 @@ bool ParseTrackDimensions(
+     }
+     reservation->dimensions.push_back(out);
+   }
+-  if (reservation->dimensions.empty()) {
+-    return true;
+-  }
++  return true;
++}
+ 
+-  // Dimensions are part of the track identity, so they are normalized: sorted
+-  // by name, so that the declaration order doesn't matter, and without
+-  // repeated names. A name declared more than once keeps its first value.
++// Dimensions are part of the track identity, so they are normalized: sorted
++// by name, so that the declaration order doesn't matter, and without repeated
++// names. A name declared more than once keeps its first value.
++void NormalizeTrackDimensions(
++    TrackEventTracker::DescriptorTrackReservation* reservation,
++    std::vector<size_t>* errors) {
++  using Reservation = TrackEventTracker::DescriptorTrackReservation;
+   auto& dims = reservation->dimensions;
++  if (dims.empty()) {
++    return;
++  }
+   StableSortByKey(
+       dims.begin(), dims.end(),
+       [](const Reservation::Dimension& d) { return d.name.raw_id(); });
+@@ -199,7 +207,6 @@ bool ParseTrackDimensions(
+   }
+   dims.resize(kept);
+   reservation->dimensions_hash = Reservation::HashDimensions(dims);
+-  return true;
+ }
+ 
+ class V8Sink : public TraceSorter::Sink<LegacyV8CpuProfileEvent, V8Sink> {
+@@ -231,11 +238,13 @@ TrackEventData NewTrackEventData(
+ TrackEventTokenizer::TrackEventTokenizer(
+     ProtoImporterModuleContext* module_context,
+     TraceProcessorContext* context,
+-    TrackEventTracker* track_event_tracker)
++    TrackEventTracker* track_event_tracker,
++    TrackEventExtensionParserContext* extension_parser_context)
+     : context_(context),
+       keep_track_event_packets_(context->config.analyze_trace_proto_content),
+       track_event_tracker_(track_event_tracker),
+       module_context_(module_context),
++      extension_parser_context_(extension_parser_context),
+       v8_tracker_(std::make_unique<LegacyV8CpuProfileTracker>(context)),
+       v8_stream_(context->sorter->CreateStream(
+           std::make_unique<V8Sink>(v8_tracker_.get()))),
+@@ -274,8 +283,9 @@ ModuleResult TrackEventTokenizer::TokenizeTrackDescriptorPacket(
+     const TokenizePacketArgs& args) {
+   using TrackDescriptorProto = protos::pbzero::TrackDescriptor;
+   using Reservation = TrackEventTracker::DescriptorTrackReservation;
+-  TrackDescriptorProto::Decoder track(
+-      args.field.Cast<protos::pbzero::TracePacket::kTrackDescriptor>());
++  protozero::ConstBytes track_bytes =
++      args.field.Cast<protos::pbzero::TracePacket::kTrackDescriptor>();
++  TrackDescriptorProto::Decoder track(track_bytes);
+ 
+   Reservation reservation;
+ 
+@@ -382,19 +392,35 @@ ModuleResult TrackEventTokenizer::TokenizeTrackDescriptorPacket(
+         context_->storage->InternString(track.description());
+   }
+ 
++  TrackDescriptorFieldContext extensions;
++  extensions.uuid = track.uuid();
++  extensions.sequence_state = args.state.get();
++  ParseTrackDescriptorExtensions(track_bytes, &extensions);
++  std::vector<size_t> dimension_errors = std::move(extensions.errors);
++
+   bool unsupported_thread_dimensions =
+-      track.has_thread() && track.has_dimensions() &&
++      track.has_thread() &&
++      (track.has_dimensions() || !extensions.dimensions.empty()) &&
+       !track.disallow_merging_with_system_tracks();
+-  std::vector<size_t> dimension_errors;
+   if (unsupported_thread_dimensions) {
+     dimension_errors.push_back(
+         stats::track_descriptor_shared_thread_custom_dimensions);
+-  } else if (track.has_dimensions() &&
+-             !ParseTrackDimensions(context_, args.state.get(), track,
+-                                   &reservation, &dimension_errors)) {
+-    RecordTokenizationErrorWithTrackUuid(
+-        stats::track_descriptor_invalid_dimension, track.uuid(), args.packet);
+-    return ModuleResult::Handled();
++  } else {
++    if (track.has_dimensions() &&
++        !ParseTrackDimensions(context_, args.state.get(), track, &reservation,
++                              &dimension_errors)) {
++      RecordTokenizationErrorWithTrackUuid(
++          stats::track_descriptor_invalid_dimension, track.uuid(), args.packet);
++      return ModuleResult::Handled();
++    }
++    for (const TrackDescriptorDimension& dim : extensions.dimensions) {
++      Reservation::Dimension out;
++      out.name = dim.name;
++      out.arg_key = dim.name;
++      out.int_value = dim.value;
++      reservation.dimensions.push_back(out);
++    }
++    NormalizeTrackDimensions(&reservation, &dimension_errors);
+   }
+   // Producers re-emit their descriptors (e.g. on every incremental state
+   // clear), so the errors of the dimensions are only recorded for the first
+@@ -554,6 +580,22 @@ ModuleResult TrackEventTokenizer::TokenizeTrackDescriptorPacket(
+   return ModuleResult::Ignored();
+ }  // namespace perfetto::trace_processor
+ 
++void TrackEventTokenizer::ParseTrackDescriptorExtensions(
++    protozero::ConstBytes track,
++    TrackDescriptorFieldContext* descriptor) {
++  const auto& parsers = extension_parser_context_->descriptor_parsers_by_field;
++  if (parsers.size() == 0) {
++    return;
++  }
++  protozero::ProtoDecoder decoder(track);
++  for (protozero::Field field = decoder.ReadField(); field.valid();
++       field = decoder.ReadField()) {
++    if (TrackEventExtensionParser* const* parser = parsers.Find(field.id())) {
++      (*parser)->OnTrackDescriptorField(TypedProtoField(field), descriptor);
++    }
++  }
++}
++
+ ModuleResult TrackEventTokenizer::TokenizeThreadDescriptorPacket(
+     const TokenizePacketArgs& args) {
+   if (PERFETTO_UNLIKELY(!args.decoder.has_trusted_packet_sequence_id())) {
+diff --git a/src/trace_processor/importers/proto/track_event_tokenizer.h b/src/trace_processor/importers/proto/track_event_tokenizer.h
+index 1fd91c5887..54d1e7ab78 100644
+--- a/src/trace_processor/importers/proto/track_event_tokenizer.h
++++ b/src/trace_processor/importers/proto/track_event_tokenizer.h
+@@ -49,13 +49,16 @@ namespace trace_processor {
+ class TraceProcessorContext;
+ class TraceBlobView;
+ class TrackEventTracker;
++struct TrackDescriptorFieldContext;
+ struct TrackEventData;
++struct TrackEventExtensionParserContext;
+ 
+ class TrackEventTokenizer {
+  public:
+   explicit TrackEventTokenizer(ProtoImporterModuleContext*,
+                                TraceProcessorContext*,
+-                               TrackEventTracker*);
++                               TrackEventTracker*,
++                               TrackEventExtensionParserContext*);
+ 
+   ModuleResult TokenizeRangeOfInterestPacket(const TokenizePacketArgs& args);
+   ModuleResult TokenizeTrackDescriptorPacket(const TokenizePacketArgs& args);
+@@ -63,6 +66,10 @@ class TrackEventTokenizer {
+   ModuleResult TokenizeTrackEventPacket(const TokenizePacketArgs& args);
+ 
+  private:
++  // Hands each field of the TrackDescriptor |track| to the parser registered
++  // for it, if any.
++  void ParseTrackDescriptorExtensions(protozero::ConstBytes track,
++                                      TrackDescriptorFieldContext* descriptor);
+   void TokenizeThreadDescriptor(PacketSequenceStateGeneration& state,
+                                 const protos::pbzero::ThreadDescriptor_Decoder&,
+                                 bool use_synthetic_tid);
+@@ -97,6 +104,7 @@ class TrackEventTokenizer {
+   const bool keep_track_event_packets_;
+   TrackEventTracker* const track_event_tracker_;
+   ProtoImporterModuleContext* const module_context_;
++  TrackEventExtensionParserContext* const extension_parser_context_;
+ 
+   std::unique_ptr<LegacyV8CpuProfileTracker> v8_tracker_;
+   std::unique_ptr<TraceSorter::Stream<LegacyV8CpuProfileEvent>> v8_stream_;
+diff --git a/src/trace_processor/importers/proto/track_event_tracker.cc b/src/trace_processor/importers/proto/track_event_tracker.cc
+index 884632cead..bee6fab066 100644
+--- a/src/trace_processor/importers/proto/track_event_tracker.cc
++++ b/src/trace_processor/importers/proto/track_event_tracker.cc
+@@ -797,6 +797,7 @@ const TrackEventTracker::DimensionVec& TrackEventTracker::ResolveDimensions(
+       parent != kDefaultDescriptorTrackUuid) {
+     dims = ResolveDimensions(parent);
+   }
++  bool conflicting = false;
+   for (const auto& dim : state->reservation.dimensions) {
+     auto existing =
+         std::find_if(dims.begin(), dims.end(),
+@@ -807,9 +808,14 @@ const TrackEventTracker::DimensionVec& TrackEventTracker::ResolveDimensions(
+                existing->string_value != dim.string_value) {
+       // The value which is already there, i.e. the inherited one or the first
+       // one declared, wins.
+-      RecordTrackError(stats::track_dimension_conflicting_value, uuid);
++      conflicting = true;
+     }
+   }
++  // Once per descriptor: a TrackDescriptor extension can contribute several
++  // dimensions for one value (e.g. both the gpu and its ugpu).
++  if (conflicting) {
++    RecordTrackError(stats::track_dimension_conflicting_value, uuid);
++  }
+   std::sort(dims.begin(), dims.end(), [](const auto& a, const auto& b) {
+     return a.name.raw_id() < b.name.raw_id();
+   });
+diff --git a/src/trace_processor/plugins/gpu_track_descriptor/BUILD.gn b/src/trace_processor/plugins/gpu_track_descriptor/BUILD.gn
+new file mode 100644
+index 0000000000..deb45ccfe1
+--- /dev/null
++++ b/src/trace_processor/plugins/gpu_track_descriptor/BUILD.gn
+@@ -0,0 +1,34 @@
++# Copyright (C) 2026 The Android Open Source Project
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#      http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++
++import("../../../../gn/perfetto.gni")
++
++assert(enable_perfetto_trace_processor_sqlite)
++
++source_set("gpu_track_descriptor") {
++  sources = [
++    "gpu_track_descriptor.cc",
++    "gpu_track_descriptor.h",
++  ]
++  deps = [
++    "../../../../gn:default_deps",
++    "../../../../protos/perfetto/trace/gpu:gpu_track_event_zero",
++    "../../../base",
++    "../../core/plugin",
++    "../../importers/common",
++    "../../importers/proto:minimal",
++    "../../storage",
++    "../../types",
++  ]
++}
+diff --git a/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc b/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
+new file mode 100644
+index 0000000000..8afbe15357
+--- /dev/null
++++ b/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
+@@ -0,0 +1,105 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.h"
++
++#include <cstdint>
++#include <memory>
++
++#include "perfetto/base/compiler.h"
++#include "protos/perfetto/trace/gpu/gpu_track_event.pbzero.h"
++#include "src/trace_processor/core/plugin/plugin.h"
++#include "src/trace_processor/importers/common/gpu_tracker.h"
++#include "src/trace_processor/importers/proto/track_event_extension_parser.h"
++#include "src/trace_processor/importers/proto/typed_proto_field.h"
++#include "src/trace_processor/storage/stats.h"
++#include "src/trace_processor/storage/trace_storage.h"
++#include "src/trace_processor/types/trace_processor_context.h"
++
++namespace perfetto::trace_processor::gpu_track_descriptor {
++namespace {
++
++using protos::pbzero::GpuTrackDescriptor;
++using protos::pbzero::GpuTrackDescriptorExtension;
++
++// Parses the GpuTrackDescriptor extension of TrackDescriptors into dimensions
++// of their tracks.
++class GpuTrackDescriptorParser : public TrackEventExtensionParser {
++ public:
++  GpuTrackDescriptorParser(TrackEventExtensionParserContext* parser_context,
++                           TraceProcessorContext* context)
++      : TrackEventExtensionParser(parser_context),
++        trace_context_(context),
++        ugpu_key_(context->storage->InternString("ugpu")),
++        gpu_key_(context->storage->InternString("gpu")) {
++    RegisterTrackDescriptorExtension(
++        GpuTrackDescriptorExtension::kGpuTrackFieldNumber);
++  }
++
++  void OnTrackDescriptorField(
++      const TypedProtoField& field,
++      TrackDescriptorFieldContext* descriptor) override {
++    GpuTrackDescriptor::Decoder gpu(
++        field.Cast<GpuTrackDescriptorExtension::kGpuTrack>());
++    if (gpu.has_gpu_id()) {
++      if (gpu.gpu_id() < 0) {
++        descriptor->errors.push_back(stats::track_descriptor_invalid_gpu_id);
++      } else {
++        // The well-known gpu dimension, with the same args as the tracks of
++        // GPU data sources, so that they can be joined with the gpu table and
++        // with each other.
++        auto gpu_id = static_cast<uint32_t>(gpu.gpu_id());
++        auto ugpu = trace_context_->gpu_tracker->GetOrCreateGpu(gpu_id);
++        descriptor->dimensions.push_back({ugpu_key_, ugpu.value});
++        descriptor->dimensions.push_back({gpu_key_, gpu_id});
++      }
++    }
++  }
++
++ private:
++  TraceProcessorContext* const trace_context_;
++  const StringId ugpu_key_;
++  const StringId gpu_key_;
++};
++
++class GpuTrackDescriptorPlugin : public Plugin<GpuTrackDescriptorPlugin> {
++ public:
++  ~GpuTrackDescriptorPlugin() override;
++
++  void RegisterTrackEventExtensions(
++      TrackEventExtensionParserContext* ctx,
++      TraceProcessorContext* trace_context) override {
++    ctx->parsers.emplace_back(
++        std::make_unique<GpuTrackDescriptorParser>(ctx, trace_context));
++  }
++};
++
++GpuTrackDescriptorPlugin::~GpuTrackDescriptorPlugin() = default;
++
++}  // namespace
++
++void RegisterPlugin() {
++  static PluginRegistration reg(
++      []() -> std::unique_ptr<PluginBase> {
++        return std::make_unique<GpuTrackDescriptorPlugin>();
++      },
++      GpuTrackDescriptorPlugin::kPluginId,
++      GpuTrackDescriptorPlugin::kDepIds.data(),
++      GpuTrackDescriptorPlugin::kDepIds.size());
++  base::ignore_result(reg);
++}
++
++}  // namespace perfetto::trace_processor::gpu_track_descriptor
+diff --git a/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.h b/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.h
+new file mode 100644
+index 0000000000..0681ea0dd7
+--- /dev/null
++++ b/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.h
+@@ -0,0 +1,26 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#ifndef SRC_TRACE_PROCESSOR_PLUGINS_GPU_TRACK_DESCRIPTOR_GPU_TRACK_DESCRIPTOR_H_
++#define SRC_TRACE_PROCESSOR_PLUGINS_GPU_TRACK_DESCRIPTOR_GPU_TRACK_DESCRIPTOR_H_
++
++namespace perfetto::trace_processor::gpu_track_descriptor {
++
++void RegisterPlugin();
++
++}  // namespace perfetto::trace_processor::gpu_track_descriptor
++
++#endif  // SRC_TRACE_PROCESSOR_PLUGINS_GPU_TRACK_DESCRIPTOR_GPU_TRACK_DESCRIPTOR_H_
+diff --git a/src/trace_processor/storage/stats.h b/src/trace_processor/storage/stats.h
+index 0fcd58d9d6..c406d6ebe6 100644
+--- a/src/trace_processor/storage/stats.h
++++ b/src/trace_processor/storage/stats.h
+@@ -1159,7 +1159,9 @@ namespace perfetto::trace_processor::stats {
+       "are synthesized by trace processor and cannot be redefined: the "       \
+       "dimension is ignored. This is a bug in the trace producer."),           \
+   F(track_descriptor_shared_thread_custom_dimensions, kSingle, kError, kAnalysis, Scope::kMachineAndTrace, \
+-      "A TrackDescriptor with thread set declared custom dimensions without "  \
++      "A TrackDescriptor with thread set declared custom dimensions (or "      \
++      "dimensions of a TrackDescriptor extension, such as the gpu of a "       \
++      "GpuTrackDescriptor) without "                                           \
+       "disallow_merging_with_system_tracks=true. This flag is required for "   \
+       "custom declarations on any descriptor with thread set; the "            \
+       "declarations are ignored. Set disallow_merging_with_system_tracks "     \
+@@ -1167,8 +1169,13 @@ namespace perfetto::trace_processor::stats {
+   F(track_dimension_conflicting_value,          kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
+       "A TrackDescriptor declared a dimension which it already inherits "      \
+       "from a parent_uuid ancestor, or declares twice, with a *different* "    \
+-      "value. The inherited (or first declared) value is kept and the other "  \
+-      "one is ignored. This is a bug in the trace producer."),                 \
++      "value. This includes the dimensions from TrackDescriptor extensions, "  \
++      "such as the gpu of a GpuTrackDescriptor. The inherited (or first "      \
++      "declared) value is kept and the other one is ignored. This is a bug "   \
++      "in the trace producer."),                                               \
++  F(track_descriptor_invalid_gpu_id,            kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
++      "A GpuTrackDescriptor declared a negative gpu_id. The gpu_id is "       \
++      "ignored. This is a bug in the trace producer."),                        \
+   F(track_descriptor_invalid_child_ordering,    kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
+       "A TrackDescriptor specified an invalid or unrecognized value for "      \
+       "child_tracks_ordering. The descriptor is ignored. This is a bug in "    \
+diff --git a/src/trace_processor/trace_processor_impl.cc b/src/trace_processor/trace_processor_impl.cc
+index deedebfcd4..85e5b487da 100644
+--- a/src/trace_processor/trace_processor_impl.cc
++++ b/src/trace_processor/trace_processor_impl.cc
+@@ -116,6 +116,7 @@
+ #include "src/trace_processor/plugins/experimental_slice_layout/experimental_slice_layout.h"
+ #include "src/trace_processor/plugins/flamechart/flamechart_function.h"
+ #include "src/trace_processor/plugins/flamegraph/flamegraph_function.h"
++#include "src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.h"
+ #include "src/trace_processor/plugins/graph_scan/graph_scan.h"
+ #include "src/trace_processor/plugins/graph_traversal/graph_traversal.h"
+ #include "src/trace_processor/plugins/import/import.h"
+@@ -368,6 +369,7 @@ TraceProcessorImpl::TraceProcessorImpl(
+   experimental_slice_layout::RegisterPlugin();
+   flamechart::RegisterPlugin();
+   flamegraph::RegisterPlugin();
++  gpu_track_descriptor::RegisterPlugin();
+   graph_scan::RegisterPlugin();
+   graph_traversal::RegisterPlugin();
+   import::RegisterPlugin();
+diff --git a/test/trace_processor/diff_tests/parser/track_event/tests.py b/test/trace_processor/diff_tests/parser/track_event/tests.py
+index e032cd9652..2aa9fa6afa 100644
+--- a/test/trace_processor/diff_tests/parser/track_event/tests.py
++++ b/test/trace_processor/diff_tests/parser/track_event/tests.py
+@@ -2889,3 +2889,158 @@ class TrackEvent(TestSuite):
+         "counter","thread_counter_track_event",4,"[NULL]"
+         "state","thread_state_track_event",5,"[NULL]"
+         """))
++
++  # A GpuTrackDescriptor's gpu_id gives the track and its descendants the
++  # well-known gpu dimension: the same `ugpu` and `gpu` args as other GPU
++  # tracks, joinable with the gpu table. Merged tracks get it too.
++  def test_track_event_gpu_track_descriptor(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet { trusted_packet_sequence_id: 1 timestamp: 0 incremental_state_cleared: true
++          track_descriptor { uuid: 10 process { pid: 100 process_name: "p" } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 20 parent_uuid: 10 name: "GPU 0"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 21 parent_uuid: 20 name: "queue"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 22 parent_uuid: 20 name: "counter" counter {} } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 30 name: "GPU 1"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 31 parent_uuid: 30 name: "merged" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 40 name: "no gpu"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {} } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 20 type: TYPE_INSTANT name: "a" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 21 type: TYPE_INSTANT name: "b" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 22 type: TYPE_COUNTER counter_value: 1 } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 30 type: TYPE_INSTANT name: "c" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 31 type: TYPE_INSTANT name: "d" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 40 type: TYPE_INSTANT name: "e" } }
++        """),
++        query="""
++        SELECT
++          t.name,
++          t.type,
++          extract_arg(t.dimension_arg_set_id, 'gpu') AS gpu,
++          g.gpu AS gpu_table_gpu
++        FROM track AS t
++        LEFT JOIN gpu AS g ON g.id = extract_arg(t.dimension_arg_set_id, 'ugpu')
++        WHERE t.name IS NOT NULL
++        ORDER BY t.name;
++        """,
++        out=Csv("""
++        "name","type","gpu","gpu_table_gpu"
++        "GPU 0","process_track_event",0,0
++        "GPU 1","global_track_event",1,1
++        "counter","process_counter_track_event",0,0
++        "merged","global_merged_track_event",1,1
++        "no gpu","global_track_event","[NULL]","[NULL]"
++        "queue","process_track_event",0,0
++        """))
++
++  # GPU tracks from TrackDescriptors and from GPU data sources share the same
++  # GPU: a TrackDescriptor's gpu_id resolves to the same ugpu as the gpu_id of
++  # GPU counters on the same machine.
++  def test_track_event_gpu_track_descriptor_shares_ugpu(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet { trusted_packet_sequence_id: 1 timestamp: 0 incremental_state_cleared: true
++          track_descriptor { uuid: 1 name: "GPU 0"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 1 type: TYPE_INSTANT name: "a" } }
++        packet { trusted_packet_sequence_id: 2 timestamp: 100
++          gpu_counter_event {
++            gpu_id: 0
++            counter_descriptor { specs { counter_id: 1 name: "busy" } }
++            counters { counter_id: 1 int_value: 5 } } }
++        """),
++        query="""
++        SELECT
++          count(*) AS tracks,
++          count(DISTINCT extract_arg(dimension_arg_set_id, 'ugpu')) AS ugpus,
++          (SELECT count(*) FROM gpu) AS gpus
++        FROM track
++        WHERE extract_arg(dimension_arg_set_id, 'gpu') = 0;
++        """,
++        out=Csv("""
++        "tracks","ugpus","gpus"
++        2,1,1
++        """))
++
++  # Like a custom dimension, a gpu_id which conflicts with the inherited one is
++  # ignored, a re-emitted descriptor with a different gpu_id is a conflicting
++  # reservation, and a shared thread track cannot have one. A negative gpu_id
++  # is ignored. Each error is recorded once, even if the descriptor is
++  # re-emitted.
++  def test_track_event_gpu_track_descriptor_errors(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet { trusted_packet_sequence_id: 1 timestamp: 0 incremental_state_cleared: true
++          track_descriptor { uuid: 1 name: "parent"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 2 parent_uuid: 1 name: "conflicting child"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 3 name: "negative"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: -1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 10
++          track_descriptor { uuid: 3 name: "negative"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: -1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 20
++          track_descriptor { uuid: 1 name: "parent"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 2 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 30
++          track_descriptor { uuid: 4 thread { pid: 5 tid: 6 }
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 1 type: TYPE_INSTANT name: "a" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 2 type: TYPE_INSTANT name: "b" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100
++          track_event { track_uuid: 3 type: TYPE_INSTANT name: "c" } }
++        """),
++        query="""
++        SELECT t.name AS name, extract_arg(t.dimension_arg_set_id, 'gpu') AS value
++        FROM track AS t
++        WHERE t.name IS NOT NULL
++        UNION ALL
++        SELECT name, value
++        FROM stats
++        WHERE name IN (
++          'track_descriptor_conflicting_reservation',
++          'track_descriptor_invalid_gpu_id',
++          'track_descriptor_shared_thread_custom_dimensions',
++          'track_dimension_conflicting_value')
++        ORDER BY name;
++        """,
++        out=Csv("""
++        "name","value"
++        "conflicting child",0
++        "negative","[NULL]"
++        "parent",0
++        "track_descriptor_conflicting_reservation",1
++        "track_descriptor_invalid_gpu_id",1
++        "track_descriptor_shared_thread_custom_dimensions",1
++        "track_dimension_conflicting_value",1
++        """))

@@ -41,6 +41,8 @@ export class AgentprofEmbedder implements Embedder {
     'dev.perfetto.StackSamples',
     'dev.perfetto.CriticalPath',
     'dev.perfetto.TraceProcessorTrack',
+    'dev.perfetto.Gpu',
+    'dev.perfetto.GpuByProcess',
     'dev.perfetto.Llm',
     'dev.perfetto.DataExplorer',
     'dev.perfetto.LlmProtocolOpenAi',

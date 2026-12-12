@@ -1,0 +1,1067 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Agentprof <agentprof@localhost>
+Date: Fri, 4 Dec 2026 18:29:44 -0800
+Subject: [PATCH 18/18] tp: Place GPU logical queue render stages on GPU
+ TrackDescriptor tracks
+
+A GpuTrackDescriptor binding a process-scoped GPU logical queue
+(`logical_queue_id`, inheriting its process from a process TrackDescriptor
+ancestor) now receives matching GpuRenderStageEvents (same process and
+`logical_queue_id`) on its TrackDescriptor track, sharing the descriptor's
+TrackCompressor track group with any TrackEvent slices (e.g. GPU user
+annotations) emitted on the same descriptor.
+
+The canonical hardware-queue slice stays on its `gpu_render_stage` track
+so `gpu_slice` never double-counts events (and now exposes
+`logical_queue_id`). Logical-queue slices carry
+`gpu_render_stage_canonical_slice_id` linking back to the canonical slice.
+Host submission/wait flows connect to both representations, while
+GPU-to-GPU `event_wait_ids` flows stay within each representation.
+
+The `gpu_track_descriptor` plugin queues logical queue bindings in
+GpuTracker, and GpuEventParser resolves each descriptor's owning process
+via generic TrackEventTracker helpers (`GetDescriptorProcessSliceUpid`
+and `InternDescriptorTrackScoped`), keeping TrackEventTracker
+GPU-agnostic. Invalid descriptors (missing process ancestor, counter,
+state, process, or thread tracks), duplicate or conflicting queue bindings,
+and per-event GPU mismatches are ignored and recorded in the existing
+queue stats.
+
+In the UI, `dev.perfetto.GpuByProcess` skips canonical slices that have
+already been placed on a logical-queue TrackDescriptor track, and
+`com.meta.GpuCompute` resolves `gpu_render_stage_canonical_slice_id` so
+kernel details work when selecting a slice on a logical queue track.
+
+Test plan:
+New diff tests `GraphicsGpuTrace.gpu_render_stage_logical_queue_track_descriptor`
+and `gpu_render_stage_logical_queue_track_descriptor_errors`. All 1,888
+diff tests pass (3 skipped for missing llvm_symbolizer), along with
+`perfetto_unittests --gtest_filter='*Gpu*:*TrackEvent*'` (24/24),
+`tools/gn check out/dev`, `ui/run-unittests --no-build` (3,167 passed),
+and `tools/run_presubmit`. Verified `/tmp/kineto_v60.pftrace` in
+`trace_processor_shell`: 0 errors, `Stream #7` merges all 452 kernels
+and 6 `## forward ##` annotations under `CUDA -> Device #0` with
+annotations at depth 0 and kernels nested at depth 1, 306 flows into both
+`Channel #0` and `Stream #7`, 452 canonical `gpu_slice` rows, and 0
+remaining `GpuByProcess` fallback slices.
+---
+ .../importers/common/gpu_tracker.cc           |  80 +++++-
+ .../importers/common/gpu_tracker.h            |  73 ++++-
+ .../importers/proto/gpu_event_parser.cc       | 255 ++++++++++++------
+ .../importers/proto/gpu_event_parser.h        |  19 ++
+ .../importers/proto/track_event_tracker.cc    |  20 ++
+ .../importers/proto/track_event_tracker.h     |   5 +
+ .../stdlib/prelude/after_eof/events.sql       |   3 +
+ .../gpu_track_descriptor.cc                   |  61 ++++-
+ src/trace_processor/storage/stats.h           |  27 +-
+ .../parser/graphics/tests_gpu_trace.py        | 177 ++++++++++++
+ ui/src/plugins/com.meta.GpuCompute/details.ts |   6 +-
+ .../dev.perfetto.GpuByProcess/index.ts        |   9 +
+ 12 files changed, 608 insertions(+), 127 deletions(-)
+
+diff --git a/src/trace_processor/importers/common/gpu_tracker.cc b/src/trace_processor/importers/common/gpu_tracker.cc
+index 8fc9d1a139..879e58820f 100644
+--- a/src/trace_processor/importers/common/gpu_tracker.cc
++++ b/src/trace_processor/importers/common/gpu_tracker.cc
+@@ -75,12 +75,15 @@ tables::GpuTable::Id GpuTracker::SetGpuInfo(uint32_t gpu,
+   return id;
+ }
+ 
+-void GpuTracker::AddGpuRenderStageSlice(uint64_t event_id, SliceId slice_id) {
++void GpuTracker::AddGpuRenderStageSlice(uint64_t event_id,
++                                        SliceId slice_id,
++                                        bool is_logical) {
++  RenderStageSlice entry{slice_id, is_logical};
+   auto* gpu_slices = event_id_to_gpu_slices_.Find(event_id);
+   if (!gpu_slices) {
+-    event_id_to_gpu_slices_.Insert(event_id, {slice_id});
++    event_id_to_gpu_slices_.Insert(event_id, {entry});
+   } else {
+-    gpu_slices->push_back(slice_id);
++    gpu_slices->push_back(entry);
+   }
+ 
+   auto* te_slice = event_id_to_track_event_slice_.Find(event_id);
+@@ -95,8 +98,10 @@ void GpuTracker::AddGpuRenderStageSlice(uint64_t event_id, SliceId slice_id) {
+ 
+   auto* waiting = event_id_to_waiting_slices_.Find(event_id);
+   if (waiting) {
+-    for (SliceId wait_slice : *waiting) {
+-      context_->flow_tracker->InsertFlow(slice_id, wait_slice);
++    for (const RenderStageSlice& wait_slice : *waiting) {
++      if (wait_slice.is_logical == is_logical) {
++        context_->flow_tracker->InsertFlow(slice_id, wait_slice.slice_id);
++      }
+     }
+   }
+ }
+@@ -111,8 +116,8 @@ void GpuTracker::AddRenderStageSubmission(uint64_t event_id, SliceId slice_id) {
+ 
+   auto* gpu_slices = event_id_to_gpu_slices_.Find(event_id);
+   if (gpu_slices) {
+-    for (SliceId gpu_slice : *gpu_slices) {
+-      context_->flow_tracker->InsertFlow(slice_id, gpu_slice);
++    for (const RenderStageSlice& gpu_slice : *gpu_slices) {
++      context_->flow_tracker->InsertFlow(slice_id, gpu_slice.slice_id);
+     }
+   }
+ }
+@@ -127,25 +132,30 @@ void GpuTracker::AddRenderStageWait(uint64_t event_id, SliceId slice_id) {
+ 
+   auto* gpu_slices = event_id_to_gpu_slices_.Find(event_id);
+   if (gpu_slices) {
+-    for (SliceId gpu_slice : *gpu_slices) {
+-      context_->flow_tracker->InsertFlow(gpu_slice, slice_id);
++    for (const RenderStageSlice& gpu_slice : *gpu_slices) {
++      context_->flow_tracker->InsertFlow(gpu_slice.slice_id, slice_id);
+     }
+   }
+ }
+ 
+-void GpuTracker::AddEventWait(uint64_t waited_event_id, SliceId slice_id) {
++void GpuTracker::AddEventWait(uint64_t waited_event_id,
++                              SliceId slice_id,
++                              bool is_logical) {
+   auto* gpu_slices = event_id_to_gpu_slices_.Find(waited_event_id);
+   if (gpu_slices) {
+-    for (SliceId src_slice : *gpu_slices) {
+-      context_->flow_tracker->InsertFlow(src_slice, slice_id);
++    for (const RenderStageSlice& src_slice : *gpu_slices) {
++      if (src_slice.is_logical == is_logical) {
++        context_->flow_tracker->InsertFlow(src_slice.slice_id, slice_id);
++      }
+     }
+   }
+ 
++  RenderStageSlice entry{slice_id, is_logical};
+   auto* waiting = event_id_to_waiting_slices_.Find(waited_event_id);
+   if (!waiting) {
+-    event_id_to_waiting_slices_.Insert(waited_event_id, {slice_id});
++    event_id_to_waiting_slices_.Insert(waited_event_id, {entry});
+   } else {
+-    waiting->push_back(slice_id);
++    waiting->push_back(entry);
+   }
+ }
+ 
+@@ -167,4 +177,46 @@ std::optional<uint64_t> GpuTracker::GetHwQueueTrackDescriptor(
+   return uuid ? std::make_optional(*uuid) : std::nullopt;
+ }
+ 
++void GpuTracker::AddPendingLogicalQueueTrackDescriptor(
++    uint32_t trace_id,
++    uint64_t logical_queue_id,
++    uint64_t uuid) {
++  pending_logical_queue_track_descriptors_[trace_id].push_back(
++      {logical_queue_id, uuid});
++}
++
++bool GpuTracker::HasPendingLogicalQueueTrackDescriptors(
++    uint32_t trace_id) const {
++  auto* pending = pending_logical_queue_track_descriptors_.Find(trace_id);
++  return pending && !pending->empty();
++}
++
++std::vector<GpuTracker::PendingLogicalQueueTrackDescriptor>
++GpuTracker::TakePendingLogicalQueueTrackDescriptors(uint32_t trace_id) {
++  std::vector<PendingLogicalQueueTrackDescriptor> pending;
++  if (auto* entry = pending_logical_queue_track_descriptors_.Find(trace_id)) {
++    pending.swap(*entry);
++  }
++  return pending;
++}
++
++bool GpuTracker::BindLogicalQueueToTrackDescriptor(
++    UniquePid upid,
++    uint64_t logical_queue_id,
++    TrackEventTracker* track_event_tracker,
++    uint64_t uuid) {
++  auto [bound, inserted] = logical_queue_track_descriptors_.Insert(
++      {upid, logical_queue_id}, {track_event_tracker, uuid});
++  return inserted || (bound->track_event_tracker == track_event_tracker &&
++                      bound->uuid == uuid);
++}
++
++std::optional<GpuTracker::BoundLogicalQueueTrackDescriptor>
++GpuTracker::GetLogicalQueueTrackDescriptor(UniquePid upid,
++                                           uint64_t logical_queue_id) const {
++  const auto* bound =
++      logical_queue_track_descriptors_.Find({upid, logical_queue_id});
++  return bound ? std::make_optional(*bound) : std::nullopt;
++}
++
+ }  // namespace perfetto::trace_processor
+diff --git a/src/trace_processor/importers/common/gpu_tracker.h b/src/trace_processor/importers/common/gpu_tracker.h
+index 5b69e8d000..030e6296a8 100644
+--- a/src/trace_processor/importers/common/gpu_tracker.h
++++ b/src/trace_processor/importers/common/gpu_tracker.h
+@@ -32,6 +32,7 @@
+ namespace perfetto::trace_processor {
+ 
+ class TraceProcessorContext;
++class TrackEventTracker;
+ 
+ class GpuTracker {
+  public:
+@@ -51,8 +52,13 @@ class GpuTracker {
+                                   std::string_view pci_bdf);
+ 
+   // Registers a GPU render stage slice. Correlates it with any pending
+-  // event_wait_ids that reference this event_id.
+-  void AddGpuRenderStageSlice(uint64_t event_id, SliceId slice_id);
++  // event_wait_ids that reference this event_id. |is_logical| distinguishes
++  // the slice placed on a process-scoped logical queue track from the
++  // canonical hardware-queue slice so GPU-to-GPU event waits don't cross
++  // between representations.
++  void AddGpuRenderStageSlice(uint64_t event_id,
++                              SliceId slice_id,
++                              bool is_logical = false);
+ 
+   // Registers a track event slice as a submission point. Correlates it with
+   // all GPU render stage slices (past and future) that share the same
+@@ -66,7 +72,9 @@ class GpuTracker {
+ 
+   // Registers that a GPU render stage slice waited on another event.
+   // Correlates the referenced event_id with this slice.
+-  void AddEventWait(uint64_t waited_event_id, SliceId slice_id);
++  void AddEventWait(uint64_t waited_event_id,
++                    SliceId slice_id,
++                    bool is_logical = false);
+ 
+   // Binds the GPU hardware queue |hw_queue_iid| of |trace_id| and
+   // |packet_sequence_id| to the TrackDescriptor |uuid| whose
+@@ -84,7 +92,47 @@ class GpuTracker {
+       uint32_t packet_sequence_id,
+       uint64_t hw_queue_iid) const;
+ 
++  // A TrackDescriptor whose GpuTrackDescriptor declared a logical_queue_id,
++  // queued until its process TrackDescriptor ancestor can be resolved to a
++  // UniquePid in the TrackEventTracker of its trace file.
++  struct PendingLogicalQueueTrackDescriptor {
++    uint64_t logical_queue_id;
++    uint64_t uuid;
++  };
++
++  struct BoundLogicalQueueTrackDescriptor {
++    TrackEventTracker* track_event_tracker;
++    uint64_t uuid;
++  };
++
++  void AddPendingLogicalQueueTrackDescriptor(uint32_t trace_id,
++                                             uint64_t logical_queue_id,
++                                             uint64_t uuid);
++  bool HasPendingLogicalQueueTrackDescriptors(uint32_t trace_id) const;
++  std::vector<PendingLogicalQueueTrackDescriptor>
++  TakePendingLogicalQueueTrackDescriptors(uint32_t trace_id);
++
++  // Binds the process-scoped GPU logical queue |logical_queue_id| of |upid| to
++  // the TrackDescriptor |uuid| in |track_event_tracker|. Returns false,
++  // keeping the existing binding, if the queue is already bound to another
++  // descriptor.
++  bool BindLogicalQueueToTrackDescriptor(UniquePid upid,
++                                         uint64_t logical_queue_id,
++                                         TrackEventTracker* track_event_tracker,
++                                         uint64_t uuid);
++
++  // Returns the bound TrackDescriptor and its owning TrackEventTracker for the
++  // process-scoped GPU logical queue, if any.
++  std::optional<BoundLogicalQueueTrackDescriptor>
++  GetLogicalQueueTrackDescriptor(UniquePid upid,
++                                 uint64_t logical_queue_id) const;
++
+  private:
++  struct RenderStageSlice {
++    SliceId slice_id;
++    bool is_logical;
++  };
++
+   struct HwQueueKey {
+     uint32_t trace_id;
+     uint32_t packet_sequence_id;
+@@ -112,8 +160,22 @@ class GpuTracker {
+   // TrackDescriptor the GPU hardware queue is bound to.
+   base::FlatHashMap<HwQueueKey, uint64_t> hw_queue_track_descriptors_;
+ 
++  // Pending logical-queue descriptors queued per trace_id so each file's
++  // GpuEventParser resolves them against that file's TrackEventTracker.
++  base::FlatHashMap<uint32_t, std::vector<PendingLogicalQueueTrackDescriptor>>
++      pending_logical_queue_track_descriptors_;
++
++  // Maps (upid, logical_queue_id) to the bound TrackDescriptor and its owning
++  // TrackEventTracker.
++  using LogicalQueueKey = std::pair<UniquePid, uint64_t>;
++  base::FlatHashMap<LogicalQueueKey,
++                    BoundLogicalQueueTrackDescriptor,
++                    base::MurmurHash<LogicalQueueKey>>
++      logical_queue_track_descriptors_;
++
+   // Maps event_id to GPU render stage slice IDs.
+-  base::FlatHashMap<uint64_t, std::vector<SliceId>> event_id_to_gpu_slices_;
++  base::FlatHashMap<uint64_t, std::vector<RenderStageSlice>>
++      event_id_to_gpu_slices_;
+ 
+   // Maps event_id to the track event slice ID.
+   base::FlatHashMap<uint64_t, SliceId> event_id_to_track_event_slice_;
+@@ -122,7 +184,8 @@ class GpuTracker {
+   base::FlatHashMap<uint64_t, SliceId> event_id_to_terminating_slice_;
+ 
+   // Maps event_id to slice IDs that are waiting on it (via event_wait_ids).
+-  base::FlatHashMap<uint64_t, std::vector<SliceId>> event_id_to_waiting_slices_;
++  base::FlatHashMap<uint64_t, std::vector<RenderStageSlice>>
++      event_id_to_waiting_slices_;
+ };
+ 
+ }  // namespace perfetto::trace_processor
+diff --git a/src/trace_processor/importers/proto/gpu_event_parser.cc b/src/trace_processor/importers/proto/gpu_event_parser.cc
+index 6140d976b9..f8ab618d36 100644
+--- a/src/trace_processor/importers/proto/gpu_event_parser.cc
++++ b/src/trace_processor/importers/proto/gpu_event_parser.cc
+@@ -149,6 +149,9 @@ GpuEventParser::GpuEventParser(TraceProcessorContext* context)
+       frame_id_id_(context->storage->InternString("frame_id")),
+       submission_id_id_(context->storage->InternString("submission_id")),
+       hw_queue_id_id_(context->storage->InternString("hw_queue_id")),
++      logical_queue_id_id_(context->storage->InternString("logical_queue_id")),
++      canonical_slice_id_id_(context->storage->InternString(
++          "gpu_render_stage_canonical_slice_id")),
+       upid_id_(context->storage->InternString("upid")),
+       gpu_id_(context->storage->InternString("gpu")),
+       track_uuid_id_(context->storage->InternString("track_uuid")),
+@@ -771,6 +774,62 @@ std::optional<TrackId> GpuEventParser::GetBoundHwQueueTrackId(
+   return track_id;
+ }
+ 
++void GpuEventParser::ResolvePendingLogicalQueues(
++    TrackEventTracker* track_event_tracker) {
++  const uint32_t trace_id = context_->trace_id().value;
++  if (!context_->gpu_tracker->HasPendingLogicalQueueTrackDescriptors(
++          trace_id)) {
++    return;
++  }
++  for (const auto& pending :
++       context_->gpu_tracker->TakePendingLogicalQueueTrackDescriptors(
++           trace_id)) {
++    std::optional<UniquePid> upid =
++        track_event_tracker->GetDescriptorProcessSliceUpid(pending.uuid);
++    if (!upid) {
++      context_->import_logs_tracker->RecordAnalysisLog(
++          stats::track_descriptor_invalid_gpu_queue,
++          [this, uuid = pending.uuid](ArgsInserter& inserter) {
++            inserter.AddArg(track_uuid_id_, Variadic::UnsignedInteger(uuid));
++          });
++      continue;
++    }
++    if (!context_->gpu_tracker->BindLogicalQueueToTrackDescriptor(
++            *upid, pending.logical_queue_id, track_event_tracker,
++            pending.uuid)) {
++      context_->stats_tracker->IncrementStats(
++          stats::track_descriptor_gpu_queue_conflict);
++    }
++  }
++}
++
++std::optional<TrackId> GpuEventParser::GetBoundLogicalQueueTrack(
++    TrackEventTracker* track_event_tracker,
++    UniquePid upid,
++    uint64_t logical_queue_id,
++    uint32_t gpu_id,
++    uint32_t packet_sequence_id,
++    int64_t ts,
++    int64_t dur) {
++  ResolvePendingLogicalQueues(track_event_tracker);
++  std::optional<GpuTracker::BoundLogicalQueueTrackDescriptor> bound =
++      context_->gpu_tracker->GetLogicalQueueTrackDescriptor(upid,
++                                                            logical_queue_id);
++  if (!bound) {
++    return std::nullopt;
++  }
++  std::optional<int64_t> descriptor_gpu =
++      bound->track_event_tracker->GetDescriptorIntDimension(bound->uuid,
++                                                            gpu_id_);
++  if (descriptor_gpu && *descriptor_gpu != gpu_id) {
++    context_->stats_tracker->IncrementStats(
++        stats::gpu_render_stage_queue_gpu_mismatch);
++    return std::nullopt;
++  }
++  return bound->track_event_tracker->InternDescriptorTrackScoped(
++      bound->uuid, kNullStringId, packet_sequence_id, ts, dur);
++}
++
+ void GpuEventParser::ParseGpuRenderStageEvent(
+     int64_t ts,
+     PacketSequenceStateGeneration* sequence_state,
+@@ -903,96 +962,97 @@ void GpuEventParser::ParseGpuRenderStageEvent(
+     } else {
+       name_id = GetFullStageName(sequence_state, event);
+     }
+-    auto opt_slice_id = context_->slice_tracker->Scoped(
+-        ts, track_id, kNullStringId, name_id,
+-        static_cast<int64_t>(event.duration()), [&](ArgsInserter& inserter) {
+-          if (event.has_stage_iid()) {
+-            auto stage_iid = static_cast<size_t>(event.stage_iid());
+-            auto* decoder = sequence_state->LookupInternedMessage<
+-                protos::pbzero::InternedData::kGpuSpecificationsFieldNumber,
+-                protos::pbzero::InternedGpuRenderStageSpecification>(stage_iid);
+-            if (decoder) {
+-              inserter.AddArg(
+-                  category_id_,
+-                  Variadic::Integer(static_cast<int64_t>(decoder->category())));
+-              inserter.AddArg(description_id_,
+-                              Variadic::String(context_->storage->InternString(
+-                                  decoder->description())));
+-              // A named event's slice takes the event's name, so the stage
+-              // (kernel, memory transfer, ...) survives only here.
+-              inserter.AddArg(stage_name_id_,
+-                              Variadic::String(context_->storage->InternString(
+-                                  decoder->name())));
+-            }
+-          } else if (event.has_stage_id()) {
+-            size_t stage_id = static_cast<size_t>(event.stage_id());
+-            if (stage_id < gpu_render_stage_ids_.size()) {
+-              inserter.AddArg(
+-                  stage_name_id_,
+-                  Variadic::String(gpu_render_stage_ids_[stage_id].first));
+-              auto description = gpu_render_stage_ids_[stage_id].second;
+-              if (description != kNullStringId) {
+-                inserter.AddArg(description_id_, Variadic::String(description));
+-              }
+-            }
++    UniquePid upid = context_->process_tracker->GetOrCreateProcess(
++        static_cast<uint32_t>(pid));
++    auto add_slice_args = [&](ArgsInserter& inserter) {
++      if (event.has_stage_iid()) {
++        auto stage_iid = static_cast<size_t>(event.stage_iid());
++        auto* decoder = sequence_state->LookupInternedMessage<
++            protos::pbzero::InternedData::kGpuSpecificationsFieldNumber,
++            protos::pbzero::InternedGpuRenderStageSpecification>(stage_iid);
++        if (decoder) {
++          inserter.AddArg(
++              category_id_,
++              Variadic::Integer(static_cast<int64_t>(decoder->category())));
++          inserter.AddArg(description_id_,
++                          Variadic::String(context_->storage->InternString(
++                              decoder->description())));
++          // A named event's slice takes the event's name, so the stage
++          // (kernel, memory transfer, ...) survives only here.
++          inserter.AddArg(stage_name_id_,
++                          Variadic::String(context_->storage->InternString(
++                              decoder->name())));
++        }
++      } else if (event.has_stage_id()) {
++        size_t stage_id = static_cast<size_t>(event.stage_id());
++        if (stage_id < gpu_render_stage_ids_.size()) {
++          inserter.AddArg(
++              stage_name_id_,
++              Variadic::String(gpu_render_stage_ids_[stage_id].first));
++          auto description = gpu_render_stage_ids_[stage_id].second;
++          if (description != kNullStringId) {
++            inserter.AddArg(description_id_, Variadic::String(description));
+           }
++        }
++      }
+ 
+-          if (event.has_kernel_iid()) {
+-            ParseComputeKernel(sequence_state, event.kernel_iid(), &inserter);
+-          }
++      if (event.has_kernel_iid()) {
++        ParseComputeKernel(sequence_state, event.kernel_iid(), &inserter);
++      }
+ 
+-          if (event.has_launch()) {
+-            ParseComputeKernelLaunch(sequence_state, event.launch(), &inserter);
+-          }
++      if (event.has_launch()) {
++        ParseComputeKernelLaunch(sequence_state, event.launch(), &inserter);
++      }
+ 
+-          if (event.render_pass_instance_id()) {
+-            base::StackString<512> id_str("rp:#%" PRIu64,
+-                                          event.render_pass_instance_id());
+-            inserter.AddArg(correlation_id_,
+-                            Variadic::String(context_->storage->InternString(
+-                                id_str.string_view())));
+-          }
++      if (event.render_pass_instance_id()) {
++        base::StackString<512> id_str("rp:#%" PRIu64,
++                                      event.render_pass_instance_id());
++        inserter.AddArg(correlation_id_,
++                        Variadic::String(context_->storage->InternString(
++                            id_str.string_view())));
++      }
+ 
+-          for (auto it = event.extra_data(); it; ++it) {
+-            protos::pbzero::GpuRenderStageEvent_ExtraData_Decoder datum(*it);
+-            StringId name_id = context_->storage->InternString(datum.name());
+-            StringId value = context_->storage->InternString(
+-                datum.has_value() ? datum.value() : base::StringView());
+-            inserter.AddArg(name_id, Variadic::String(value));
+-          }
++      for (auto it = event.extra_data(); it; ++it) {
++        protos::pbzero::GpuRenderStageEvent_ExtraData_Decoder datum(*it);
++        StringId name_id = context_->storage->InternString(datum.name());
++        StringId value = context_->storage->InternString(
++            datum.has_value() ? datum.value() : base::StringView());
++        inserter.AddArg(name_id, Variadic::String(value));
++      }
+ 
+-          inserter.AddArg(context_id_id_,
+-                          Variadic::UnsignedInteger(event.context()));
+-          inserter.AddArg(render_target_id_, Variadic::UnsignedInteger(
+-                                                 event.render_target_handle()));
+-          inserter.AddArg(
+-              render_target_name_id_,
+-              Variadic::String(FindDebugName(VK_OBJECT_TYPE_FRAMEBUFFER,
+-                                             event.render_target_handle())));
+-          inserter.AddArg(render_pass_id_, Variadic::UnsignedInteger(
+-                                               event.render_pass_handle()));
+-          inserter.AddArg(
+-              render_pass_name_id_,
+-              Variadic::String(FindDebugName(VK_OBJECT_TYPE_RENDER_PASS,
+-                                             event.render_pass_handle())));
+-          inserter.AddArg(render_subpasses_id_,
+-                          Variadic::String(ParseRenderSubpasses(event)));
+-          inserter.AddArg(
+-              command_buffer_id_,
+-              Variadic::UnsignedInteger(event.command_buffer_handle()));
+-          inserter.AddArg(
+-              command_buffer_name_id_,
+-              Variadic::String(FindDebugName(VK_OBJECT_TYPE_COMMAND_BUFFER,
+-                                             event.command_buffer_handle())));
+-          inserter.AddArg(submission_id_id_,
+-                          Variadic::Integer(event.submission_id()));
+-          inserter.AddArg(hw_queue_id_id_,
+-                          Variadic::UnsignedInteger(hw_queue_id));
+-          inserter.AddArg(
+-              upid_id_,
+-              Variadic::Integer(context_->process_tracker->GetOrCreateProcess(
+-                  static_cast<uint32_t>(pid))));
+-        });
++      inserter.AddArg(context_id_id_,
++                      Variadic::UnsignedInteger(event.context()));
++      inserter.AddArg(render_target_id_,
++                      Variadic::UnsignedInteger(event.render_target_handle()));
++      inserter.AddArg(
++          render_target_name_id_,
++          Variadic::String(FindDebugName(VK_OBJECT_TYPE_FRAMEBUFFER,
++                                         event.render_target_handle())));
++      inserter.AddArg(render_pass_id_,
++                      Variadic::UnsignedInteger(event.render_pass_handle()));
++      inserter.AddArg(render_pass_name_id_, Variadic::String(FindDebugName(
++                                                VK_OBJECT_TYPE_RENDER_PASS,
++                                                event.render_pass_handle())));
++      inserter.AddArg(render_subpasses_id_,
++                      Variadic::String(ParseRenderSubpasses(event)));
++      inserter.AddArg(command_buffer_id_,
++                      Variadic::UnsignedInteger(event.command_buffer_handle()));
++      inserter.AddArg(
++          command_buffer_name_id_,
++          Variadic::String(FindDebugName(VK_OBJECT_TYPE_COMMAND_BUFFER,
++                                         event.command_buffer_handle())));
++      inserter.AddArg(submission_id_id_,
++                      Variadic::Integer(event.submission_id()));
++      inserter.AddArg(hw_queue_id_id_, Variadic::UnsignedInteger(hw_queue_id));
++      if (event.has_logical_queue_id()) {
++        inserter.AddArg(logical_queue_id_id_,
++                        Variadic::UnsignedInteger(event.logical_queue_id()));
++      }
++      inserter.AddArg(upid_id_, Variadic::Integer(upid));
++    };
++    auto opt_slice_id = context_->slice_tracker->Scoped(
++        ts, track_id, kNullStringId, name_id,
++        static_cast<int64_t>(event.duration()), add_slice_args);
+ 
+     if (opt_slice_id) {
+       SliceId slice_id = *opt_slice_id;
+@@ -1012,6 +1072,33 @@ void GpuEventParser::ParseGpuRenderStageEvent(
+       for (auto it = event.event_wait_ids(); it; ++it) {
+         context_->gpu_tracker->AddEventWait(*it, slice_id);
+       }
++
++      if (event.has_logical_queue_id() && track_event_tracker) {
++        std::optional<TrackId> logical_track_id = GetBoundLogicalQueueTrack(
++            track_event_tracker, upid, event.logical_queue_id(), gpu_id,
++            sequence_state->trusted_packet_sequence_id(), ts,
++            static_cast<int64_t>(event.duration()));
++        if (logical_track_id) {
++          auto logical_slice = context_->slice_tracker->Scoped(
++              ts, *logical_track_id, kNullStringId, name_id,
++              static_cast<int64_t>(event.duration()),
++              [&](ArgsInserter& inserter) {
++                add_slice_args(inserter);
++                inserter.AddArg(canonical_slice_id_id_,
++                                Variadic::UnsignedInteger(slice_id.value));
++              });
++          if (logical_slice) {
++            if (event.has_event_id()) {
++              context_->gpu_tracker->AddGpuRenderStageSlice(
++                  event.event_id(), *logical_slice, /*is_logical=*/true);
++            }
++            for (auto it = event.event_wait_ids(); it; ++it) {
++              context_->gpu_tracker->AddEventWait(*it, *logical_slice,
++                                                  /*is_logical=*/true);
++            }
++          }
++        }
++      }
+     }
+   }
+ }
+diff --git a/src/trace_processor/importers/proto/gpu_event_parser.h b/src/trace_processor/importers/proto/gpu_event_parser.h
+index c2148f49df..07e4461e45 100644
+--- a/src/trace_processor/importers/proto/gpu_event_parser.h
++++ b/src/trace_processor/importers/proto/gpu_event_parser.h
+@@ -132,6 +132,23 @@ class GpuEventParser {
+       int64_t ts,
+       int64_t dur);
+ 
++  // Resolves any pending logical-queue TrackDescriptor bindings queued during
++  // tokenization, registering valid bindings in GpuTracker and reporting
++  // invalid or conflicting descriptors.
++  void ResolvePendingLogicalQueues(TrackEventTracker* track_event_tracker);
++
++  // Returns the descriptor track for a process-scoped logical queue if a
++  // GpuTrackDescriptor binds (|upid|, |logical_queue_id|) and matches |gpu_id|
++  // (when the descriptor declares or inherits a gpu).
++  std::optional<TrackId> GetBoundLogicalQueueTrack(
++      TrackEventTracker* track_event_tracker,
++      UniquePid upid,
++      uint64_t logical_queue_id,
++      uint32_t gpu_id,
++      uint32_t packet_sequence_id,
++      int64_t ts,
++      int64_t dur);
++
+   StringId GetFullStageName(
+       PacketSequenceStateGeneration* sequence_state,
+       const protos::pbzero::GpuRenderStageEvent_Decoder& event) const;
+@@ -177,6 +194,8 @@ class GpuEventParser {
+   const StringId frame_id_id_;
+   const StringId submission_id_id_;
+   const StringId hw_queue_id_id_;
++  const StringId logical_queue_id_id_;
++  const StringId canonical_slice_id_id_;
+   const StringId upid_id_;
+   const StringId gpu_id_;
+   const StringId track_uuid_id_;
+diff --git a/src/trace_processor/importers/proto/track_event_tracker.cc b/src/trace_processor/importers/proto/track_event_tracker.cc
+index 92c5d8bb60..642ed0508f 100644
+--- a/src/trace_processor/importers/proto/track_event_tracker.cc
++++ b/src/trace_processor/importers/proto/track_event_tracker.cc
+@@ -748,6 +748,26 @@ std::optional<int64_t> TrackEventTracker::GetDescriptorIntDimension(
+   return std::nullopt;
+ }
+ 
++std::optional<UniquePid> TrackEventTracker::GetDescriptorProcessSliceUpid(
++    uint64_t uuid) {
++  State* state = descriptor_tracks_state_.Find(uuid);
++  if (!state) {
++    return std::nullopt;
++  }
++  const DescriptorTrackReservation& reservation = state->reservation;
++  if (reservation.is_counter || reservation.is_state || reservation.pid ||
++      reservation.tid) {
++    return std::nullopt;
++  }
++  std::optional<ResolvedDescriptorTrack> resolved =
++      ResolveDescriptorTrack(uuid);
++  if (!resolved ||
++      resolved->scope() != ResolvedDescriptorTrack::Scope::kProcess) {
++    return std::nullopt;
++  }
++  return resolved->upid();
++}
++
+ void TrackEventTracker::AddTrackArgs(
+     uint64_t uuid,
+     std::optional<uint32_t> packet_sequence_id,
+diff --git a/src/trace_processor/importers/proto/track_event_tracker.h b/src/trace_processor/importers/proto/track_event_tracker.h
+index a1d51ee739..48f9c1def5 100644
+--- a/src/trace_processor/importers/proto/track_event_tracker.h
++++ b/src/trace_processor/importers/proto/track_event_tracker.h
+@@ -404,6 +404,11 @@ class TrackEventTracker {
+   std::optional<int64_t> GetDescriptorIntDimension(uint64_t uuid,
+                                                    StringId name);
+ 
++  // Returns the process the TrackDescriptor |uuid| belongs to (inherited from
++  // a process TrackDescriptor ancestor) if it is a slice track that is not
++  // itself a process or thread track. Returns nullopt otherwise.
++  std::optional<UniquePid> GetDescriptorProcessSliceUpid(uint64_t uuid);
++
+   std::optional<int64_t> range_of_interest_start_us() const {
+     return range_of_interest_start_us_;
+   }
+diff --git a/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/events.sql b/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/events.sql
+index 41b864e845..027c8a6052 100644
+--- a/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/events.sql
++++ b/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/events.sql
+@@ -172,6 +172,8 @@ CREATE PERFETTO VIEW gpu_slice(
+   submission_id LONG,
+   -- The hardware queue id.
+   hw_queue_id LONG,
++  -- The process-scoped logical queue id, if set.
++  logical_queue_id LONG,
+   -- The id of the process.
+   upid JOINID(process.id),
+   -- Render subpasses.
+@@ -200,6 +202,7 @@ SELECT
+   extract_arg(s.arg_set_id, 'frame_id') AS frame_id,
+   extract_arg(s.arg_set_id, 'submission_id') AS submission_id,
+   extract_arg(s.arg_set_id, 'hw_queue_id') AS hw_queue_id,
++  extract_arg(s.arg_set_id, 'logical_queue_id') AS logical_queue_id,
+   extract_arg(s.arg_set_id, 'upid') AS upid,
+   extract_arg(s.arg_set_id, 'render_subpasses') AS render_subpasses,
+   extract_arg(s.arg_set_id, 'render_stage_category') AS render_stage_category
+diff --git a/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc b/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
+index abd693a989..92395411ea 100644
+--- a/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
++++ b/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
+@@ -76,22 +76,49 @@ class GpuTrackDescriptorParser : public TrackEventExtensionParser {
+     }
+     if (gpu.has_hw_queue_iid()) {
+       BindHwQueue(gpu.hw_queue_iid(), descriptor);
++    } else if (gpu.has_logical_queue_id()) {
++      BindLogicalQueue(gpu.logical_queue_id(), descriptor);
+     }
+   }
+ 
+  private:
+-  // Binds the GPU hardware queue |hw_queue_iid| of the descriptor's packet
+-  // sequence to its track, which then takes the queue's render stage events.
+-  void BindHwQueue(uint64_t hw_queue_iid,
+-                   TrackDescriptorFieldContext* descriptor) {
+-    // The queue of a track is the one of its first descriptor.
+-    auto [first_hw_queue_iid, inserted] =
+-        hw_queue_iid_by_uuid_.Insert(descriptor->uuid, hw_queue_iid);
++  struct QueueBinding {
++    enum class Kind : uint8_t { kHwQueue, kLogicalQueue };
++    Kind kind;
++    uint64_t id;
++
++    bool operator==(const QueueBinding& other) const {
++      return kind == other.kind && id == other.id;
++    }
++    bool operator!=(const QueueBinding& other) const {
++      return !(*this == other);
++    }
++  };
++
++  // Records the first queue binding for |descriptor->uuid|. Returns true if
++  // this is the first binding for the descriptor, false if it was already
++  // bound (reporting a conflict if the re-emitted descriptor names a different
++  // queue).
++  bool RecordFirstQueueBinding(QueueBinding binding,
++                               TrackDescriptorFieldContext* descriptor) {
++    auto [first_binding, inserted] =
++        queue_binding_by_uuid_.Insert(descriptor->uuid, binding);
+     if (!inserted) {
+-      if (*first_hw_queue_iid != hw_queue_iid) {
++      if (*first_binding != binding) {
+         trace_context_->stats_tracker->IncrementStats(
+             stats::track_descriptor_gpu_queue_conflict);
+       }
++      return false;
++    }
++    return true;
++  }
++
++  // Binds the GPU hardware queue |hw_queue_iid| of the descriptor's packet
++  // sequence to its track, which then takes the queue's render stage events.
++  void BindHwQueue(uint64_t hw_queue_iid,
++                   TrackDescriptorFieldContext* descriptor) {
++    if (!RecordFirstQueueBinding({QueueBinding::Kind::kHwQueue, hw_queue_iid},
++                                 descriptor)) {
+       return;
+     }
+     if (!trace_context_->gpu_tracker->BindHwQueueToTrackDescriptor(
+@@ -102,13 +129,27 @@ class GpuTrackDescriptorParser : public TrackEventExtensionParser {
+     }
+   }
+ 
++  // Queues the binding of the process-scoped GPU logical queue
++  // |logical_queue_id| to |descriptor->uuid|. The owning process is resolved
++  // from the descriptor's parent_uuid chain once descriptors are tokenized.
++  void BindLogicalQueue(uint64_t logical_queue_id,
++                        TrackDescriptorFieldContext* descriptor) {
++    if (!RecordFirstQueueBinding(
++            {QueueBinding::Kind::kLogicalQueue, logical_queue_id},
++            descriptor)) {
++      return;
++    }
++    trace_context_->gpu_tracker->AddPendingLogicalQueueTrackDescriptor(
++        trace_context_->trace_id().value, logical_queue_id, descriptor->uuid);
++  }
++
+   TraceProcessorContext* const trace_context_;
+   const StringId ugpu_key_;
+   const StringId gpu_key_;
+   const StringId gpu_domain_key_;
+ 
+-  // The hw_queue_iid of the first descriptor of each track which binds one.
+-  base::FlatHashMap<uint64_t, uint64_t> hw_queue_iid_by_uuid_;
++  // The queue binding of the first descriptor of each track which binds one.
++  base::FlatHashMap<uint64_t, QueueBinding> queue_binding_by_uuid_;
+ };
+ 
+ class GpuTrackDescriptorPlugin : public Plugin<GpuTrackDescriptorPlugin> {
+diff --git a/src/trace_processor/storage/stats.h b/src/trace_processor/storage/stats.h
+index ca261a9553..2a65c39bc4 100644
+--- a/src/trace_processor/storage/stats.h
++++ b/src/trace_processor/storage/stats.h
+@@ -1177,22 +1177,23 @@ namespace perfetto::trace_processor::stats {
+       "A GpuTrackDescriptor declared a negative gpu_id. The gpu_id is "       \
+       "ignored. This is a bug in the trace producer."),                        \
+   F(track_descriptor_gpu_queue_conflict,        kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
+-      "A GpuTrackDescriptor bound a GPU hardware queue (hw_queue_iid on its "  \
+-      "packet sequence) which another TrackDescriptor already binds, or a "    \
+-      "re-emitted descriptor bound a different queue. The first binding is "   \
+-      "kept and the other one is ignored. This is a bug in the trace "         \
+-      "producer."),                                                            \
++      "A GpuTrackDescriptor bound a GPU queue (hw_queue_iid on its packet "    \
++      "sequence, or logical_queue_id on its process) which another "           \
++      "TrackDescriptor already binds, or a re-emitted descriptor bound a "     \
++      "different queue. The first binding is kept and the other one is "       \
++      "ignored. This is a bug in the trace producer."),                        \
+   F(track_descriptor_invalid_gpu_queue,         kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
+-      "A GpuTrackDescriptor bound a GPU hardware queue, but it is not a "      \
+-      "slice track with a gpu (a gpu_id declared by it or by a parent_uuid "   \
+-      "ancestor): process, thread, counter and state tracks cannot bind a "    \
+-      "queue. The binding is ignored and the track is imported as a regular "  \
+-      "track. This is a bug in the trace producer."),                          \
++      "A GpuTrackDescriptor bound a GPU queue, but it is not a valid slice "   \
++      "track for that queue (a hardware queue requires a gpu_id declared by "  \
++      "it or a parent_uuid ancestor; a logical queue requires a process "      \
++      "TrackDescriptor ancestor; process, thread, counter and state tracks "   \
++      "cannot bind a queue). The binding is ignored and the track is "         \
++      "imported as a regular track. This is a bug in the trace producer."),    \
+   F(gpu_render_stage_queue_gpu_mismatch,        kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
+-      "A GpuRenderStageEvent was on a GPU hardware queue bound by a "          \
++      "A GpuRenderStageEvent was on a GPU queue bound by a "                   \
+       "GpuTrackDescriptor whose gpu differs from the gpu_id of the event. "    \
+-      "The event is placed on the default track of its queue instead. This "   \
+-      "is a bug in the trace producer."),                                      \
++      "The binding is ignored for that event. This is a bug in the trace "     \
++      "producer."),                                                            \
+   F(track_descriptor_invalid_child_ordering,    kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
+       "A TrackDescriptor specified an invalid or unrecognized value for "      \
+       "child_tracks_ordering. The descriptor is ignored. This is a bug in "    \
+diff --git a/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py b/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py
+index ea8db95093..0f2ca43dfc 100644
+--- a/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py
++++ b/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py
+@@ -1468,3 +1468,180 @@ class GraphicsGpuTrace(TestSuite):
+         "track_descriptor_gpu_queue_conflict",1
+         "track_descriptor_invalid_gpu_queue",2
+         """))
++
++  # A GpuTrackDescriptor binding a process-scoped logical queue
++  # (logical_queue_id) receives matching GpuRenderStageEvents on its descriptor
++  # track (sharing track_group_id with TrackEvent slices on the same
++  # descriptor), while canonical gpu_slice rows stay on the hardware queue
++  # without double-counting. The same logical_queue_id in different processes
++  # stays isolated, and flows correlate cleanly within each representation.
++  def test_gpu_render_stage_logical_queue_track_descriptor(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet {
++          trusted_packet_sequence_id: 1
++          timestamp: 0
++          sequence_flags: 1
++          interned_data {
++            graphics_contexts { iid: 1 pid: 100 api: CUDA }
++            graphics_contexts { iid: 2 pid: 200 api: CUDA }
++            gpu_specifications { iid: 1 name: "Channel #0" }
++          }
++        }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 1 name: "GPU 0"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 2 parent_uuid: 1 name: "Channel #0"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { hw_queue_iid: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 10 process { pid: 100 process_name: "p1" } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 11 parent_uuid: 10 thread { pid: 100 tid: 101 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 12 parent_uuid: 10 name: "CUDA"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {} } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 13 parent_uuid: 12 name: "Device #0"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 14 parent_uuid: 13 name: "Stream #7"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { logical_queue_id: 7 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 20 process { pid: 200 process_name: "p2" } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 21 parent_uuid: 20 name: "Stream #7"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { logical_queue_id: 7 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 90 sequence_flags: 2
++          track_event { type: TYPE_SLICE_BEGIN track_uuid: 11 name: "launch_k1"
++            [perfetto.protos.GpuTrackEvent.gpu_correlation] {
++              render_stage_submission_event_ids: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 95 sequence_flags: 2
++          track_event { type: TYPE_SLICE_END track_uuid: 11 } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 99 sequence_flags: 2
++          track_event { type: TYPE_SLICE_BEGIN track_uuid: 14 name: "annotation" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100 sequence_flags: 2
++          gpu_render_stage_event { event_id: 1 duration: 10 hw_queue_iid: 1
++            context: 1 gpu_id: 0 logical_queue_id: 7 name: "k1" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 115 sequence_flags: 2
++          gpu_render_stage_event { event_id: 2 duration: 10 hw_queue_iid: 1
++            context: 1 gpu_id: 0 logical_queue_id: 7 event_wait_ids: 1 name: "k2" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 126 sequence_flags: 2
++          track_event { type: TYPE_SLICE_END track_uuid: 14 } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 200 sequence_flags: 2
++          gpu_render_stage_event { event_id: 3 duration: 10 hw_queue_iid: 1
++            context: 2 gpu_id: 0 logical_queue_id: 7 name: "k3_p2" } }
++        """),
++        query="""
++        SELECT
++          t.name,
++          p.name AS parent,
++          proc.pid,
++          count(DISTINCT t.track_group_id) AS group_count,
++          group_concat(s.name, ',') AS slices
++        FROM (SELECT id, track_id, name FROM slice ORDER BY ts, id) AS s
++        JOIN track AS t ON t.id = s.track_id
++        LEFT JOIN track AS p ON p.id = t.parent_id
++        LEFT JOIN process AS proc
++          ON proc.upid = extract_arg(t.dimension_arg_set_id, 'upid')
++        WHERE t.name IN ('Channel #0', 'Stream #7')
++        GROUP BY t.name, p.name, proc.pid
++        ORDER BY t.name, proc.pid;
++
++        SELECT count(*) AS canonical_gpu_slices,
++               count(logical_queue_id) AS with_logical_queue
++        FROM gpu_slice;
++
++        SELECT
++          src.name AS src_name,
++          dst.name AS dst_name,
++          dst_t.name AS dst_track
++        FROM flow AS f
++        JOIN slice AS src ON src.id = f.slice_out
++        JOIN slice AS dst ON dst.id = f.slice_in
++        JOIN track AS dst_t ON dst_t.id = dst.track_id
++        ORDER BY src_name, dst_name, dst_track;
++        """,
++        out=Csv("""
++        "name","parent","pid","group_count","slices"
++        "Channel #0","GPU 0","[NULL]",1,"k1,k2,k3_p2"
++        "Stream #7","Device #0",100,1,"annotation,k1,k2"
++        "Stream #7","[NULL]",200,1,"k3_p2"
++
++        "canonical_gpu_slices","with_logical_queue"
++        3,3
++
++        "src_name","dst_name","dst_track"
++        "k1","k2","Channel #0"
++        "k1","k2","Stream #7"
++        "launch_k1","k1","Channel #0"
++        "launch_k1","k1","Stream #7"
++        """))
++
++  # A logical queue binding is ignored if another descriptor already binds the
++  # same (process, logical_queue_id), if a re-emitted descriptor binds another
++  # queue, if the descriptor has no process ancestor or is not a slice track,
++  # or (per event) if the event is on another gpu than the descriptor.
++  def test_gpu_render_stage_logical_queue_track_descriptor_errors(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet {
++          trusted_packet_sequence_id: 1
++          timestamp: 0
++          sequence_flags: 1
++          interned_data {
++            graphics_contexts { iid: 1 pid: 100 api: CUDA }
++            gpu_specifications { iid: 1 name: "Channel #0" }
++          }
++        }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 10 process { pid: 100 process_name: "p1" } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 11 parent_uuid: 10 name: "first"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              gpu_id: 0 logical_queue_id: 7 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 11 parent_uuid: 10 name: "first"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              gpu_id: 0 logical_queue_id: 8 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 12 parent_uuid: 10 name: "second"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              gpu_id: 0 logical_queue_id: 7 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 20 name: "no process"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              logical_queue_id: 9 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 21 parent_uuid: 10 name: "counter" counter {}
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              logical_queue_id: 10 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100 sequence_flags: 2
++          gpu_render_stage_event { event_id: 1 duration: 10 hw_queue_iid: 1
++            context: 1 gpu_id: 0 logical_queue_id: 7 name: "k1" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 200 sequence_flags: 2
++          gpu_render_stage_event { event_id: 2 duration: 10 hw_queue_iid: 1
++            context: 1 gpu_id: 1 logical_queue_id: 7 name: "k2_wrong_gpu" } }
++        """),
++        query="""
++        SELECT t.name AS name, group_concat(s.name) AS value
++        FROM slice AS s
++        JOIN track AS t ON t.id = s.track_id
++        WHERE t.type GLOB '*_track_event'
++        GROUP BY t.id
++        UNION ALL
++        SELECT name, value
++        FROM stats
++        WHERE name IN (
++          'gpu_render_stage_queue_gpu_mismatch',
++          'track_descriptor_gpu_queue_conflict',
++          'track_descriptor_invalid_gpu_queue')
++        ORDER BY name;
++        """,
++        out=Csv("""
++        "name","value"
++        "first","k1"
++        "gpu_render_stage_queue_gpu_mismatch",1
++        "track_descriptor_gpu_queue_conflict",2
++        "track_descriptor_invalid_gpu_queue",2
++        """))
+diff --git a/ui/src/plugins/com.meta.GpuCompute/details.ts b/ui/src/plugins/com.meta.GpuCompute/details.ts
+index c13ba6139e..55bd73bf2a 100644
+--- a/ui/src/plugins/com.meta.GpuCompute/details.ts
++++ b/ui/src/plugins/com.meta.GpuCompute/details.ts
+@@ -277,7 +277,11 @@ export function buildKernelQuery(
+ ): string {
+   const whereFilter = `
+     WHERE s.render_stage_category = ${COMPUTE_RENDER_STAGE_CATEGORY}
+-      AND s.id = ${sliceIdFilter}
++      AND s.id = coalesce((
++        SELECT extract_arg(arg_set_id, 'gpu_render_stage_canonical_slice_id')
++        FROM slice
++        WHERE id = ${sliceIdFilter}
++      ), ${sliceIdFilter})
+     GROUP BY kernel_id, metric_label
+   `;
+ 
+diff --git a/ui/src/plugins/dev.perfetto.GpuByProcess/index.ts b/ui/src/plugins/dev.perfetto.GpuByProcess/index.ts
+index 5d16fce4c8..32e60ecd44 100644
+--- a/ui/src/plugins/dev.perfetto.GpuByProcess/index.ts
++++ b/ui/src/plugins/dev.perfetto.GpuByProcess/index.ts
+@@ -94,6 +94,15 @@ async function createGpuSliceTable(engine: Engine) {
+           extract_arg(arg_set_id, 'stream') AS stream
+         FROM gpu_slice
+         WHERE upid IS NOT NULL
++          -- Slices placed on a process-scoped logical queue TrackDescriptor
++          -- track are already shown in their TrackDescriptor hierarchy by the
++          -- TrackEvent plugin.
++          AND id NOT IN (
++            SELECT int_value
++            FROM args
++            WHERE key = 'gpu_render_stage_canonical_slice_id'
++              AND int_value IS NOT NULL
++          )
+       )
+     `,
+   });

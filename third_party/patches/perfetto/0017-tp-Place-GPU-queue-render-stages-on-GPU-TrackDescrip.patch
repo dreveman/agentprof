@@ -1,0 +1,965 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Agentprof <agentprof@localhost>
+Date: Sat, 21 Nov 2026 16:22:35 -0800
+Subject: [PATCH 17/18] tp: Place GPU queue render stages on GPU
+ TrackDescriptor tracks
+
+Place GpuRenderStageEvents for a hardware queue bound by a
+GpuTrackDescriptor (`hw_queue_iid` on its packet sequence) directly on
+the descriptor's TrackEvent track via `InternDescriptorTrackScoped()`,
+inheriting its name, parent, ordering, dimensions, and TrackCompressor
+group without requiring a render stage specification. TrackEvent slices
+on the same descriptor share the track group naturally.
+
+Record descriptor-backed render stage slices in an intrinsic table
+(`__intrinsic_gpu_render_stage_slice`) so `gpu_slice` and `gpu_track`
+include them without leaking co-located TrackEvent slices into
+`gpu_slice` and without any special-casing in `viz.summary.track_event`
+or the UI plugins.
+
+Conflicting bindings (`track_descriptor_gpu_queue_conflict`), non-slice
+or GPU-less descriptors (`track_descriptor_invalid_gpu_queue`), and GPU
+mismatches (`gpu_render_stage_queue_gpu_mismatch`) fall back to the
+queue's default track.
+
+Tests:
+New diff tests `GraphicsGpuTrace.gpu_render_stage_hw_queue*` and
+`Viz.track_event_tracks_gpu_queue`.
+---
+ .../importers/common/gpu_tracker.cc           |  19 +++
+ .../importers/common/gpu_tracker.h            |  41 +++++
+ .../importers/proto/gpu_event_parser.cc       | 128 +++++++++++---
+ .../importers/proto/gpu_event_parser.h        |  25 ++-
+ .../importers/proto/graphics_event_module.cc  |   6 +-
+ .../importers/proto/track_event_module.h      |   4 +
+ .../importers/proto/track_event_tracker.cc    |  42 +++++
+ .../importers/proto/track_event_tracker.h     |  17 ++
+ .../stdlib/prelude/after_eof/events.sql       |  15 +-
+ .../stdlib/prelude/after_eof/tracks.sql       |   3 +-
+ .../gpu_track_descriptor.cc                   |  31 ++++
+ .../plugins/storage_tables/storage_tables.cc  |   1 +
+ src/trace_processor/storage/stats.h           |  17 ++
+ src/trace_processor/storage/trace_storage.h   |   9 +
+ src/trace_processor/tables/slice_tables.py    |  11 ++
+ .../parser/graphics/tests_gpu_trace.py        | 158 ++++++++++++++++++
+ .../diff_tests/stdlib/viz/tests.py            |  55 ++++++
+ 17 files changed, 550 insertions(+), 32 deletions(-)
+
+diff --git a/src/trace_processor/importers/common/gpu_tracker.cc b/src/trace_processor/importers/common/gpu_tracker.cc
+index 06423ace28..8fc9d1a139 100644
+--- a/src/trace_processor/importers/common/gpu_tracker.cc
++++ b/src/trace_processor/importers/common/gpu_tracker.cc
+@@ -17,6 +17,7 @@
+ #include "src/trace_processor/importers/common/gpu_tracker.h"
+ 
+ #include <cstdint>
++#include <optional>
+ #include <string_view>
+ #include <vector>
+ 
+@@ -148,4 +149,22 @@ void GpuTracker::AddEventWait(uint64_t waited_event_id, SliceId slice_id) {
+   }
+ }
+ 
++bool GpuTracker::BindHwQueueToTrackDescriptor(uint32_t trace_id,
++                                              uint32_t packet_sequence_id,
++                                              uint64_t hw_queue_iid,
++                                              uint64_t uuid) {
++  auto [bound_uuid, inserted] = hw_queue_track_descriptors_.Insert(
++      {trace_id, packet_sequence_id, hw_queue_iid}, uuid);
++  return inserted || *bound_uuid == uuid;
++}
++
++std::optional<uint64_t> GpuTracker::GetHwQueueTrackDescriptor(
++    uint32_t trace_id,
++    uint32_t packet_sequence_id,
++    uint64_t hw_queue_iid) const {
++  const uint64_t* uuid = hw_queue_track_descriptors_.Find(
++      {trace_id, packet_sequence_id, hw_queue_iid});
++  return uuid ? std::make_optional(*uuid) : std::nullopt;
++}
++
+ }  // namespace perfetto::trace_processor
+diff --git a/src/trace_processor/importers/common/gpu_tracker.h b/src/trace_processor/importers/common/gpu_tracker.h
+index 09f1d5e499..5b69e8d000 100644
+--- a/src/trace_processor/importers/common/gpu_tracker.h
++++ b/src/trace_processor/importers/common/gpu_tracker.h
+@@ -18,10 +18,13 @@
+ #define SRC_TRACE_PROCESSOR_IMPORTERS_COMMON_GPU_TRACKER_H_
+ 
+ #include <cstdint>
++#include <optional>
+ #include <string_view>
++#include <utility>
+ #include <vector>
+ 
+ #include "perfetto/ext/base/flat_hash_map.h"
++#include "perfetto/ext/base/murmur_hash.h"
+ #include "src/trace_processor/storage/trace_storage.h"
+ #include "src/trace_processor/tables/metadata_tables_py.h"
+ #include "src/trace_processor/types/trace_processor_context.h"
+@@ -65,12 +68,50 @@ class GpuTracker {
+   // Correlates the referenced event_id with this slice.
+   void AddEventWait(uint64_t waited_event_id, SliceId slice_id);
+ 
++  // Binds the GPU hardware queue |hw_queue_iid| of |trace_id| and
++  // |packet_sequence_id| to the TrackDescriptor |uuid| whose
++  // GpuTrackDescriptor declares it. Returns false, keeping the existing
++  // binding, if the queue is already bound to another descriptor.
++  bool BindHwQueueToTrackDescriptor(uint32_t trace_id,
++                                    uint32_t packet_sequence_id,
++                                    uint64_t hw_queue_iid,
++                                    uint64_t uuid);
++
++  // Returns the uuid of the TrackDescriptor the GPU hardware queue is bound
++  // to, if any.
++  std::optional<uint64_t> GetHwQueueTrackDescriptor(
++      uint32_t trace_id,
++      uint32_t packet_sequence_id,
++      uint64_t hw_queue_iid) const;
++
+  private:
++  struct HwQueueKey {
++    uint32_t trace_id;
++    uint32_t packet_sequence_id;
++    uint64_t hw_queue_iid;
++
++    bool operator==(const HwQueueKey& other) const {
++      return trace_id == other.trace_id &&
++             packet_sequence_id == other.packet_sequence_id &&
++             hw_queue_iid == other.hw_queue_iid;
++    }
++
++    template <typename H>
++    friend H PerfettoHashValue(H h, const HwQueueKey& key) {
++      return H::Combine(std::move(h), key.trace_id, key.packet_sequence_id,
++                        key.hw_queue_iid);
++    }
++  };
++
+   TraceProcessorContext* const context_;
+ 
+   // Maps gpu number to GpuTable::Id for the current machine.
+   base::FlatHashMap<uint32_t, tables::GpuTable::Id> gpu_ids_;
+ 
++  // Maps (trace_id, packet sequence, hw_queue_iid) to the uuid of the
++  // TrackDescriptor the GPU hardware queue is bound to.
++  base::FlatHashMap<HwQueueKey, uint64_t> hw_queue_track_descriptors_;
++
+   // Maps event_id to GPU render stage slice IDs.
+   base::FlatHashMap<uint64_t, std::vector<SliceId>> event_id_to_gpu_slices_;
+ 
+diff --git a/src/trace_processor/importers/proto/gpu_event_parser.cc b/src/trace_processor/importers/proto/gpu_event_parser.cc
+index f96338b809..6140d976b9 100644
+--- a/src/trace_processor/importers/proto/gpu_event_parser.cc
++++ b/src/trace_processor/importers/proto/gpu_event_parser.cc
+@@ -43,6 +43,7 @@
+ #include "src/trace_processor/importers/common/tracks_common.h"
+ #include "src/trace_processor/importers/proto/gpu_counter_sequence_state.h"
+ #include "src/trace_processor/importers/proto/packet_sequence_state_generation.h"
++#include "src/trace_processor/importers/proto/track_event_tracker.h"
+ #include "src/trace_processor/importers/proto/vulkan_memory_tracker.h"
+ #include "src/trace_processor/storage/stats.h"
+ #include "src/trace_processor/storage/trace_storage.h"
+@@ -149,6 +150,8 @@ GpuEventParser::GpuEventParser(TraceProcessorContext* context)
+       submission_id_id_(context->storage->InternString("submission_id")),
+       hw_queue_id_id_(context->storage->InternString("hw_queue_id")),
+       upid_id_(context->storage->InternString("upid")),
++      gpu_id_(context->storage->InternString("gpu")),
++      track_uuid_id_(context->storage->InternString("track_uuid")),
+       pid_id_(context_->storage->InternString("pid")),
+       tid_id_(context_->storage->InternString("tid")),
+       category_id_(context->storage->InternString("render_stage_category")),
+@@ -708,10 +711,71 @@ void GpuEventParser::ParseComputeKernelLaunch(
+   }
+ }
+ 
++std::optional<TrackId> GpuEventParser::GetBoundHwQueueTrackId(
++    TrackEventTracker* track_event_tracker,
++    uint32_t packet_sequence_id,
++    uint64_t hw_queue_iid,
++    uint32_t gpu_id,
++    StringId queue_name,
++    int64_t ts,
++    int64_t dur) {
++  std::optional<uint64_t> uuid =
++      context_->gpu_tracker->GetHwQueueTrackDescriptor(
++          context_->trace_id().value, packet_sequence_id, hw_queue_iid);
++  if (!uuid) {
++    return std::nullopt;
++  }
++  auto* cached_gpu = bound_hw_queue_gpus_.Find(*uuid);
++  if (cached_gpu) {
++    if (!*cached_gpu) {
++      return std::nullopt;
++    }
++    if (**cached_gpu != gpu_id) {
++      context_->stats_tracker->IncrementStats(
++          stats::gpu_render_stage_queue_gpu_mismatch);
++      return std::nullopt;
++    }
++    return track_event_tracker->InternDescriptorTrackScoped(
++        *uuid, queue_name, packet_sequence_id, ts, dur);
++  }
++  std::optional<int64_t> gpu =
++      track_event_tracker->GetDescriptorIntDimension(*uuid, gpu_id_);
++  if (!gpu) {
++    context_->import_logs_tracker->RecordAnalysisLog(
++        stats::track_descriptor_invalid_gpu_queue,
++        [this, uuid = *uuid](ArgsInserter& inserter) {
++          inserter.AddArg(track_uuid_id_, Variadic::UnsignedInteger(uuid));
++        });
++    bound_hw_queue_gpus_.Insert(*uuid, std::nullopt);
++    return std::nullopt;
++  }
++  uint32_t descriptor_gpu = static_cast<uint32_t>(*gpu);
++  if (descriptor_gpu != gpu_id) {
++    context_->stats_tracker->IncrementStats(
++        stats::gpu_render_stage_queue_gpu_mismatch);
++    return std::nullopt;
++  }
++  std::optional<TrackId> track_id =
++      track_event_tracker->InternDescriptorTrackScoped(
++          *uuid, queue_name, packet_sequence_id, ts, dur);
++  if (!track_id) {
++    context_->import_logs_tracker->RecordAnalysisLog(
++        stats::track_descriptor_invalid_gpu_queue,
++        [this, uuid = *uuid](ArgsInserter& inserter) {
++          inserter.AddArg(track_uuid_id_, Variadic::UnsignedInteger(uuid));
++        });
++    bound_hw_queue_gpus_.Insert(*uuid, std::nullopt);
++    return std::nullopt;
++  }
++  bound_hw_queue_gpus_.Insert(*uuid, descriptor_gpu);
++  return track_id;
++}
++
+ void GpuEventParser::ParseGpuRenderStageEvent(
+     int64_t ts,
+     PacketSequenceStateGeneration* sequence_state,
+-    ConstBytes blob) {
++    ConstBytes blob,
++    TrackEventTracker* track_event_tracker) {
+   GpuRenderStageEvent::Decoder event(blob);
+ 
+   int32_t pid = 0;
+@@ -758,6 +822,8 @@ void GpuEventParser::ParseGpuRenderStageEvent(
+     StringId dimension_name = kNullStringId;
+     uint64_t hw_queue_id = 0;
+     const char* source = nullptr;
++    // The track of the queue, if a GpuTrackDescriptor binds it.
++    std::optional<TrackId> bound_track_id;
+ 
+     if (event.has_hw_queue_iid()) {
+       source = "iid";
+@@ -765,14 +831,23 @@ void GpuEventParser::ParseGpuRenderStageEvent(
+       auto* decoder = sequence_state->LookupInternedMessage<
+           protos::pbzero::InternedData::kGpuSpecificationsFieldNumber,
+           protos::pbzero::InternedGpuRenderStageSpecification>(hw_queue_id);
+-      if (!decoder) {
+-        return;
++      if (decoder) {
++        track_name = context_->storage->InternString(decoder->name());
++        dimension_name = track_name;
++        if (decoder->description().size > 0) {
++          track_description =
++              context_->storage->InternString(decoder->description());
++        }
+       }
+-      track_name = context_->storage->InternString(decoder->name());
+-      dimension_name = track_name;
+-      if (decoder->description().size > 0) {
+-        track_description =
+-            context_->storage->InternString(decoder->description());
++      if (track_event_tracker) {
++        bound_track_id = GetBoundHwQueueTrackId(
++            track_event_tracker, sequence_state->trusted_packet_sequence_id(),
++            hw_queue_id, gpu_id, track_name, ts,
++            static_cast<int64_t>(event.duration()));
++      }
++      // The specification of a queue is only needed for its default track.
++      if (!decoder && !bound_track_id) {
++        return;
+       }
+     } else {
+       source = "id";
+@@ -795,18 +870,24 @@ void GpuEventParser::ParseGpuRenderStageEvent(
+       }
+     }
+ 
+-    auto ugpu = context_->gpu_tracker->GetOrCreateGpu(gpu_id);
+-    TrackId track_id = context_->track_compressor->InternScoped(
+-        kRenderStageBlueprint,
+-        tracks::Dimensions(ugpu.value, gpu_id, base::StringView(source),
+-                           static_cast<uint32_t>(hw_queue_id), dimension_name),
+-        ts, static_cast<int64_t>(event.duration()),
+-        tracks::DynamicName(track_name), [&](ArgsInserter& inserter) {
+-          if (track_description != kNullStringId) {
+-            inserter.AddArg(description_id_,
+-                            Variadic::String(track_description));
+-          }
+-        });
++    TrackId track_id;
++    if (bound_track_id) {
++      track_id = *bound_track_id;
++    } else {
++      auto ugpu = context_->gpu_tracker->GetOrCreateGpu(gpu_id);
++      track_id = context_->track_compressor->InternScoped(
++          kRenderStageBlueprint,
++          tracks::Dimensions(ugpu.value, gpu_id, base::StringView(source),
++                             static_cast<uint32_t>(hw_queue_id),
++                             dimension_name),
++          ts, static_cast<int64_t>(event.duration()),
++          tracks::DynamicName(track_name), [&](ArgsInserter& inserter) {
++            if (track_description != kNullStringId) {
++              inserter.AddArg(description_id_,
++                              Variadic::String(track_description));
++            }
++          });
++    }
+ 
+     StringId name_id = kNullStringId;
+     if (event.has_name_iid()) {
+@@ -916,6 +997,13 @@ void GpuEventParser::ParseGpuRenderStageEvent(
+     if (opt_slice_id) {
+       SliceId slice_id = *opt_slice_id;
+ 
++      if (bound_track_id) {
++        tables::GpuRenderStageSliceTable::Row row;
++        row.slice_id = slice_id;
++        row.track_id = track_id;
++        context_->storage->mutable_gpu_render_stage_slice_table()->Insert(row);
++      }
++
+       if (event.has_event_id()) {
+         context_->gpu_tracker->AddGpuRenderStageSlice(event.event_id(),
+                                                       slice_id);
+diff --git a/src/trace_processor/importers/proto/gpu_event_parser.h b/src/trace_processor/importers/proto/gpu_event_parser.h
+index fa9b962f2f..c2148f49df 100644
+--- a/src/trace_processor/importers/proto/gpu_event_parser.h
++++ b/src/trace_processor/importers/proto/gpu_event_parser.h
+@@ -49,6 +49,7 @@ class GpuRenderStageEvent_Decoder;
+ namespace trace_processor {
+ 
+ class TraceProcessorContext;
++class TrackEventTracker;
+ 
+ struct ProtoEnumHasher {
+   template <typename T>
+@@ -99,9 +100,12 @@ class GpuEventParser {
+       const CounterTrackMap& counter_map,
+       bool report_missing,
+       const protos::pbzero::GpuCounterEvent::Decoder& event);
++  // |track_event_tracker| places the events of GPU hardware queues bound by
++  // GpuTrackDescriptors on their tracks. Can be null.
+   void ParseGpuRenderStageEvent(int64_t ts,
+                                 PacketSequenceStateGeneration*,
+-                                ConstBytes);
++                                ConstBytes,
++                                TrackEventTracker* track_event_tracker);
+   void ParseGraphicsFrameEvent(int64_t timestamp, ConstBytes);
+   void ParseGpuLog(int64_t ts, ConstBytes);
+ 
+@@ -115,6 +119,19 @@ class GpuEventParser {
+   void ParseGpuMemTotalEvent(int64_t, ConstBytes);
+ 
+  private:
++  // Interns the descriptor track for the GPU hardware queue |hw_queue_iid| on
++  // |packet_sequence_id| for an event on |gpu_id| spanning [ts, ts + dur], if
++  // a GpuTrackDescriptor binds the queue. |queue_name| names it if the
++  // descriptor doesn't. Returns nullopt otherwise.
++  std::optional<TrackId> GetBoundHwQueueTrackId(
++      TrackEventTracker* track_event_tracker,
++      uint32_t packet_sequence_id,
++      uint64_t hw_queue_iid,
++      uint32_t gpu_id,
++      StringId queue_name,
++      int64_t ts,
++      int64_t dur);
++
+   StringId GetFullStageName(
+       PacketSequenceStateGeneration* sequence_state,
+       const protos::pbzero::GpuRenderStageEvent_Decoder& event) const;
+@@ -142,6 +159,10 @@ class GpuEventParser {
+                            std::optional<tables::CounterTable::Id>* last_id);
+ 
+   TraceProcessorContext* const context_;
++
++  // Validated gpu_id for GPU hardware queue TrackDescriptors, by descriptor
++  // uuid. Nullopt caches invalid descriptors so the error is logged once.
++  base::FlatHashMap<uint64_t, std::optional<uint32_t>> bound_hw_queue_gpus_;
+   VulkanMemoryTracker vulkan_memory_tracker_;
+ 
+   const StringId context_id_id_;
+@@ -157,6 +178,8 @@ class GpuEventParser {
+   const StringId submission_id_id_;
+   const StringId hw_queue_id_id_;
+   const StringId upid_id_;
++  const StringId gpu_id_;
++  const StringId track_uuid_id_;
+   const StringId pid_id_;
+   const StringId tid_id_;
+ 
+diff --git a/src/trace_processor/importers/proto/graphics_event_module.cc b/src/trace_processor/importers/proto/graphics_event_module.cc
+index 59c2bae422..553df4bc20 100644
+--- a/src/trace_processor/importers/proto/graphics_event_module.cc
++++ b/src/trace_processor/importers/proto/graphics_event_module.cc
+@@ -26,6 +26,7 @@
+ #include "src/trace_processor/importers/common/stats_tracker.h"
+ #include "src/trace_processor/importers/proto/gpu_counter_sequence_state.h"
+ #include "src/trace_processor/importers/proto/packet_sequence_state_generation.h"
++#include "src/trace_processor/importers/proto/track_event_module.h"
+ #include "src/trace_processor/storage/stats.h"
+ #include "src/trace_processor/storage/trace_storage.h"
+ #include "src/trace_processor/types/trace_processor_context.h"
+@@ -236,7 +237,10 @@ void GraphicsEventModule::ParseField(const ParseFieldArgs& args) {
+     case TracePacket::kGpuRenderStageEventFieldNumber:
+       parser_.ParseGpuRenderStageEvent(
+           args.ts, args.data.sequence_state.get(),
+-          args.field.Cast<TracePacket::kGpuRenderStageEvent>());
++          args.field.Cast<TracePacket::kGpuRenderStageEvent>(),
++          module_context_->track_module
++              ? module_context_->track_module->track_event_tracker()
++              : nullptr);
+       return;
+     case TracePacket::kGpuLogFieldNumber:
+       parser_.ParseGpuLog(args.ts, args.field.Cast<TracePacket::kGpuLog>());
+diff --git a/src/trace_processor/importers/proto/track_event_module.h b/src/trace_processor/importers/proto/track_event_module.h
+index 2a658d8c79..81babd4f9b 100644
+--- a/src/trace_processor/importers/proto/track_event_module.h
++++ b/src/trace_processor/importers/proto/track_event_module.h
+@@ -57,6 +57,10 @@ class TrackEventModule : public ProtoImporterModule {
+     return &extension_parser_context_;
+   }
+ 
++  TrackEventTracker* track_event_tracker() {
++    return track_event_tracker_.get();
++  }
++
+  private:
+   std::unique_ptr<TrackEventTracker> track_event_tracker_;
+   TrackEventTokenizer tokenizer_;
+diff --git a/src/trace_processor/importers/proto/track_event_tracker.cc b/src/trace_processor/importers/proto/track_event_tracker.cc
+index bee6fab066..92c5d8bb60 100644
+--- a/src/trace_processor/importers/proto/track_event_tracker.cc
++++ b/src/trace_processor/importers/proto/track_event_tracker.cc
+@@ -706,6 +706,48 @@ void TrackEventTracker::OnFirstPacketOnSequence(uint32_t packet_sequence_id) {
+   sequences_with_first_packet_.insert(packet_sequence_id);
+ }
+ 
++std::optional<TrackId> TrackEventTracker::InternDescriptorTrackScoped(
++    uint64_t uuid,
++    StringId default_name,
++    std::optional<uint32_t> packet_sequence_id,
++    int64_t ts,
++    int64_t dur) {
++  State* state = descriptor_tracks_state_.Find(uuid);
++  if (!state) {
++    return std::nullopt;
++  }
++  const DescriptorTrackReservation& reservation = state->reservation;
++  if (reservation.is_counter || reservation.is_state || reservation.pid ||
++      reservation.tid) {
++    return std::nullopt;
++  }
++  State* s =
++      EnsureDescriptorTrackInterned(uuid, default_name, packet_sequence_id);
++  if (!s) {
++    return std::nullopt;
++  }
++  if (std::holds_alternative<TrackId>(*s->track_id_or_factory)) {
++    return base::unchecked_get<TrackId>(*s->track_id_or_factory);
++  }
++  const auto& factory = base::unchecked_get<TrackCompressor::TrackFactory>(
++      *s->track_id_or_factory);
++  return context_->track_compressor->Scoped(factory, ts, dur);
++}
++
++std::optional<int64_t> TrackEventTracker::GetDescriptorIntDimension(
++    uint64_t uuid,
++    StringId name) {
++  if (!descriptor_tracks_state_.Find(uuid)) {
++    return std::nullopt;
++  }
++  for (const auto& dim : ResolveDimensions(uuid)) {
++    if (dim.name == name) {
++      return dim.int_value;
++    }
++  }
++  return std::nullopt;
++}
++
+ void TrackEventTracker::AddTrackArgs(
+     uint64_t uuid,
+     std::optional<uint32_t> packet_sequence_id,
+diff --git a/src/trace_processor/importers/proto/track_event_tracker.h b/src/trace_processor/importers/proto/track_event_tracker.h
+index 1d6adb52ea..a1d51ee739 100644
+--- a/src/trace_processor/importers/proto/track_event_tracker.h
++++ b/src/trace_processor/importers/proto/track_event_tracker.h
+@@ -387,6 +387,23 @@ class TrackEventTracker {
+ 
+   void OnFirstPacketOnSequence(uint32_t packet_sequence_id);
+ 
++  // Interns the descriptor track |uuid| for a scoped slice spanning
++  // [ts, ts + dur], reusing its TrackCompressor track group when merged with
++  // sibling or TrackEvent slices. Returns nullopt if the descriptor is not a
++  // slice track (counter, state, process, or thread track) or its hierarchy is
++  // invalid.
++  std::optional<TrackId> InternDescriptorTrackScoped(
++      uint64_t uuid,
++      StringId default_name,
++      std::optional<uint32_t> packet_sequence_id,
++      int64_t ts,
++      int64_t dur);
++
++  // Returns the value of the integer dimension |name| of the TrackDescriptor
++  // |uuid|, declared by it or inherited from a parent_uuid ancestor.
++  std::optional<int64_t> GetDescriptorIntDimension(uint64_t uuid,
++                                                   StringId name);
++
+   std::optional<int64_t> range_of_interest_start_us() const {
+     return range_of_interest_start_us_;
+   }
+diff --git a/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/events.sql b/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/events.sql
+index 00206d0d4f..41b864e845 100644
+--- a/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/events.sql
++++ b/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/events.sql
+@@ -128,8 +128,7 @@ SELECT
+   extract_arg(s.arg_set_id, 'acquire_to_latch_time') AS acquire_to_latch_time,
+   extract_arg(s.arg_set_id, 'latch_to_present_time') AS latch_to_present_time
+ FROM slice AS s
+-JOIN track AS t
+-  ON s.track_id = t.id
++JOIN track AS t ON s.track_id = t.id
+ WHERE
+   t.type = 'graphics_frame_event';
+ 
+@@ -205,10 +204,10 @@ SELECT
+   extract_arg(s.arg_set_id, 'render_subpasses') AS render_subpasses,
+   extract_arg(s.arg_set_id, 'render_stage_category') AS render_stage_category
+ FROM slice AS s
+-JOIN track AS t
+-  ON s.track_id = t.id
++JOIN track AS t ON s.track_id = t.id
+ WHERE
+-  t.type IN ('gpu_render_stage', 'vulkan_events', 'gpu_log');
++  t.type IN ('gpu_render_stage', 'vulkan_events', 'gpu_log')
++  OR s.id IN (SELECT slice_id FROM __intrinsic_gpu_render_stage_slice);
+ 
+ -- This table contains information on the expected timeline of either a display
+ -- frame or a surface frame.
+@@ -256,8 +255,7 @@ SELECT
+   t.upid,
+   extract_arg(s.arg_set_id, 'Layer name') AS layer_name
+ FROM slice AS s
+-JOIN process_track AS t
+-  ON s.track_id = t.id
++JOIN process_track AS t ON s.track_id = t.id
+ WHERE
+   t.type = 'android_expected_frame_timeline'
+ ORDER BY
+@@ -350,8 +348,7 @@ SELECT
+   extract_arg(s.arg_set_id, 'Addressable unsignaled latch count') AS addressable_unsignaled_latch_count,
+   extract_arg(s.arg_set_id, 'Latched fence state') AS latched_fence_state
+ FROM slice AS s
+-JOIN process_track AS t
+-  ON s.track_id = t.id
++JOIN process_track AS t ON s.track_id = t.id
+ WHERE
+   t.type = 'android_actual_frame_timeline'
+ ORDER BY
+diff --git a/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/tracks.sql b/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/tracks.sql
+index 4443698249..404b13b901 100644
+--- a/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/tracks.sql
++++ b/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/tracks.sql
+@@ -260,4 +260,5 @@ WHERE
+     'vulkan_events',
+     'gpu_log',
+     'graphics_frame_event'
+-  );
++  )
++  OR id IN (SELECT DISTINCT track_id FROM __intrinsic_gpu_render_stage_slice);
+diff --git a/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc b/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
+index 7169147ba5..abd693a989 100644
+--- a/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
++++ b/src/trace_processor/plugins/gpu_track_descriptor/gpu_track_descriptor.cc
+@@ -20,9 +20,12 @@
+ #include <memory>
+ 
+ #include "perfetto/base/compiler.h"
++#include "perfetto/ext/base/flat_hash_map.h"
+ #include "protos/perfetto/trace/gpu/gpu_track_event.pbzero.h"
+ #include "src/trace_processor/core/plugin/plugin.h"
+ #include "src/trace_processor/importers/common/gpu_tracker.h"
++#include "src/trace_processor/importers/common/stats_tracker.h"
++#include "src/trace_processor/importers/proto/packet_sequence_state_generation.h"
+ #include "src/trace_processor/importers/proto/track_event_extension_parser.h"
+ #include "src/trace_processor/importers/proto/typed_proto_field.h"
+ #include "src/trace_processor/storage/stats.h"
+@@ -71,13 +74,41 @@ class GpuTrackDescriptorParser : public TrackEventExtensionParser {
+     if (gpu.has_gpu_domain_id()) {
+       descriptor->dimensions.push_back({gpu_domain_key_, gpu.gpu_domain_id()});
+     }
++    if (gpu.has_hw_queue_iid()) {
++      BindHwQueue(gpu.hw_queue_iid(), descriptor);
++    }
+   }
+ 
+  private:
++  // Binds the GPU hardware queue |hw_queue_iid| of the descriptor's packet
++  // sequence to its track, which then takes the queue's render stage events.
++  void BindHwQueue(uint64_t hw_queue_iid,
++                   TrackDescriptorFieldContext* descriptor) {
++    // The queue of a track is the one of its first descriptor.
++    auto [first_hw_queue_iid, inserted] =
++        hw_queue_iid_by_uuid_.Insert(descriptor->uuid, hw_queue_iid);
++    if (!inserted) {
++      if (*first_hw_queue_iid != hw_queue_iid) {
++        trace_context_->stats_tracker->IncrementStats(
++            stats::track_descriptor_gpu_queue_conflict);
++      }
++      return;
++    }
++    if (!trace_context_->gpu_tracker->BindHwQueueToTrackDescriptor(
++            trace_context_->trace_id().value,
++            descriptor->sequence_state->trusted_packet_sequence_id(),
++            hw_queue_iid, descriptor->uuid)) {
++      descriptor->errors.push_back(stats::track_descriptor_gpu_queue_conflict);
++    }
++  }
++
+   TraceProcessorContext* const trace_context_;
+   const StringId ugpu_key_;
+   const StringId gpu_key_;
+   const StringId gpu_domain_key_;
++
++  // The hw_queue_iid of the first descriptor of each track which binds one.
++  base::FlatHashMap<uint64_t, uint64_t> hw_queue_iid_by_uuid_;
+ };
+ 
+ class GpuTrackDescriptorPlugin : public Plugin<GpuTrackDescriptorPlugin> {
+diff --git a/src/trace_processor/plugins/storage_tables/storage_tables.cc b/src/trace_processor/plugins/storage_tables/storage_tables.cc
+index 59f552e787..3d4261ad11 100644
+--- a/src/trace_processor/plugins/storage_tables/storage_tables.cc
++++ b/src/trace_processor/plugins/storage_tables/storage_tables.cc
+@@ -218,6 +218,7 @@ class StorageTablesPlugin : public Plugin<StorageTablesPlugin> {
+     AddDataframe(out, s->mutable_slice_table(), {{"parent_id"}, {"track_id"}});
+     AddDataframe(out, s->mutable_state_table());
+     AddDataframe(out, s->mutable_track_event_callstacks_table());
++    AddDataframe(out, s->mutable_gpu_render_stage_slice_table());
+     AddDataframe(out, s->mutable_flow_table(), {{"slice_in"}, {"slice_out"}});
+     AddDataframe(out, s->mutable_stack_profile_frame_table());
+     AddDataframe(out, s->mutable_stack_profile_callsite_table());
+diff --git a/src/trace_processor/storage/stats.h b/src/trace_processor/storage/stats.h
+index c406d6ebe6..ca261a9553 100644
+--- a/src/trace_processor/storage/stats.h
++++ b/src/trace_processor/storage/stats.h
+@@ -1176,6 +1176,23 @@ namespace perfetto::trace_processor::stats {
+   F(track_descriptor_invalid_gpu_id,            kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
+       "A GpuTrackDescriptor declared a negative gpu_id. The gpu_id is "       \
+       "ignored. This is a bug in the trace producer."),                        \
++  F(track_descriptor_gpu_queue_conflict,        kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
++      "A GpuTrackDescriptor bound a GPU hardware queue (hw_queue_iid on its "  \
++      "packet sequence) which another TrackDescriptor already binds, or a "    \
++      "re-emitted descriptor bound a different queue. The first binding is "   \
++      "kept and the other one is ignored. This is a bug in the trace "         \
++      "producer."),                                                            \
++  F(track_descriptor_invalid_gpu_queue,         kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
++      "A GpuTrackDescriptor bound a GPU hardware queue, but it is not a "      \
++      "slice track with a gpu (a gpu_id declared by it or by a parent_uuid "   \
++      "ancestor): process, thread, counter and state tracks cannot bind a "    \
++      "queue. The binding is ignored and the track is imported as a regular "  \
++      "track. This is a bug in the trace producer."),                          \
++  F(gpu_render_stage_queue_gpu_mismatch,        kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
++      "A GpuRenderStageEvent was on a GPU hardware queue bound by a "          \
++      "GpuTrackDescriptor whose gpu differs from the gpu_id of the event. "    \
++      "The event is placed on the default track of its queue instead. This "   \
++      "is a bug in the trace producer."),                                      \
+   F(track_descriptor_invalid_child_ordering,    kSingle,  kError,  kAnalysis, Scope::kMachineAndTrace,  \
+       "A TrackDescriptor specified an invalid or unrecognized value for "      \
+       "child_tracks_ordering. The descriptor is ignored. This is a bug in "    \
+diff --git a/src/trace_processor/storage/trace_storage.h b/src/trace_processor/storage/trace_storage.h
+index fca4d6c519..c9fef9b22a 100644
+--- a/src/trace_processor/storage/trace_storage.h
++++ b/src/trace_processor/storage/trace_storage.h
+@@ -92,6 +92,8 @@ using SnapshotNodeId = tables::MemorySnapshotNodeTable_Id;
+ 
+ using TrackEventCallstacksId = tables::TrackEventCallstacksTable_Id;
+ 
++using GpuRenderStageSliceId = tables::GpuRenderStageSliceTable_Id;
++
+ static const TrackId kInvalidTrackId =
+     TrackId(std::numeric_limits<uint32_t>::max());
+ 
+@@ -283,6 +285,13 @@ class TraceStorage {
+     return mutable_table<tables::TrackEventCallstacksTable>();
+   }
+ 
++  const tables::GpuRenderStageSliceTable& gpu_render_stage_slice_table() const {
++    return table<tables::GpuRenderStageSliceTable>();
++  }
++  tables::GpuRenderStageSliceTable* mutable_gpu_render_stage_slice_table() {
++    return mutable_table<tables::GpuRenderStageSliceTable>();
++  }
++
+   const tables::SpuriousSchedWakeupTable& spurious_sched_wakeup_table() const {
+     return table<tables::SpuriousSchedWakeupTable>();
+   }
+diff --git a/src/trace_processor/tables/slice_tables.py b/src/trace_processor/tables/slice_tables.py
+index a449fd99fe..072977fba7 100644
+--- a/src/trace_processor/tables/slice_tables.py
++++ b/src/trace_processor/tables/slice_tables.py
+@@ -201,6 +201,16 @@ ANDROID_NETWORK_PACKETS_TABLE = Table(
+     add_implicit_column=False,
+ )
+ 
++GPU_RENDER_STAGE_SLICE_TABLE = Table(
++    python_module=__file__,
++    class_name='GpuRenderStageSliceTable',
++    sql_name='__intrinsic_gpu_render_stage_slice',
++    columns=[
++        C('slice_id', CppTableId(SLICE_TABLE)),
++        C('track_id', CppTableId(TRACK_TABLE)),
++    ],
++)
++
+ TRACK_EVENT_CALLSTACKS = Table(
+     python_module=__file__,
+     class_name='TrackEventCallstacksTable',
+@@ -225,6 +235,7 @@ TRACK_EVENT_CALLSTACKS = Table(
+ # Keep this list sorted.
+ ALL_TABLES = [
+     ANDROID_NETWORK_PACKETS_TABLE,
++    GPU_RENDER_STAGE_SLICE_TABLE,
+     SLICE_TABLE,
+     TRACK_EVENT_CALLSTACKS,
+ ]
+diff --git a/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py b/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py
+index 220c803fdd..ea8db95093 100644
+--- a/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py
++++ b/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py
+@@ -1310,3 +1310,161 @@ class GraphicsGpuTrace(TestSuite):
+           "gpufreq","gpu_frequency",1000,1500000.000000
+           "gpufreq","gpu_frequency",2000,2100000.000000
+         '''))
++
++  # A GpuTrackDescriptor binding a hardware queue (hw_queue_iid) is the track
++  # of the queue: its render stage events are placed directly on the
++  # descriptor's TrackEvent track (with its name, parent and dimensions) and
++  # exposed in `gpu_slice` and `gpu_track`. Overlapping events spill across
++  # sibling tracks; TrackEvent slices on the same descriptor coexist without
++  # appearing in `gpu_slice`. Unbound queues keep their default track, and a
++  # bound queue doesn't need a specification.
++  def test_gpu_render_stage_hw_queue_track_descriptor(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet {
++          trusted_packet_sequence_id: 1
++          timestamp: 0
++          sequence_flags: 1
++          interned_data {
++            graphics_contexts { iid: 1 pid: 100 api: VULKAN }
++            gpu_specifications { iid: 1 name: "queue A" }
++            gpu_specifications { iid: 2 name: "queue B" }
++          }
++        }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 10 process { pid: 100 process_name: "p" }
++            dimensions { name: "rank" int_value: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 20 parent_uuid: 10 name: "GPU 0"
++            sibling_merge_behavior: SIBLING_MERGE_BEHAVIOR_NONE
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 21 parent_uuid: 20 name: "Stream 7"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              gpu_domain_id: 2 hw_queue_iid: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 22 parent_uuid: 20 name: "Stream 8"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              hw_queue_iid: 4 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 80 sequence_flags: 2
++          track_event { track_uuid: 21 type: TYPE_SLICE_BEGIN name: "ann" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 90 sequence_flags: 2
++          track_event { track_uuid: 21 type: TYPE_SLICE_END } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100 sequence_flags: 2
++          gpu_render_stage_event { event_id: 1 duration: 10 hw_queue_iid: 1
++            context: 1 gpu_id: 0 name: "k1" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 105 sequence_flags: 2
++          gpu_render_stage_event { event_id: 2 duration: 10 hw_queue_iid: 1
++            context: 1 gpu_id: 0 name: "k2" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 200 sequence_flags: 2
++          gpu_render_stage_event { event_id: 3 duration: 10 hw_queue_iid: 2
++            context: 1 gpu_id: 0 name: "k3" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 300 sequence_flags: 2
++          gpu_render_stage_event { event_id: 4 duration: 10 hw_queue_iid: 4
++            context: 1 gpu_id: 0 name: "k4" } }
++        """),
++        query="""
++        SELECT
++          t.name,
++          p.name AS parent,
++          extract_arg(t.dimension_arg_set_id, 'gpu') AS gpu,
++          extract_arg(t.dimension_arg_set_id, 'gpu_domain') AS gpu_domain,
++          extract_arg(t.dimension_arg_set_id, 'custom_dimension.rank') AS rank,
++          (
++            SELECT group_concat(name)
++            FROM (SELECT name FROM gpu_slice WHERE track_id = t.id ORDER BY ts)
++          ) AS gpu_slices,
++          (
++            SELECT group_concat(s.name)
++            FROM (
++              SELECT s.name
++              FROM slice AS s
++              JOIN track AS t2 ON t2.id = s.track_id
++              WHERE t2.track_group_id = tr.track_group_id
++              ORDER BY s.ts
++            ) AS s
++          ) AS group_slices
++        FROM gpu_track AS t
++        JOIN track AS tr ON tr.id = t.id
++        LEFT JOIN track AS p ON p.id = t.parent_id
++        ORDER BY t.name, gpu_slices;
++        """,
++        out=Csv("""
++        "name","parent","gpu","gpu_domain","rank","gpu_slices","group_slices"
++        "Stream 7","GPU 0",0,2,1,"k1","ann,k1,k2"
++        "Stream 7","GPU 0",0,2,1,"k2","ann,k1,k2"
++        "Stream 8","GPU 0",0,"[NULL]",1,"k4","k4"
++        "queue B","[NULL]",0,"[NULL]","[NULL]","k3","k3"
++        """))
++
++  # A hardware queue binding is ignored, and the queue's events stay on its
++  # default track, if another descriptor already binds the queue, if the
++  # descriptor has no gpu or is not a slice track, or (per event) if the event
++  # is on another gpu.
++  def test_gpu_render_stage_hw_queue_track_descriptor_errors(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet {
++          trusted_packet_sequence_id: 1
++          timestamp: 0
++          sequence_flags: 1
++          interned_data {
++            graphics_contexts { iid: 1 pid: 100 api: VULKAN }
++            gpu_specifications { iid: 1 name: "queue A" }
++            gpu_specifications { iid: 2 name: "queue B" }
++            gpu_specifications { iid: 3 name: "queue C" }
++          }
++        }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 30 name: "first"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              gpu_id: 0 hw_queue_iid: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 31 name: "second"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              gpu_id: 0 hw_queue_iid: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 40 name: "no gpu"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              hw_queue_iid: 2 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 41 name: "counter" counter {}
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              gpu_id: 0 hw_queue_iid: 3 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100 sequence_flags: 2
++          gpu_render_stage_event { event_id: 1 duration: 10 hw_queue_iid: 1
++            context: 1 gpu_id: 0 name: "k1" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 200 sequence_flags: 2
++          gpu_render_stage_event { event_id: 2 duration: 10 hw_queue_iid: 1
++            context: 1 gpu_id: 1 name: "k2" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 300 sequence_flags: 2
++          gpu_render_stage_event { event_id: 3 duration: 10 hw_queue_iid: 2
++            context: 1 gpu_id: 0 name: "k3" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 400 sequence_flags: 2
++          gpu_render_stage_event { event_id: 4 duration: 10 hw_queue_iid: 3
++            context: 1 gpu_id: 0 name: "k4" } }
++        """),
++        query="""
++        SELECT t.name AS name, group_concat(s.name) AS value
++        FROM gpu_slice AS s
++        JOIN track AS t ON t.id = s.track_id
++        GROUP BY t.id
++        UNION ALL
++        SELECT name, value
++        FROM stats
++        WHERE name IN (
++          'gpu_render_stage_queue_gpu_mismatch',
++          'track_descriptor_gpu_queue_conflict',
++          'track_descriptor_invalid_gpu_queue')
++        ORDER BY name;
++        """,
++        out=Csv("""
++        "name","value"
++        "first","k1"
++        "gpu_render_stage_queue_gpu_mismatch",1
++        "queue A","k2"
++        "queue B","k3"
++        "queue C","k4"
++        "track_descriptor_gpu_queue_conflict",1
++        "track_descriptor_invalid_gpu_queue",2
++        """))
+diff --git a/test/trace_processor/diff_tests/stdlib/viz/tests.py b/test/trace_processor/diff_tests/stdlib/viz/tests.py
+index 553a67f4c3..46854f8ba5 100644
+--- a/test/trace_processor/diff_tests/stdlib/viz/tests.py
++++ b/test/trace_processor/diff_tests/stdlib/viz/tests.py
+@@ -665,3 +665,58 @@ class Viz(TestSuite):
+           "C","Track C's description"
+         """),
+     )
++
++  # The track of a GPU queue bound by a GpuTrackDescriptor is part of the track
++  # event hierarchy: its parent has children, and its tracks (including the
++  # ones overlapping events spill to) are one group. Default render stage
++  # tracks are not.
++  def test_track_event_tracks_gpu_queue(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet {
++          trusted_packet_sequence_id: 1
++          timestamp: 0
++          sequence_flags: 1
++          interned_data {
++            gpu_specifications { iid: 1 name: "queue A" }
++            gpu_specifications { iid: 2 name: "queue B" }
++          }
++        }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 1 name: "GPU 0"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 2 parent_uuid: 1 name: "Channels" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 3 parent_uuid: 2 name: "Channel #1"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] {
++              hw_queue_iid: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 100 sequence_flags: 2
++          gpu_render_stage_event { event_id: 1 duration: 10 hw_queue_iid: 1
++            gpu_id: 0 name: "k1" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 105 sequence_flags: 2
++          gpu_render_stage_event { event_id: 2 duration: 10 hw_queue_iid: 1
++            gpu_id: 0 name: "k2" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 200 sequence_flags: 2
++          gpu_render_stage_event { event_id: 3 duration: 10 hw_queue_iid: 2
++            gpu_id: 0 name: "k3" } }
++        """),
++        query="""
++        INCLUDE PERFETTO MODULE viz.summary.track_event;
++        SELECT
++          g.name,
++          p.name AS parent,
++          g.has_data,
++          g.has_children,
++          (length(g.track_ids) - length(replace(g.track_ids, ',', '')) + 1)
++            AS track_count
++        FROM _track_event_tracks_ordered_groups g
++        LEFT JOIN track p ON p.id = g.parent_id
++        ORDER BY g.name;
++        """,
++        out=Csv("""
++        "name","parent","has_data","has_children","track_count"
++        "Channel #1","Channels",1,0,2
++        "Channels","GPU 0",0,1,1
++        "GPU 0","[NULL]",0,1,1
++        """))
