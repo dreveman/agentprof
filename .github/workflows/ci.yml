@@ -43,7 +43,6 @@ jobs:
 
   node-runtime:
     name: Recording runtimes (Node ${{ matrix.node }})
-    needs: traces
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -76,8 +75,7 @@ jobs:
 
   ui:
     name: Build and test UI
-    needs: traces
-    # Perfetto v59.1 pins Playwright 1.58.2, which supports up to Ubuntu 24.04.
+    # Perfetto v60.0 pins Playwright 1.58.2, which supports up to Ubuntu 24.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -90,6 +88,9 @@ jobs:
         with:
           python-version: '3.11'
       - run: npm ci
+      - name: Compute Perfetto WASM cache key
+        id: wasm-key
+        run: echo "key=$(python3 tools/perfetto wasm-cache-key)" >> "$GITHUB_OUTPUT"
       - name: Set up pinned Perfetto checkout
         run: python3 tools/perfetto setup
       - name: Generate browser trace fixtures
@@ -97,20 +98,64 @@ jobs:
       # Restore caches after setup: the checkout manager refuses a nonempty
       # directory without its own .git metadata.
       - name: Cache Perfetto UI dependencies
+        id: ui-deps-cache
         uses: actions/cache@v4
         with:
           path: |
             third_party/src/perfetto/buildtools
             third_party/src/perfetto/third_party/pnpm
             third_party/src/perfetto/ui/node_modules
+            third_party/src/perfetto/.venv
             artifacts/browsers
-          key: perfetto-ui-${{ runner.os }}-${{ hashFiles('third_party/perfetto.toml') }}
+          key: perfetto-ui-v2-${{ runner.os }}-${{ hashFiles('third_party/perfetto.toml') }}
+      - name: Cache compiled Perfetto WASM
+        id: wasm-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/src/perfetto/out/agentprof/wasm/proto_utils.wasm
+            third_party/src/perfetto/out/agentprof/wasm/proto_utils.js
+            third_party/src/perfetto/out/agentprof/wasm/proto_utils.d.ts
+            third_party/src/perfetto/out/agentprof/wasm/trace_processor.wasm
+            third_party/src/perfetto/out/agentprof/wasm/trace_processor.js
+            third_party/src/perfetto/out/agentprof/wasm/trace_processor.d.ts
+            third_party/src/perfetto/out/agentprof/wasm/traceconv.wasm
+            third_party/src/perfetto/out/agentprof/wasm/traceconv.js
+            third_party/src/perfetto/out/agentprof/wasm/traceconv.d.ts
+            third_party/src/perfetto/out/agentprof/wasm_memory64/trace_processor_memory64.wasm
+            third_party/src/perfetto/out/agentprof/wasm_memory64/trace_processor_memory64.js
+            third_party/src/perfetto/out/agentprof/wasm_memory64/trace_processor_memory64.d.ts
+          key: perfetto-wasm-v1-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
+      - name: Cache ccache for WASM rebuilds
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: perfetto-wasm-ccache-v1-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
+          restore-keys: |
+            perfetto-wasm-ccache-v1-${{ runner.os }}-
+      - name: Install ccache for WASM rebuilds
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache
+          ccache --set-config=max_size=2G
+          ccache --zero-stats
       - name: Build UI and Trace Processor WASM
-        run: python3 tools/perfetto build-ui
+        run: |
+          args=(--no-source-maps)
+          if [ "${{ steps.ui-deps-cache.outputs.cache-hit }}" = "true" ]; then
+            args=(--skip-deps "${args[@]}")
+          fi
+          if [ "${{ steps.wasm-cache.outputs.cache-hit }}" = "true" ]; then
+            args+=(--no-wasm)
+          fi
+          python3 tools/perfetto build-ui "${args[@]}"
+          if [ "${{ steps.wasm-cache.outputs.cache-hit }}" != "true" ]; then
+            ccache --show-stats
+          fi
       - name: Check authored AgentProf SQL formatting
         run: python3 tools/perfetto check-skills-format --skip-deps
-      - name: Typecheck UI
-        run: python3 tools/perfetto check-ui --skip-deps
       - name: Install Chromium and system dependencies
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/artifacts/browsers

@@ -3,6 +3,7 @@
 """Manage the pinned upstream Perfetto checkout without discarding local work."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import platform
@@ -62,14 +63,46 @@ def pin():
     return tomllib.loads((ROOT / "third_party/perfetto.toml").read_text())["perfetto"]["pin"]
 
 
-def patch_id(data):
+def patch_diff_body(data):
     if not data.startswith(b"diff --git "):
         marker = b"\ndiff --git "
         if marker in data:
-            data = b"diff --git " + data.split(marker, 1)[1]
-    result = subprocess.run(["git", "patch-id", "--stable"], input=data,
+            return b"diff --git " + data.split(marker, 1)[1]
+    return data
+
+
+def patch_id(data):
+    result = subprocess.run(["git", "patch-id", "--stable"], input=patch_diff_body(data),
                             stdout=subprocess.PIPE, check=True)
     return result.stdout.split()[0]
+
+
+def _is_ui_or_ai_only_path(path):
+    return path.startswith("ai/") or (path.startswith("ui/") and path != "ui/build.mjs")
+
+
+def wasm_cache_key():
+    """Return a SHA-256 key covering inputs that affect compiled Perfetto WASM.
+
+    Hashes the Perfetto pin config plus the diff body of every upstream patch
+    that touches anything outside UI/AI assets (and includes ui/build.mjs since
+    it drives the WASM build). Pure UI/AI patch edits and patch renumbering do
+    not invalidate compiled WASM caches.
+    """
+    hasher = hashlib.sha256()
+    hasher.update((ROOT / "third_party/perfetto.toml").read_bytes())
+    hasher.update(b"\0")
+    for patch in sorted(PATCHES.glob("*.patch")):
+        body = patch_diff_body(patch.read_bytes())
+        paths = re.findall(rb"(?m)^diff --git a/(\S+) b/(\S+)", body)
+        if not paths or any(
+            not (_is_ui_or_ai_only_path(a.decode("utf-8", "replace"))
+                 and _is_ui_or_ai_only_path(b.decode("utf-8", "replace")))
+            for a, b in paths
+        ):
+            hasher.update(body)
+            hasher.update(b"\0")
+    return hasher.hexdigest()
 
 
 def capture():
@@ -144,13 +177,16 @@ def setup():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["setup", "capture", "build-ui", "build-tracebox", "dev-server", "check-ui", "check-skills-format", "smoke-ui"])
+    parser.add_argument("command", choices=["setup", "capture", "wasm-cache-key", "build-ui", "build-tracebox", "dev-server", "check-ui", "check-skills-format", "smoke-ui"])
     parser.add_argument("--skip-deps", action="store_true")
     parser.add_argument("--existing-server", action="store_true",
                         help="smoke-ui: test a server already running on port 10000")
     args, extra = parser.parse_known_args()
     if extra and args.command not in ("build-ui", "dev-server"):
         parser.error(f"unexpected arguments: {' '.join(extra)}")
+    if args.command == "wasm-cache-key":
+        print(wasm_cache_key())
+        return
     if args.command == "capture":
         capture()
         return
