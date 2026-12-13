@@ -248,6 +248,23 @@ class WasmCacheKeyTest(unittest.TestCase):
                 (root / "third_party/perfetto.toml").write_text('[perfetto]\npin = "def456"\n')
                 self.assertNotEqual(manager.wasm_cache_key(), after_cpp)
 
+    def test_skip_deps_passes_no_depscheck_to_ui_build(self):
+        calls = []
+
+        def fake_run(*args, **kwargs):
+            calls.append(args)
+
+        with patch.multiple(manager, setup=lambda: None, run=fake_run):
+            with patch.object(sys, "argv", ["perfetto", "build-ui", "--skip-deps", "--no-wasm"]):
+                manager.main()
+            self.assertEqual(calls[-1], ("ui/build", "--out", manager.OUT, "--no-depscheck", "--no-wasm"))
+
+            calls.clear()
+            with patch.object(sys, "argv", ["perfetto", "build-ui", "--no-wasm"]):
+                manager.main()
+            self.assertEqual(calls[0][1:], ("tools/install-build-deps", "--ui"))
+            self.assertEqual(calls[1], ("ui/build", "--out", manager.OUT, "--no-wasm"))
+
 
 if __name__ == "__main__":
     unittest.main()

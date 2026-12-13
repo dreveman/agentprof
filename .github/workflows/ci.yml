@@ -103,11 +103,13 @@ jobs:
         with:
           path: |
             third_party/src/perfetto/buildtools
+            third_party/src/perfetto/third_party/gn
+            third_party/src/perfetto/third_party/ninja
             third_party/src/perfetto/third_party/pnpm
             third_party/src/perfetto/ui/node_modules
             third_party/src/perfetto/.venv
             artifacts/browsers
-          key: perfetto-ui-v2-${{ runner.os }}-${{ hashFiles('third_party/perfetto.toml') }}
+          key: perfetto-ui-v3-${{ runner.os }}-${{ hashFiles('third_party/perfetto.toml') }}
       - name: Cache compiled Perfetto WASM
         id: wasm-cache
         uses: actions/cache@v4

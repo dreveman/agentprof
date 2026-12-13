@@ -250,9 +250,11 @@ def main():
     elif args.command == "check-ui":
         run("ui/node_modules/.bin/tsc", "--project", "ui/tsconfig.json", "--noEmit")
     elif args.command == "build-ui":
-        run("ui/build", "--out", OUT, *extra)
+        ui_args = ["--no-depscheck"] if args.skip_deps and "--no-depscheck" not in extra else []
+        run("ui/build", "--out", OUT, *ui_args, *extra)
     else:
-        run("ui/run-dev-server", "--out", OUT, *extra)
+        ui_args = ["--no-depscheck"] if args.skip_deps and "--no-depscheck" not in extra else []
+        run("ui/run-dev-server", "--out", OUT, *ui_args, *extra)
 
 
 if __name__ == "__main__":
