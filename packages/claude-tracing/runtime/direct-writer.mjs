@@ -1589,7 +1589,9 @@ function convertDirectObservations(rows) {
       timing: measured ? reportedDuration !== undefined ? "reported-execution-duration" : "mod-measured-duration" : "dispatch-only",
       ...d.content_omitted ? { content_omitted: true } : {},
       ...!measured || !close || close.data.incomplete ? { incomplete: true } : {},
-      ...close ? { is_error: Boolean(close.data.is_error) } : execution ? { is_error: Boolean(execution.data.is_error) } : {}
+      ...close ? { is_error: Boolean(close.data.is_error) } : execution ? { is_error: Boolean(execution.data.is_error) } : {},
+      ...captureContents && typeof close?.data.output === "string" ? { output: close.data.output } : {},
+      ...captureContents && close?.data.output_truncated === true ? { output_truncated: true } : {}
     };
     const intent = captureContents ? object(d.arguments).description : undefined;
     if (captureContents && typeof intent === "string")

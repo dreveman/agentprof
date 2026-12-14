@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, test } from "bun:test";
-import { assistantAnnotations, promptAnnotations, scriptAnnotations, toolArgumentAnnotations } from "./annotations.ts";
+import { assistantAnnotations, promptAnnotations, scriptAnnotations, toolArgumentAnnotations, toolOutputAnnotations, toolOutputLimit, MAX_TOOL_OUTPUT_CHARS } from "./annotations.ts";
 
 test('script metadata counts physical lines without treating a final newline as another line', () => {
   expect(scriptAnnotations('JavaScript', 'one\r\n\r\ntwo\r\n')).toEqual({language: 'JavaScript', line_count: 3});
@@ -39,6 +39,34 @@ test("captured tool arguments retain scalar and collection types with bounded co
   const sparse = toolArgumentAnnotations([1, null, 2], true);
   expect(sparse["args"]).toEqual([1]);
   expect(sparse["truncated"]).toBe(true);
+});
+
+test("tool output limit is 0 unless set to a decimal integer, and stops at the maximum", () => {
+  expect(toolOutputLimit(undefined)).toBe(0);
+  for (const setting of ["", "  ", "invalid", "-1", "1.5", "1e3", "0x10"]) expect(toolOutputLimit(setting)).toBe(0);
+  expect(toolOutputLimit("0")).toBe(0);
+  expect(toolOutputLimit(" 4096 ")).toBe(4096);
+  expect(toolOutputLimit("1000000")).toBe(MAX_TOOL_OUTPUT_CHARS);
+});
+
+test("tool output keeps a bounded start only when content capture is enabled and a limit is set", () => {
+  const saved = process.env.AGENTPROF_TOOL_OUTPUT_CHARS;
+  try {
+    delete process.env.AGENTPROF_TOOL_OUTPUT_CHARS;
+    expect(toolOutputAnnotations("result", true)).toEqual({});
+    process.env.AGENTPROF_TOOL_OUTPUT_CHARS = "4096";
+    expect(toolOutputAnnotations("result", false)).toEqual({});
+    expect(toolOutputAnnotations(undefined, true)).toEqual({});
+    expect(toolOutputAnnotations("result", true)).toEqual({output: "result"});
+    expect(toolOutputAnnotations("x".repeat(4096), true)).toEqual({output: "x".repeat(4096)});
+    expect(toolOutputAnnotations("x".repeat(5000), true)).toEqual({output: "x".repeat(4096), output_truncated: true});
+  } finally {
+    if (saved === undefined) delete process.env.AGENTPROF_TOOL_OUTPUT_CHARS;
+    else process.env.AGENTPROF_TOOL_OUTPUT_CHARS = saved;
+  }
+  expect(toolOutputAnnotations("abc\uD83C\uDF0D", true, 4)).toEqual({output: "abc", output_truncated: true});
+  expect(toolOutputAnnotations("abcd", true, 4)).toEqual({output: "abcd"});
+  expect(toolOutputAnnotations("result", true, 0)).toEqual({});
 });
 
 test("prompt capture retains length when disabled and flags bounded text without splitting Unicode", () => {

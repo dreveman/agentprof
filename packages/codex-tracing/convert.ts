@@ -4,7 +4,7 @@ import {attachContext} from '../agent-tracing/context.ts';
 import type {ContextSnapshot} from '../pi-tracing/extensions/pi-tracing/context.ts';
 import {writeTrace, compareTime, type Attrs, type Observation, type Slice, type Session, type Counter} from '../agent-tracing/trace.ts';
 import {fnv1a64} from '../pi-tracing/extensions/pi-tracing/machine.ts';
-import {promptAnnotations, toolArgumentAnnotations, scriptAnnotations} from '../pi-tracing/extensions/pi-tracing/annotations.ts';
+import {promptAnnotations, toolArgumentAnnotations, toolOutputAnnotations, scriptAnnotations} from '../pi-tracing/extensions/pi-tracing/annotations.ts';
 import {readOtel, object, string, integer, number, ns, isoTime, type Span, type Log} from './otel.ts';
 import {addHooks, isControl, isControlScript} from './plugin-observations.ts';
 export type {Observation} from '../agent-tracing/trace.ts';
@@ -280,7 +280,8 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
       timing: native ? 'native-span' : 'native-tool-duration',
       ...(failed ? {is_error: true} : native?.attrs.outcome === 'completed' ? {is_error: false} : exit ? {is_error: Number(exit[1]) !== 0} : {}),
       ...(exit ? {exit_code: Number(exit[1])} : {}),
-      ...(native ? scriptAnnotations('JavaScript', captureContents ? source : undefined) : {})};
+      ...(native ? scriptAnnotations('JavaScript', captureContents ? source : undefined) : {}),
+      ...(native ? {} : toolOutputAnnotations(output, captureContents))};
     if (native?.attrs['capture.incomplete']) attrs.incomplete = true;
     const intent = captureContents ? object(args).description ?? object(args).justification : undefined;
     if (captureContents && typeof intent === 'string' && intent) attrs.intent = intent;

@@ -270,9 +270,21 @@ contains raw content, and Muse's own session journal is outside Agent
 Profiler's control. Codex's own session log is similarly unaffected. In
 content-on mode, Claude/Codex raw journals may contain more than the bounded
 final trace; the separate Codex exec recorder can include native tool output.
-Assistant response text and tool-result
-bodies are not intentionally stored in final traces, but Muse reminder prompts
+Assistant response text is not intentionally stored in final traces, and
+tool-result bodies only when tool output is on (below). Muse reminder prompts
 can quote the main conversation, including tool results.
+
+Tool output is off by default, so recorders do no work for it. To keep the
+start of each tool result on the tool execution span as `output`, set
+`AGENTPROF_TOOL_OUTPUT_CHARS` to a number of UTF-16 code units, for example
+`4096`, before launching the harness. Values above 65,536 use 65,536; unset,
+empty, `0` or a value that is not a decimal integer keeps no output. The cut
+does not split a surrogate pair, and `output_truncated = true` marks a shortened
+result. Pi keeps the text parts of the result; Claude direct capture, Codex and
+Muse keep the result text that the harness reports, with structured results
+serialized as JSON. Codex code-mode script spans and Claude's legacy print-mode
+recorder keep no output. The switches that omit argument values also omit tool
+output.
 
 | Harness | Default prompt and argument values | Content-off final trace | Content-off local intermediates |
 | --- | --- | --- | --- |
@@ -297,7 +309,8 @@ lines, but a final newline does not add an extra line. Older traces can use
 recorded source to count lines, with partial source marked as a lower bound.
 Pi's current hooks do not supply intent, so pi-tracing
 records arguments without inventing an explanation. Timeline links reveal the
-full recorded arguments; tool results are not captured.
+full recorded arguments; when tool output is on, the slice details also show
+`output`, and the Tools tab adds an Output column to Slow and incomplete calls.
 
 The `tracing` span on Pi's main OS thread covers capture start through manual stop
 or Pi exit. It records `kind = capture`, `schema_version = 1`,
@@ -354,6 +367,7 @@ data, not recorder metadata. Readers accept older camelCase workflow fields.
 | `intent` | Optional harness-provided description of why a tool or script was invoked |
 | `language`, `line_count` | Script language and, when content capture is enabled, total physical source lines |
 | `args`, `args_truncated` | Recorded tool input and whether any argument data was omitted |
+| `output`, `output_truncated` | Start of the tool result when `AGENTPROF_TOOL_OUTPUT_CHARS` is set in a content-on recording, and whether the result was longer |
 | `session_labels` | Harness-provided string array on capture/configuration spans; the UI displays its values directly as session subtitles |
 | `phase` | `response-headers`: this interval excludes consuming the response stream |
 | `status_code` | HTTP status reported at response headers |
@@ -499,8 +513,10 @@ native flows across their trace contexts.
 
 Metadata and bounded prompt/tool content are collected by default (Pi also
 requires its `contents` and `prompt-data` categories). The shared opt-out keeps
-measurements and IDs but not prompt or tool argument values in a new trace.
-Model output, tool-result bodies, credentials and headers are not intentionally
+measurements and IDs but not prompt, tool argument or tool output values in a
+new trace. Tool output is kept only when `AGENTPROF_TOOL_OUTPUT_CHARS` is set,
+and then only the start of each result.
+Model output, credentials and headers are not intentionally
 added as structured fields; captured prompt text, especially Muse reminder
 prompts, may quote prior messages or tool results. Review recordings before
 sharing them.

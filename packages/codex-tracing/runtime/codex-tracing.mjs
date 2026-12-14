@@ -994,6 +994,21 @@ function scriptAnnotations(language, code) {
     lines--;
   return { language, line_count: lines };
 }
+var MAX_TOOL_OUTPUT_CHARS = 65536;
+function toolOutputLimit(setting = process.env.AGENTPROF_TOOL_OUTPUT_CHARS) {
+  const value = setting?.trim() ?? "";
+  return /^\d+$/.test(value) ? Math.min(Number(value), MAX_TOOL_OUTPUT_CHARS) : 0;
+}
+function toolOutputAnnotations(output, captureContents, limit = toolOutputLimit()) {
+  if (!captureContents || limit === 0 || typeof output !== "string")
+    return {};
+  if (output.length <= limit)
+    return { output };
+  let size = limit;
+  if (/[\uD800-\uDBFF]/.test(output[size - 1]))
+    size--;
+  return { output: output.slice(0, size), output_truncated: true };
+}
 function toolArgumentAnnotations(input, mode) {
   if (mode === false || mode === "disabled")
     return {};
@@ -1759,6 +1774,9 @@ function addHooks(rows, spans, logs, first, last, captureContents = true) {
           slice.attrs.is_error = exit !== 0;
         } else if (typeof result.isError === "boolean" || typeof data.is_error === "boolean")
           slice.attrs.is_error = typeof result.isError === "boolean" ? result.isError : data.is_error;
+        const limit = toolOutputLimit();
+        if (captureContents && limit > 0 && data.tool_response !== undefined)
+          Object.assign(slice.attrs, toolOutputAnnotations(typeof data.tool_response === "string" ? data.tool_response : JSON.stringify(data.tool_response), true, limit));
       }
     }
     if (event === "PreCompact") {
@@ -2164,7 +2182,8 @@ function convertObservations(rows) {
       timing: native ? "native-span" : "native-tool-duration",
       ...failed ? { is_error: true } : native?.attrs.outcome === "completed" ? { is_error: false } : exit ? { is_error: Number(exit[1]) !== 0 } : {},
       ...exit ? { exit_code: Number(exit[1]) } : {},
-      ...native ? scriptAnnotations("JavaScript", captureContents ? source : undefined) : {}
+      ...native ? scriptAnnotations("JavaScript", captureContents ? source : undefined) : {},
+      ...native ? {} : toolOutputAnnotations(output, captureContents)
     };
     if (native?.attrs["capture.incomplete"])
       attrs.incomplete = true;

@@ -37,7 +37,7 @@ import {
   type CustomTabState,
 } from './custom_tabs';
 import {ContextView, contextSummary} from './context_view';
-import {modelCallDescription, toolDescription} from './tool_description';
+import {modelCallDescription, toolDescription, toolOutputSummary} from './tool_description';
 import {modelDisplayName} from './model_display';
 import {
   deltaInfo,
@@ -327,6 +327,13 @@ function invocationDescription(row: Row): m.Children {
     className: intent?.trim() || isScript ? undefined : 'ap-tool-description--arguments',
     title: description + (partial ? '\n(Some arguments were omitted from the recording.)' : ''),
   }, description);
+}
+function toolOutput(row: Row): m.Children {
+  const truncated = number(row.output_truncated) !== 0;
+  const summary = toolOutputSummary(row.output, truncated);
+  if (summary === undefined) return m('span.ap-description-missing', 'Not recorded');
+  return [m('.ap-tool-description.ap-tool-description--arguments', {title: summary.title}, summary.text),
+    truncated && m('span.ap-tool-output-cut', 'Truncated')];
 }
 function sessionName(row: Row, trace: Trace): m.Children {
   const name = sessionExcerpt(row.prompt_text, row.session);
@@ -894,7 +901,7 @@ export class Overview implements m.ClassComponent<Attrs> {
       .map(rate => Number(rate)).filter(rate => Number.isFinite(rate) && rate >= 0) : [];
     const fastestRate = rates.length > 1 && Math.max(...rates) > 0 ? Math.max(...rates) : undefined;
     const cellClass = (key: string) => key === 'model' ? 'ap-model-cell' :
-      key === 'prompt_text' ? 'ap-prompt-cell' : key === 'description' ? 'ap-description-cell' : undefined;
+      key === 'prompt_text' ? 'ap-prompt-cell' : key === 'description' || key === 'output' ? 'ap-description-cell' : undefined;
     const rowBaseline = (row: Row): Row | undefined => {
       if (baselineByKey !== undefined) {
         const raw = value(row[baselineByKey.key]);
@@ -904,7 +911,9 @@ export class Overview implements m.ClassComponent<Attrs> {
     };
     const tableNode = m('.ap-table-scroll', m('table', {
       className: columns.some(([key]) => key === 'description')
-        ? (columns.some(([key]) => key === 'child_processes') ? 'ap-invocation-table ap-invocation-table--system' : 'ap-invocation-table')
+        ? ['ap-invocation-table',
+          columns.some(([key]) => key === 'child_processes') && 'ap-invocation-table--system',
+          columns.some(([key]) => key === 'output') && 'ap-invocation-table--output'].filter(Boolean).join(' ')
         : undefined,
     },
       m('thead', m('tr', columns.map(([key, label]) => sortId === undefined ? m('th', {
@@ -927,8 +936,8 @@ export class Overview implements m.ClassComponent<Attrs> {
         'data-label': label,
         className: cellClass(key),
         title: key === 'prompt_text' ? row.prompt_id === null || row.prompt_id === undefined ? value(row.session) : undefined :
-          key === 'model' || key === 'harness' || key === 'description' ? undefined : value(row[key])},
-        [key === 'description' ? invocationDescription(row) :
+          key === 'model' || key === 'harness' || key === 'description' || key === 'output' ? undefined : value(row[key])},
+        [key === 'description' ? invocationDescription(row) : key === 'output' ? toolOutput(row) :
         key === 'prompt_text' ? trace ? sessionName(row, trace) :
           m('span.ap-prompt-fallback', sessionExcerpt(row.prompt_text, row.session)) :
           index === 0 && trace && (row.id !== undefined || row.tool_id !== undefined) ? m(Button, {
@@ -1531,7 +1540,9 @@ export class Overview implements m.ClassComponent<Attrs> {
                 };
               }) : rows;
               const columns: [string, string][] = [
-                ['tool', 'Tool'], ['description', 'Description'], ['duration_ms', 'Observed duration'],
+                ['tool', 'Tool'], ['description', 'Description'],
+                ...(rows.some(row => typeof row.output === 'string') ? [['output', 'Output'] as [string, string]] : []),
+                ['duration_ms', 'Observed duration'],
                 ...(enrich ? [
                   ['cpu_ms', 'CPU'] as [string, string],
                   ['uninterruptible_ms', 'I/O (D)'] as [string, string],

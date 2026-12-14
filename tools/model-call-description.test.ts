@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {expect, test} from 'bun:test';
-import {modelCallDescription} from '../third_party/overlays/perfetto/ui/src/plugins/dev.agentprof.Agentprof/tool_description.ts';
+import {modelCallDescription, toolOutputSummary} from '../third_party/overlays/perfetto/ui/src/plugins/dev.agentprof.Agentprof/tool_description.ts';
 
 test('classifier description shows answers, tokens, and cost', () => {
   expect(modelCallDescription({
@@ -21,4 +21,13 @@ test('model-call description degrades without answers or identity', () => {
   expect(modelCallDescription({})).toBeUndefined();
   expect(modelCallDescription({classifier_answers: 'not json', provider: 'openai', model: 'gpt-6-luna'}))
     .toBe('openai/gpt-6-luna');
+});
+
+test('tool output summary shows the recorded start and marks a truncated result', () => {
+  expect(toolOutputSummary(null, false)).toBeUndefined();
+  expect(toolOutputSummary('  ERROR: no such column: foo\n', false))
+    .toEqual({text: 'ERROR: no such column: foo', title: '  ERROR: no such column: foo\n'});
+  expect(toolOutputSummary('1001\n1002', true))
+    .toEqual({text: '1001\n1002', title: '1001\n1002\n\n(The recording kept only this start of the result.)'});
+  expect(toolOutputSummary(' ', false)?.text).toBe('(empty)');
 });

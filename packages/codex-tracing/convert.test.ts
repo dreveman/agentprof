@@ -24,6 +24,15 @@ function query(rows: ReturnType<typeof fixture>, sql: string): string {
     return result.stdout;
   } finally {rmSync(path, {recursive: true, force: true});}
 }
+function withToolOutputChars<T>(setting: string | undefined, run: () => T): T {
+  const saved = process.env.AGENTPROF_TOOL_OUTPUT_CHARS;
+  if (setting === undefined) delete process.env.AGENTPROF_TOOL_OUTPUT_CHARS;
+  else process.env.AGENTPROF_TOOL_OUTPUT_CHARS = setting;
+  try {return run();} finally {
+    if (saved === undefined) delete process.env.AGENTPROF_TOOL_OUTPUT_CHARS;
+    else process.env.AGENTPROF_TOOL_OUTPUT_CHARS = saved;
+  }
+}
 test('hook-only Codex import uses transcript usage without inventing native timing', () => {
   const rows = fixture().filter(row => !row.source.startsWith('/v1/') && row.source !== 'cli');
   rows[0]!.data.recorder = 'codex-plugin-1'; rows[0]!.data.sessionId = rootSession;
@@ -36,7 +45,9 @@ test('hook-only Codex import uses transcript usage without inventing native timi
   rows.push(hook(250, rootSession, 'SubagentStart', {agent_id: childSession, agent_type: 'auditor'}));
   rows.push(hook(260, childSession, 'UserPromptSubmit', {prompt: 'Check the sum', turn_id: 'turn-child', parent_session: rootSession}));
   rows.push(hook(900, rootSession, 'Stop', {turn_id: 'turn-main'}));
-  const result = convertObservations(rows);
+  expect(withToolOutputChars(undefined, () => Buffer.from(convertObservations(rows).trace).includes('exit_code":0')))
+    .toBe(false);
+  const result = withToolOutputChars('4096', () => convertObservations(rows));
   expect(result.summary).toMatchObject({sessions: 2, responses: 3, tools: 1, scripts: 0,
     unmeasuredResponses: 3, inputTokens: 260, outputTokens: 14});
   const path = mkdtempSync(join(tmpdir(), 'codex-hook-query-'));
@@ -47,11 +58,12 @@ test('hook-only Codex import uses transcript usage without inventing native timi
       (SELECT COUNT(*) FROM agentprof_messages WHERE message_ns IS NULL)=3,
       (SELECT SUM(input_tokens) FROM agentprof_messages)=260,
       (SELECT COUNT(*) FROM agentprof_tool_calls WHERE kind='tool-execution')=1,
+      (SELECT output FROM agentprof_tool_call_details WHERE kind='tool-execution')='{"exit_code":0}',
       (SELECT COUNT(*) FROM stats WHERE severity='error' AND value>0)=0;`));
     const imported = spawnSync(process.env.PERFETTO_TRACE_PROCESSOR ?? resolve('third_party/src/perfetto/tools/trace_processor'),
       ['--add-sql-package', STDLIB_PACKAGE_ARG, join(path, 'hook.pftrace'), '-q', join(path, 'query.sql')], {encoding: 'utf8'});
     expect(imported.status, imported.stderr).toBe(0);
-    expect(imported.stdout.trim().split('\n').at(-1)).toBe('1,1,1,1,1');
+    expect(imported.stdout.trim().split('\n').at(-1)).toBe('1,1,1,1,1,1');
   } finally {rmSync(path, {recursive: true, force: true});}
 });
 
@@ -90,11 +102,25 @@ test('disabled content never parses unsanitized native argument strings', () => 
     return parse(input, reviver);
   });
   try {
-    const trace = Buffer.from(convertObservations(rows).trace);
+    const trace = Buffer.from(withToolOutputChars('4096', () => convertObservations(rows)).trace);
     expect(inspected).toBe(0);
     expect(trace.includes('disabled-input')).toBe(false);
+    expect(trace.includes('Process exited with code 7')).toBe(false);
     expect(trace.includes('fixture-model')).toBe(true);
   } finally {spy.mockRestore();}
+});
+
+test('native tool results keep a bounded output when a limit is set; scripts keep only their source metadata', () => {
+  const nested = (setting: string | undefined) => withToolOutputChars(setting, () => query(fixture(), `SELECT
+    (SELECT COUNT(*) FROM agentprof_tool_call_details WHERE call_id='nested' AND output IS NULL AND output_truncated=0),
+    (SELECT COUNT(*) FROM agentprof_tool_call_details WHERE call_id='nested'
+      AND output='Process exited with code 7' || char(10) AND output_truncated=0),
+    (SELECT COUNT(*) FROM agentprof_tool_call_details WHERE call_id='nested' AND output='Process' AND output_truncated=1),
+    (SELECT COUNT(*) FROM agentprof_tool_call_details WHERE call_id='script-call' AND output IS NULL);`)
+    .trim().split('\n').at(-1));
+  expect(nested(undefined)).toBe('1,0,0,1');
+  expect(nested('4096')).toBe('0,1,0,1');
+  expect(nested('7')).toBe('0,0,1,1');
 });
 
 test('content-off code-mode controls remain excluded without retaining or parsing their source', () => {

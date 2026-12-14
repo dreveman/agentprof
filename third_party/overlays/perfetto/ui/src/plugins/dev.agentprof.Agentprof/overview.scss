@@ -417,7 +417,22 @@
   .ap-invocation-table--system > thead > tr > th:nth-child(5) {width: 9%;}
   .ap-invocation-table--system > thead > tr > th:nth-child(6) {width: 15%;}
   .ap-invocation-table--system > thead > tr > th:nth-child(7), .ap-invocation-table--system > thead > tr > th:nth-child(8) {width: 8%;}
+  .ap-invocation-table--output > thead > tr > th:first-child {width: 14%;}
+  .ap-invocation-table--output > thead > tr > th:nth-child(2) {width: 32%;}
+  .ap-invocation-table--output > thead > tr > th:nth-child(3) {width: 30%;}
+  .ap-invocation-table--output > thead > tr > th:nth-child(4) {width: 12%;}
+  .ap-invocation-table--output > thead > tr > th:nth-child(5), .ap-invocation-table--output > thead > tr > th:nth-child(6) {width: 6%;}
+  .ap-invocation-table--system.ap-invocation-table--output > thead > tr > th:first-child {width: 9%;}
+  .ap-invocation-table--system.ap-invocation-table--output > thead > tr > th:nth-child(2),
+  .ap-invocation-table--system.ap-invocation-table--output > thead > tr > th:nth-child(3) {width: 20%;}
+  .ap-invocation-table--system.ap-invocation-table--output > thead > tr > th:nth-child(4) {width: 10%;}
+  .ap-invocation-table--system.ap-invocation-table--output > thead > tr > th:nth-child(5),
+  .ap-invocation-table--system.ap-invocation-table--output > thead > tr > th:nth-child(6) {width: 8%;}
+  .ap-invocation-table--system.ap-invocation-table--output > thead > tr > th:nth-child(7) {width: 11%;}
+  .ap-invocation-table--system.ap-invocation-table--output > thead > tr > th:nth-child(8),
+  .ap-invocation-table--system.ap-invocation-table--output > thead > tr > th:nth-child(9) {width: 7%;}
   .ap-description-cell {min-width: 0; text-align: left;}
+  .ap-tool-output-cut {display: block; font-size: var(--pf-font-size-xs); color: var(--pf-color-text-muted);}
   .ap-tool-description {display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; text-align: left; line-height: 1.4;}
   .ap-tool-description--arguments {font-family: var(--pf-font-monospace);}
   .ap-description-missing {color: var(--pf-color-text-muted);}

@@ -115,6 +115,9 @@ SELECT
     NULLIF(TRIM(EXTRACT_ARG(t.arg_set_id, 'debug.intent')), ''),
     NULLIF(TRIM(EXTRACT_ARG(t.preflight_arg_set_id, 'debug.intent')), '')
   ) AS intent,
+  -- The start of the tool result, when AGENTPROF_TOOL_OUTPUT_CHARS is set.
+  EXTRACT_ARG(t.arg_set_id, 'debug.output') AS output,
+  COALESCE(EXTRACT_ARG(t.arg_set_id, 'debug.output_truncated'), 0) AS output_truncated,
   COALESCE(
     (
       SELECT

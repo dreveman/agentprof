@@ -48,6 +48,13 @@ export function modelCallDescription(row: ModelCallRow): string | undefined {
   if (row.start_not_recorded) parts.push('start not recorded');
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
+/** Cell text and tooltip for the start of a tool result, or undefined when
+ * the recording kept no output for the call (AGENTPROF_TOOL_OUTPUT_CHARS). */
+export function toolOutputSummary(output: unknown, truncated: boolean): {text: string; title: string} | undefined {
+  if (typeof output !== 'string') return undefined;
+  return {text: output.trim() || '(empty)',
+    title: truncated ? `${output}\n\n(The recording kept only this start of the result.)` : output};
+}
 export function toolDescription(intent: string | undefined, argumentsJson: string | undefined,
                                 script?: {language?: string; lineCount?: number; truncated?: boolean}): string | undefined {
   if (intent?.trim()) return intent.trim();

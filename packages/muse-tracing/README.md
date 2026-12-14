@@ -63,7 +63,8 @@ Session logging must remain enabled (do not pass `--no-session-log`).
 
 ## Measurements
 
-- Prompts, model responses, tool arguments/outcomes and recorded child work use
+- Prompts, model responses, tool arguments/outcomes, tool output (when
+  `AGENTPROF_TOOL_OUTPUT_CHARS` is set) and recorded child work use
   Muse's native session export. Streaming `muse exec --json` timestamps are not
   used for performance measurements.
 - Response durations use the native `model_completed.duration_ms`, positioned
@@ -95,8 +96,10 @@ Sessions are logical tracks under the actual Muse process, with machine identity
 real-time clock snapshots, token units and counter resets at recording end.
 
 By default, prompts and bounded tool arguments are included, so review a trace
-before sharing. In metadata-only mode, main and reminder-session prompts and
-tool argument values are dropped during export parsing; prompt lengths, tool
+before sharing. Set `AGENTPROF_TOOL_OUTPUT_CHARS` (for example `4096`, at most
+65,536) to also keep that many UTF-16 code units of each tool result. In
+metadata-only mode, main and reminder-session prompts, tool argument values and
+tool output are dropped during export parsing; prompt lengths, tool
 names/IDs, timing, model/provider, usage and outcomes remain. A raw string
 argument may retain its UTF-16 length for partial context attribution; object
 arguments are not traversed for size or keys. Recording paths, session IDs and

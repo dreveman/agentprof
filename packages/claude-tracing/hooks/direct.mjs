@@ -3,6 +3,7 @@
 let capture, session, segment = 0, awaitingSession = false, legacy = false, transition = 'idle', ending = false, initialized = false;
 let traceTurnId = null; // Turn begun with /trace: stop and publish when it completes.
 let captureContents = true; // AGENTPROF_CAPTURE_CONTENTS=0 opts out across harnesses.
+let toolOutputChars = 0; // AGENTPROF_TOOL_OUTPUT_CHARS; 0 keeps no tool output.
 let controls = Promise.resolve(), checkpoints = Promise.resolve();
 let countScope, countedItems = new Map();
 // Attribute only new work observed by hooks after the one capture-start
@@ -75,8 +76,8 @@ const record = (scope, event, phase, id, data = {}, timestamp = now()) => {
     const row = {source: 'claude.mod', timestamp,
       data: {event, phase, id, session_id: scope.session, segment: scope.segment, agent_id: scope.agent_id, ...data}};
     if (!c.capture_contents) {
-      if (row.data.prompt !== undefined || row.data.arguments !== undefined) row.data.content_omitted = true;
-      delete row.data.prompt; delete row.data.arguments;
+      if (row.data.prompt !== undefined || row.data.arguments !== undefined || row.data.output !== undefined) row.data.content_omitted = true;
+      delete row.data.prompt; delete row.data.arguments; delete row.data.output;
     }
     const reading = row.data.context;
     if (reading?.items) {
@@ -93,7 +94,7 @@ const record = (scope, event, phase, id, data = {}, timestamp = now()) => {
     line = JSON.stringify(row) + '\n';
     if (line.length > 512 * 1024) {
       // Preserve the operation even when a very large tool input cannot fit.
-      delete row.data.arguments; delete row.data.prompt;
+      delete row.data.arguments; delete row.data.prompt; delete row.data.output;
       row.data.content_omitted = true;
       line = JSON.stringify(row) + '\n';
     }
@@ -270,6 +271,9 @@ export function register(on, options) {
     legacy = Boolean(await $.env.get('AGENTPROF_CAPTURE_ENDPOINT'));
     if (legacy) return next(e);
     captureContents = options.capture_contents !== false && !['0', 'false'].includes(String(await $.env.get('AGENTPROF_CAPTURE_CONTENTS')).toLowerCase());
+    // Same parse as toolOutputLimit in pi-tracing/annotations.ts.
+    const outputSetting = String(await $.env.get('AGENTPROF_TOOL_OUTPUT_CHARS') ?? '').trim();
+    toolOutputChars = /^\d+$/.test(outputSetting) ? Math.min(Number(outputSetting), 65536) : 0;
     session = await $.session.id();
     const {value} = await $.state.get({plugin: 'agentprof', key: 'recorder'});
     const held = value ? JSON.parse(JSON.stringify(value)) : undefined;
@@ -472,6 +476,17 @@ export function register(on, options) {
       }
     }
   });
+  // The start of a tool result, for content-capture recordings only. Same cut
+  // as toolOutputAnnotations in pi-tracing/annotations.ts.
+  const boundedOutput = value => {
+    try {
+      const text = typeof value === 'string' ? value : JSON.stringify(value ?? '');
+      if (text.length <= toolOutputChars) return {output: text};
+      let size = toolOutputChars;
+      if (/[\uD800-\uDBFF]/.test(text[size - 1])) size--;
+      return {output: text.slice(0, size), output_truncated: true};
+    } catch {return {};}
+  };
   on('tool.call', async ($, e, next) => {
     const action = controlTools.get(e.tool);
     if (action) {
@@ -512,7 +527,8 @@ export function register(on, options) {
           source_id: id, source_kind: 'tool', label: 'Tool result'});
       } catch { /* Results are never modified by profiling. */ }
       recordThreadWork(s, `tool-ingest:${tool}`, ingestTs, ingestStart, {tool, call_id: id});
-      if (record(s, 'tool', 'end', id, {is_error: result.isError === true || Boolean(result.deny), denied: Boolean(result.deny), duration_ms: durationMs}))
+      if (record(s, 'tool', 'end', id, {is_error: result.isError === true || Boolean(result.deny), denied: Boolean(result.deny), duration_ms: durationMs,
+        ...(captureContents && toolOutputChars > 0 ? boundedOutput(result.result) : {})}))
         await retain($, s.capture);
       return result;
     } finally {

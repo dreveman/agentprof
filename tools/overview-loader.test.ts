@@ -83,7 +83,7 @@ test('Overview shows unfinished tools and scripts without inventing durations', 
   try {
     db.exec(`CREATE TABLE dev_agentprof_tool_call_details (
       id INTEGER PRIMARY KEY, capture_id INTEGER, name TEXT, ts INTEGER, dur INTEGER, incomplete INTEGER,
-      is_error INTEGER, intent TEXT, arguments TEXT, args_truncated INTEGER,
+      is_error INTEGER, intent TEXT, arguments TEXT, args_truncated INTEGER, output TEXT, output_truncated INTEGER,
       kind TEXT, language TEXT, line_count INTEGER, provider TEXT, model TEXT, model_kind TEXT,
       question_count INTEGER, image_count INTEGER, question_ids TEXT, classifier_questions TEXT,
       classifier_answers TEXT, stop_reason TEXT, input_tokens INTEGER, output_tokens INTEGER,
@@ -99,6 +99,7 @@ test('Overview shows unfinished tools and scripts without inventing durations', 
       for (let id = 1; id <= 100; id++)
         insert.run(id, `completed-${id}`, id, id * 1_000_000, 0, 'tool-execution');
       insert.run(101, 'unfinished-tool', 101, -1, 1, 'tool-execution');
+      db.exec("UPDATE dev_agentprof_tool_call_details SET output = 'exit 7', output_truncated = 1 WHERE id = 100");
       insert.run(102, 'unfinished-script', 102, -1, 1, 'script');
       insert.run(103, 'unfinished-child', 103, -1, 1, 'tool-execution');
       insert.run(104, 'completed-script', 104, 5_000_000, 0, 'script');
@@ -116,7 +117,8 @@ test('Overview shows unfinished tools and scripts without inventing durations', 
     expect(slow.filter(row => row.incomplete)).toHaveLength(2);
     expect(slow.find(row => row.id === 101)?.duration_ms).toBeNull();
     expect(slow.find(row => row.id === 103)?.duration_ms).toBeNull();
-    expect(slow.find(row => row.id === 100)?.duration_ms).toBe(100);
+    expect(slow.find(row => row.id === 100)).toMatchObject({duration_ms: 100, output: 'exit 7', output_truncated: 1});
+    expect(slow.find(row => row.id === 1)).toMatchObject({output: null, output_truncated: null});
     expect(slow.find(row => row.id === 1)?.duration_ms).toBe(1);
     const scripts = db.query(OVERVIEW_SELECTS.scripts).all() as {id: number; duration_ms: number | null; calls: number}[];
     expect(scripts.find(row => row.id === 102)).toMatchObject({duration_ms: null, calls: 2});

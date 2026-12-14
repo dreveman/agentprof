@@ -74,6 +74,24 @@ test('observation preserves streamed chunks and final usage without per-tool pro
   expect(JSON.stringify(rows)).not.toContain('answer');
 });
 
+test('tool end records keep the configured start of the tool result', async () => {
+  const bounded = await recorder({AGENTPROF_TRACE_FILE: '/recording.pftrace', AGENTPROF_TOOL_OUTPUT_CHARS: '4'});
+  await bounded.call('tool.call', {tool: 'Bash', tool_use_id: 'long', command: 'pwd'}, async () => ({result: 'abcdefgh'}));
+  await bounded.call('tool.call', {tool: 'Bash', tool_use_id: 'short', command: 'pwd'}, async () => ({result: 'abc'}));
+  await bounded.call('tool.call', {tool: 'Bash', tool_use_id: 'pair', command: 'pwd'}, async () => ({result: 'abc\uD83C\uDF0D'}));
+  const rows = await bounded.finish();
+  const end = id => rows.find(row => row.data.event === 'tool' && row.data.phase === 'end' && row.data.id === id).data;
+  expect(end('long')).toMatchObject({output: 'abcd', output_truncated: true});
+  expect(end('short').output).toBe('abc');
+  expect(end('short').output_truncated).toBeUndefined();
+  expect(end('pair')).toMatchObject({output: 'abc', output_truncated: true});
+  for (const setting of [undefined, '0', ' ', 'invalid']) {
+    const none = await recorder({AGENTPROF_TRACE_FILE: '/recording.pftrace', AGENTPROF_TOOL_OUTPUT_CHARS: setting});
+    await none.call('tool.call', {tool: 'Bash', tool_use_id: 'tool', command: 'pwd'}, async () => ({result: 'NO_OUTPUT'}));
+    expect(JSON.stringify(await none.finish())).not.toContain('NO_OUTPUT');
+  }
+});
+
 test('turn.step captures provider response_id, request_id, and trace_id when exposed', async () => {
   const r = await recorder();
   await r.tool('start');

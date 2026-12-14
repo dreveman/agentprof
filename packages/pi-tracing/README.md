@@ -63,8 +63,10 @@ Flags / env:
   Normal Pi exit finalizes it and prints the trace path to stderr; no manual
   stop is required.
 - `PI_TRACING_STARTUP=off|recording`, `PI_TRACING_CATEGORIES=agent,llm,-tools`,
-  `PI_TRACING_MAX_FILE_MB`, `PI_TRACING_CAPTURE_CONTENTS=0` (omit tool arguments),
+  `PI_TRACING_MAX_FILE_MB`, `PI_TRACING_CAPTURE_CONTENTS=0` (omit tool arguments and output),
   `AGENTPROF_CAPTURE_CONTENTS=0` (omit prompt text and tool values across harnesses).
+- `AGENTPROF_TOOL_OUTPUT_CHARS=4096` — keep the start of each tool result
+  (off by default; see below).
 - `PI_TRACING_CHILD_TOOLS=subagent,my_launch_tool` — override the
   child-agent spawner allowlist (default `subagent`).
 - `PI_SUBAGENT_EXTENSIONS=<paths>` — extra `--extension` flags for
@@ -256,8 +258,11 @@ content is off, arguments are not serialized for those measurements; byte size
 and key lists are absent rather than estimated. Tool names,
 IDs, timing and usage remain. The output path, process labels/session IDs, and
 workflow identifiers are metadata and remain in the trace.
-Tool results remain excluded. `/tracing status` reports prompt and tool-argument
-capture separately.
+Tool output is off by default. Set `AGENTPROF_TOOL_OUTPUT_CHARS` (for example
+`4096`, at most 65,536) to keep that many UTF-16 code units of the result's text
+parts as `output` on the tool's END annotations; `output_truncated` marks a
+shortened value. The settings that omit argument values also omit tool output. `/tracing status`
+reports prompt and tool-argument capture separately.
 
 Interactive user-bash events (distinct from the agent's bash tool) record only a validated
 executable token plus command length; environment assignments, quoting,

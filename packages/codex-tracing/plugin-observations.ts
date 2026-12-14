@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {object, string, integer, array, attributes, type Span, type Log} from './otel.ts';
 import type {Observation, Slice, Attrs} from '../agent-tracing/trace.ts';
-import {toolArgumentAnnotations} from '../pi-tracing/extensions/pi-tracing/annotations.ts';
+import {toolArgumentAnnotations, toolOutputAnnotations, toolOutputLimit} from '../pi-tracing/extensions/pi-tracing/annotations.ts';
 
 export const isControl = (name: string) => /(?:^|__)tracing_(?:start|stop|status)$/.test(name);
 export const isControlScript = (source: string) => {
@@ -106,6 +106,9 @@ export function addHooks(rows: Observation[], spans: Map<string, Span>, logs: Lo
         if (exit !== undefined) {slice.attrs.exit_code = exit; slice.attrs.is_error = exit !== 0;}
         else if (typeof result.isError === 'boolean' || typeof data.is_error === 'boolean')
           slice.attrs.is_error = typeof result.isError === 'boolean' ? result.isError : data.is_error as boolean;
+        const limit = toolOutputLimit();
+        if (captureContents && limit > 0 && data.tool_response !== undefined) Object.assign(slice.attrs, toolOutputAnnotations(
+          typeof data.tool_response === 'string' ? data.tool_response : JSON.stringify(data.tool_response), true, limit));
       }
     }
     if (event === 'PreCompact') {

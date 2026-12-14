@@ -35,7 +35,7 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
   - \`dev_agentprof_provider_requests\` — provider request spans through response headers (not full stream latency)
 - \`INCLUDE PERFETTO MODULE dev.agentprof.tools;\`
   - \`dev_agentprof_tool_calls(id, capture_id, ts, dur, name, kind, call_id, parent_call_id, is_error, timing, provider, model, model_kind, question_count, image_count, stop_reason, input_tokens, output_tokens, total_tokens, cost_usd, incomplete, start_not_recorded)\` — kind is 'tool-execution', 'script' (codemode), or 'model-call' (models.classify / models.generateImages from codemode). Tool durations are nanoseconds here; use dur/1e6 for ms. Model-call durations may be NULL when the start was never observed (start_not_recorded=1).
-  - \`dev_agentprof_tool_call_details\` — tool_calls plus intent and JSON-grouped arguments
+  - \`dev_agentprof_tool_call_details\` — tool_calls plus intent, JSON-grouped arguments, and output/output_truncated (the start of each tool result when the recording kept tool output)
   - \`dev_agentprof_tools_overview(tool, calls, work_ms, longest_ms, errors, outcomes, incomplete)\` — completed tool-execution work only; script and model-call time is excluded
   - \`dev_agentprof_tool_summary(capture_id, kind, operation, timing, calls, incomplete, duration_samples, summed_work_ms, longest_ms, errors)\`
   - \`dev_agentprof_scripts\` and \`dev_agentprof_script_calls\` — codemode scripts and their nested calls

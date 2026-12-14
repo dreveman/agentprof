@@ -125,6 +125,7 @@ Direct capture records:
   classic handlers run — the tool-call
   wrapper measures the execution itself instead
   (`timing = mod-measured-duration`), ending at the same observed completion.
+- The start of each tool result, only when `AGENTPROF_TOOL_OUTPUT_CHARS` is set.
 - Subagent prompts, responses and tools as logical sessions in the actual Claude
   process, with a flow from the launching tool to the child prompt.
 - Compaction duration, trigger, outcome, reported token usage and before/after
@@ -142,9 +143,12 @@ Direct capture records:
   Child breakdowns remain unavailable.
 
 The plugin forwards events and results unchanged and does not record response
-text or tool output. Set `AGENTPROF_CAPTURE_CONTENTS=0` before launching Claude,
-or turn off the plugin's `capture_contents` setting, to omit prompt text and tool
-argument values from new direct recordings, checkpoints and raw journals.
+text. Tool output is off by default. Set `AGENTPROF_TOOL_OUTPUT_CHARS` (for
+example `4096`, at most 65,536) to keep that many UTF-16 code units of each
+tool result as `output` on the tool span. Set
+`AGENTPROF_CAPTURE_CONTENTS=0` before launching Claude, or turn off the plugin's
+`capture_contents` setting, to omit prompt text, tool argument values and tool
+output from new direct recordings, checkpoints and raw journals.
 Prompt lengths, tool names/IDs, timing, usage and context counts remain. The
 legacy print-mode launcher honors the same environment opt-out, disables
 Claude's prompt/tool-detail telemetry and filters text before journaling.

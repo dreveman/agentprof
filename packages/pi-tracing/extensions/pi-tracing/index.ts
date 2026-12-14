@@ -19,7 +19,7 @@ import {
   type TracingConfig,
 } from "./config.ts";
 import { formatProbe, runProbe } from "./probe.ts";
-import { assistantAnnotations, correlationId, headerValue, promptAnnotations, reportedTokenUsage, scriptAnnotations, tokenCount, toolArgumentAnnotations, TRACE_VERSION, traceIdFromTraceparent } from "./annotations.ts";
+import { assistantAnnotations, correlationId, headerValue, promptAnnotations, reportedTokenUsage, scriptAnnotations, tokenCount, toolArgumentAnnotations, toolOutputAnnotations, toolOutputLimit, TRACE_VERSION, traceIdFromTraceparent } from "./annotations.ts";
 import {captureContentsEnabled} from '../../../agent-tracing/content.ts';
 import { defaultOutDir, describeBytes, Recorder, sanitizeArgv0, sanitizeSessionTag } from "./tracer.ts";
 import type { TraceManifest } from "./tracer.ts";
@@ -86,6 +86,22 @@ function partialResultBytes(value: unknown): number {
     if (typeof text === "string") bytes += utf8.encode(text).length;
   }
   return bytes;
+}
+
+// The text parts of a tool result, read only until they hold limit + 1 code
+// units: enough for toolOutputAnnotations to keep the start and mark the cut.
+function toolResultText(value: unknown, limit: number): string | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const content = (value as { content?: unknown }).content;
+  if (!Array.isArray(content)) return undefined;
+  let text = "";
+  for (const item of content) {
+    if (text.length > limit) break;
+    if (typeof item !== "object" || item === null) continue;
+    const part = (item as { text?: unknown }).text;
+    if (typeof part === "string") text += part.slice(0, limit + 1 - text.length);
+  }
+  return text;
 }
 
 function readJsonFile(path: string): { raw: unknown; error?: string } {
@@ -1095,6 +1111,7 @@ export default function (pi: ExtensionAPI) {
       const span = state.toolSpans.get(toolCallId);
       const canCapture = state.recorder.getConfig().captureContents && state.recorder.categoryOn("contents") &&
         captureContentsEnabled(process.env.AGENTPROF_CAPTURE_CONTENTS);
+      const outputLimit = toolOutputLimit();
       if (toolName === "codemode" && span !== undefined) {
         codemodeCalls.observe(state.recorder, toolCallId, span, result, true, canCapture);
       }
@@ -1113,6 +1130,7 @@ export default function (pi: ExtensionAPI) {
       const summary = span === undefined ? null : state.recorder.emitEnd(span, {
         "is_error": isError === true,
         ...(childSession === null ? {} : {child_session: childSession}),
+        ...(canCapture && outputLimit > 0 ? toolOutputAnnotations(toolResultText(result, outputLimit), true, outputLimit) : {}),
       }, endedNs, childFlow === undefined ? undefined : [childFlow]);
       const mainTrack = mainThreadTrack();
       if (mainTrack !== null && toolFlow !== undefined) {

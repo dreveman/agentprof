@@ -244,7 +244,7 @@ export const OVERVIEW_SELECTS = {
     FROM dev_agentprof_messages ORDER BY ts LIMIT 200`,
   tools: `SELECT * FROM dev_agentprof_tools_overview`,
   slow: `SELECT id, name AS tool, CASE WHEN dur >= 0 THEN dur / 1e6 END AS duration_ms,
-    incomplete, is_error, intent, arguments, args_truncated, kind, language, line_count
+    incomplete, is_error, intent, arguments, args_truncated, output, output_truncated, kind, language, line_count
     FROM dev_agentprof_tool_call_details WHERE kind = 'tool-execution'
     ORDER BY incomplete DESC, dur DESC LIMIT 500`,
   scripts: `SELECT * FROM dev_agentprof_scripts LIMIT 200`,
@@ -444,7 +444,7 @@ export function overviewQueryFor(
         GROUP BY name ORDER BY work_ms DESC`;
     case 'slow':
       return `${header}\nSELECT id, name AS tool, CASE WHEN dur >= 0 THEN dur / 1e6 END AS duration_ms,
-        incomplete, is_error, intent, arguments, args_truncated, kind, language, line_count
+        incomplete, is_error, intent, arguments, args_truncated, output, output_truncated, kind, language, line_count
         FROM dev_agentprof_tool_call_details
         WHERE kind = 'tool-execution' AND capture_id IN (${inProfile})
         ORDER BY incomplete DESC, dur DESC LIMIT 500`;

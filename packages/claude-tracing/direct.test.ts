@@ -67,12 +67,23 @@ test('direct conversion cannot re-enable content omitted by the capture policy',
     toJSON() {serialized = true; throw new Error('disabled tool input was serialized');},
     get description() {serialized = true; throw new Error('disabled tool input was inspected');},
   };
+  rows.find(r => r.data.event === 'tool' && r.data.phase === 'end' && r.data.id === 'bash')!.data.output = 'PRIVATE_OUTPUT';
   const trace = Buffer.from(convertObservations(rows).trace);
   expect(serialized).toBe(false);
   expect(trace.includes('Check these numbers')).toBe(false);
   expect(trace.includes('exit 7')).toBe(false);
   expect(trace.includes('Independent check')).toBe(false);
+  expect(trace.includes('PRIVATE_OUTPUT')).toBe(false);
   expect(trace.includes('fixture-model')).toBe(true);
+});
+
+test('recorded tool output reaches the tool slice and the tool call details', () => {
+  const rows = fixture();
+  Object.assign(rows.find(r => r.data.event === 'tool' && r.data.phase === 'end' && r.data.id === 'bash' && !r.data.agent_id)!.data,
+    {output: 'exit status 7', output_truncated: true});
+  expect(query(rows, `SELECT
+    (SELECT COUNT(*) FROM agentprof_tool_call_details WHERE output = 'exit status 7' AND output_truncated = 1) = 1,
+    (SELECT COUNT(*) FROM agentprof_tool_call_details WHERE output IS NULL AND output_truncated = 0) = 2;`)).toBe('1,1');
 });
 
 test('direct capture imports with measured work, compaction usage, child flows and known context limits', () => {
