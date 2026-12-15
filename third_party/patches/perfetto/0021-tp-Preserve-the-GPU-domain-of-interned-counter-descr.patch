@@ -1,0 +1,193 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Agentprof <agentprof@localhost>
+Date: Mon, 14 Dec 2026 17:36:44 -0500
+Subject: [PATCH 21/22] tp: Preserve the GPU domain of interned counter
+ descriptors
+
+---
+ .../importers/common/tracks_common.h          | 11 ++++
+ .../importers/proto/gpu_event_parser.cc       | 25 +++++----
+ .../importers/proto/gpu_event_parser.h        |  4 +-
+ .../importers/proto/graphics_event_module.cc  |  9 ++-
+ .../parser/graphics/tests_gpu_trace.py        | 55 +++++++++++++++++++
+ 5 files changed, 91 insertions(+), 13 deletions(-)
+
+diff --git a/src/trace_processor/importers/common/tracks_common.h b/src/trace_processor/importers/common/tracks_common.h
+index 34c30be5..df2e7c71 100644
+--- a/src/trace_processor/importers/common/tracks_common.h
++++ b/src/trace_processor/importers/common/tracks_common.h
+@@ -491,6 +491,17 @@ inline constexpr auto kGpuCounterBlueprint = tracks::CounterBlueprint(
+                                 tracks::kNameFromTraceDimensionBlueprint),
+     tracks::DynamicNameBlueprint());
+ 
++// Keep the same track type for consumers while including the domain in the
++// identity of counters that declare one. A missing domain is not domain 0.
++inline constexpr auto kGpuDomainCounterBlueprint = tracks::CounterBlueprint(
++    "gpu_counter",
++    tracks::DynamicUnitBlueprint(),
++    tracks::DimensionBlueprints(tracks::kUgpuDimensionBlueprint,
++                                tracks::kGpuIdDimensionBlueprint,
++                                tracks::UintDimensionBlueprint("gpu_domain"),
++                                tracks::kNameFromTraceDimensionBlueprint),
++    tracks::DynamicNameBlueprint());
++
+ // End counter blueprints.
+ 
+ }  // namespace perfetto::trace_processor::tracks
+diff --git a/src/trace_processor/importers/proto/gpu_event_parser.cc b/src/trace_processor/importers/proto/gpu_event_parser.cc
+index f8ab618d..79b711e6 100644
+--- a/src/trace_processor/importers/proto/gpu_event_parser.cc
++++ b/src/trace_processor/importers/proto/gpu_event_parser.cc
+@@ -325,22 +325,27 @@ StringId GpuEventParser::FormatCounterUnit(
+ 
+ TrackId GpuEventParser::InternGpuCounterTrack(
+     int32_t gpu_id,
+-    const GpuCounterDescriptor::GpuCounterSpec::Decoder& spec) {
++    const GpuCounterDescriptor::GpuCounterSpec::Decoder& spec,
++    std::optional<uint32_t> gpu_domain_id) {
+   auto name = spec.name();
+   auto name_id = context_->storage->InternString(name);
+   auto desc_id = context_->storage->InternString(spec.description());
+   auto unit_id = FormatCounterUnit(spec);
+ 
+-  auto ugpu =
+-      context_->gpu_tracker->GetOrCreateGpu(static_cast<uint32_t>(gpu_id));
++  auto gpu = static_cast<uint32_t>(gpu_id);
++  auto ugpu = context_->gpu_tracker->GetOrCreateGpu(gpu);
++  auto args = [&](ArgsInserter& inserter) {
++    inserter.AddArg(description_id_, Variadic::String(desc_id));
++  };
++  if (gpu_domain_id) {
++    return context_->track_tracker->InternTrack(
++        tracks::kGpuDomainCounterBlueprint,
++        tracks::Dimensions(ugpu.value, gpu, *gpu_domain_id, name),
++        tracks::DynamicName(name_id), args, tracks::DynamicUnit(unit_id));
++  }
+   return context_->track_tracker->InternTrack(
+-      tracks::kGpuCounterBlueprint,
+-      tracks::Dimensions(ugpu.value, static_cast<uint32_t>(gpu_id), name),
+-      tracks::DynamicName(name_id),
+-      [&, this](ArgsInserter& inserter) {
+-        inserter.AddArg(description_id_, Variadic::String(desc_id));
+-      },
+-      tracks::DynamicUnit(unit_id));
++      tracks::kGpuCounterBlueprint, tracks::Dimensions(ugpu.value, gpu, name),
++      tracks::DynamicName(name_id), args, tracks::DynamicUnit(unit_id));
+ }
+ 
+ GpuEventParser::GroupMetadataMap GpuEventParser::BuildGroupMetadata(
+diff --git a/src/trace_processor/importers/proto/gpu_event_parser.h b/src/trace_processor/importers/proto/gpu_event_parser.h
+index 07e4461e..c2155bad 100644
+--- a/src/trace_processor/importers/proto/gpu_event_parser.h
++++ b/src/trace_processor/importers/proto/gpu_event_parser.h
+@@ -79,8 +79,8 @@ class GpuEventParser {
+       base::FlatHashMap<uint32_t, GpuCounterSequenceState::CounterTrackInfo>;
+   TrackId InternGpuCounterTrack(
+       int32_t gpu_id,
+-      const protos::pbzero::GpuCounterDescriptor::GpuCounterSpec::Decoder&
+-          spec);
++      const protos::pbzero::GpuCounterDescriptor::GpuCounterSpec::Decoder& spec,
++      std::optional<uint32_t> gpu_domain_id = std::nullopt);
+   GroupMetadataMap BuildGroupMetadata(
+       const protos::pbzero::GpuCounterDescriptor::Decoder& desc);
+   void InsertCounterGroups(
+diff --git a/src/trace_processor/importers/proto/graphics_event_module.cc b/src/trace_processor/importers/proto/graphics_event_module.cc
+index 553df4bc..5b2f38c5 100644
+--- a/src/trace_processor/importers/proto/graphics_event_module.cc
++++ b/src/trace_processor/importers/proto/graphics_event_module.cc
+@@ -16,6 +16,8 @@
+ 
+ #include "src/trace_processor/importers/proto/graphics_event_module.h"
+ 
++#include <optional>
++
+ #include <cstdint>
+ #include <utility>
+ 
+@@ -127,6 +129,10 @@ void GraphicsEventModule::TokenizeGpuCounterEvent(
+ 
+     GpuCounterDescriptor::Decoder desc(interned->counter_descriptor());
+     auto gpu_id = interned->gpu_id();
++    std::optional<uint32_t> gpu_domain_id;
++    if (interned->has_gpu_domain_id()) {
++      gpu_domain_id = interned->gpu_domain_id();
++    }
+     auto group_metadata = parser_.BuildGroupMetadata(desc);
+ 
+     base::FlatHashMap<uint32_t, GpuCounterSequenceState::CounterTrackInfo>
+@@ -137,7 +143,8 @@ void GraphicsEventModule::TokenizeGpuCounterEvent(
+       if (!spec.has_counter_id() || !spec.has_name()) {
+         continue;
+       }
+-      auto track_id = parser_.InternGpuCounterTrack(gpu_id, spec);
++      auto track_id =
++          parser_.InternGpuCounterTrack(gpu_id, spec, gpu_domain_id);
+       if (counter_id_to_track.Insert(spec.counter_id(), track_id).second) {
+         parser_.InsertCounterGroups(track_id, spec, group_metadata);
+       }
+diff --git a/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py b/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py
+index 0f2ca43d..b3966be8 100644
+--- a/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py
++++ b/test/trace_processor/diff_tests/parser/graphics/tests_gpu_trace.py
+@@ -1008,6 +1008,61 @@ class GraphicsGpuTrace(TestSuite):
+           20,0.000000,"CounterB",1
+         """))
+ 
++  def test_gpu_counter_interned_descriptor_domains(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++          packet {
++            trusted_packet_sequence_id: 1
++            sequence_flags: 1
++            interned_data {
++              gpu_counter_descriptors {
++                iid: 1 gpu_id: 2 gpu_domain_id: 0
++                counter_descriptor { specs { counter_id: 1 name: "Power" } }
++              }
++              gpu_counter_descriptors {
++                iid: 2 gpu_id: 2 gpu_domain_id: 7
++                counter_descriptor { specs { counter_id: 1 name: "Power" } }
++              }
++              gpu_counter_descriptors {
++                iid: 3 gpu_id: 2
++                counter_descriptor { specs { counter_id: 1 name: "Power" } }
++              }
++            }
++          }
++          packet {
++            trusted_packet_sequence_id: 1
++            timestamp: 10
++            gpu_counter_event { counter_descriptor_iid: 1
++              counters { counter_id: 1 int_value: 10 } }
++          }
++          packet {
++            trusted_packet_sequence_id: 1
++            timestamp: 20
++            gpu_counter_event { counter_descriptor_iid: 2
++              counters { counter_id: 1 int_value: 20 } }
++          }
++          packet {
++            trusted_packet_sequence_id: 1
++            timestamp: 30
++            gpu_counter_event { counter_descriptor_iid: 3
++              counters { counter_id: 1 int_value: 30 } }
++          }
++        """),
++        query="""
++          SELECT c.ts, g.name, g.gpu_id,
++                 extract_arg(t.dimension_arg_set_id, 'gpu_domain') AS domain
++          FROM counter c
++          JOIN gpu_counter_track g ON g.id = c.track_id
++          JOIN track t ON t.id = c.track_id
++          ORDER BY c.ts;
++        """,
++        out=Csv("""
++          "ts","name","gpu_id","domain"
++          10,"Power",2,0
++          20,"Power",2,7
++          30,"Power",2,"[NULL]"
++        """))
++
+   def test_gpu_counter_missing_timestamp_dropped(self):
+     # A GpuCounterEvent packet without a timestamp on the containing TracePacket
+     # cannot be placed on the timeline, so it is dropped at tokenization time
