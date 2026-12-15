@@ -1,0 +1,366 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Agentprof <agentprof@localhost>
+Date: Mon, 14 Dec 2026 17:39:50 -0500
+Subject: [PATCH] ui: Place GPU telemetry in the descriptor hierarchy
+
+---
+ .../dev.perfetto.Gpu/descriptor_hierarchy.ts  | 65 ++++++++++++++
+ .../descriptor_hierarchy_unittest.ts          | 54 ++++++++++++
+ ui/src/plugins/dev.perfetto.Gpu/index.ts      | 85 +++++++++++++++----
+ .../plugins/dev.perfetto.TrackEvent/index.ts  |  6 ++
+ 4 files changed, 192 insertions(+), 18 deletions(-)
+ create mode 100644 ui/src/plugins/dev.perfetto.Gpu/descriptor_hierarchy.ts
+ create mode 100644 ui/src/plugins/dev.perfetto.Gpu/descriptor_hierarchy_unittest.ts
+
+diff --git a/ui/src/plugins/dev.perfetto.Gpu/descriptor_hierarchy.ts b/ui/src/plugins/dev.perfetto.Gpu/descriptor_hierarchy.ts
+new file mode 100644
+index 00000000..d2afa754
+--- /dev/null
++++ b/ui/src/plugins/dev.perfetto.Gpu/descriptor_hierarchy.ts
+@@ -0,0 +1,65 @@
++// Copyright (C) 2026 The Android Open Source Project
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++import {TrackNode} from '../../public/workspace';
++
++// 'GPTM': device-wide telemetry from traced_gpu_probes, not a queue domain.
++export const GPU_PROBES_TELEMETRY_DOMAIN = 0x4750544d;
++
++export interface GpuDescriptor {
++  readonly id: number;
++  readonly ugpu: number;
++}
++
++// Only consider roots that own GPU queue tracks. ugpu already scopes the device
++// ordinal to the machine. Never choose an arbitrary root when several match.
++export class GpuDescriptorHierarchy {
++  private readonly roots = new Map<number, Set<TrackNode | undefined>>();
++  private readonly telemetryGroups = new Map<number, TrackNode>();
++
++  constructor(
++    descriptors: readonly GpuDescriptor[],
++    nodeForTrack: (id: number) => TrackNode | undefined,
++  ) {
++    for (const {id, ugpu} of descriptors) {
++      const roots = this.roots.get(ugpu) ?? new Set();
++      roots.add(nodeForTrack(id));
++      this.roots.set(ugpu, roots);
++    }
++  }
++
++  findParent(
++    ugpu: number | null,
++    domain: number | null,
++  ): TrackNode | undefined {
++    if (ugpu === null) return undefined;
++    const roots = this.roots.get(ugpu);
++    if (roots?.size !== 1) return undefined;
++    const root = roots.values().next().value;
++    if (root === undefined || domain === null) return root;
++    if (domain !== GPU_PROBES_TELEMETRY_DOMAIN) return undefined;
++
++    let group = this.telemetryGroups.get(ugpu);
++    if (group === undefined) {
++      group = new TrackNode({
++        uri: `/gpu_telemetry_${ugpu}`,
++        name: 'Telemetry',
++        isSummary: true,
++      });
++      root.addChildInOrder(group);
++      this.telemetryGroups.set(ugpu, group);
++    }
++    return group;
++  }
++}
+diff --git a/ui/src/plugins/dev.perfetto.Gpu/descriptor_hierarchy_unittest.ts b/ui/src/plugins/dev.perfetto.Gpu/descriptor_hierarchy_unittest.ts
+new file mode 100644
+index 00000000..408366a1
+--- /dev/null
++++ b/ui/src/plugins/dev.perfetto.Gpu/descriptor_hierarchy_unittest.ts
+@@ -0,0 +1,54 @@
++// Copyright (C) 2026 The Android Open Source Project
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++import {TrackNode} from '../../public/workspace';
++import {
++  GPU_PROBES_TELEMETRY_DOMAIN as TELEMETRY,
++  GpuDescriptorHierarchy,
++} from './descriptor_hierarchy';
++
++function fixture(...devices: number[]) {
++  const nodes = devices.map(
++    () => new TrackNode({name: 'GPU', isSummary: true}),
++  );
++  const roots = devices.map((ugpu, id) => ({id, ugpu}));
++  return {
++    nodes,
++    hierarchy: new GpuDescriptorHierarchy(roots, (id) => nodes[id]),
++  };
++}
++
++test('creates one telemetry group and attaches native counters to the root', () => {
++  const {hierarchy, nodes} = fixture(1);
++  const telemetry = hierarchy.findParent(1, TELEMETRY);
++  expect(telemetry?.name).toBe('Telemetry');
++  expect(telemetry?.parent).toBe(nodes[0]);
++  expect(hierarchy.findParent(1, TELEMETRY)).toBe(telemetry);
++  expect(hierarchy.findParent(1, null)).toBe(nodes[0]);
++  expect(hierarchy.findParent(1, 0)).toBeUndefined();
++});
++
++test('separates devices with the same name by their machine-scoped ugpu', () => {
++  const {hierarchy, nodes} = fixture(1, 2);
++  expect(hierarchy.findParent(1, TELEMETRY)?.parent).toBe(nodes[0]);
++  expect(hierarchy.findParent(2, TELEMETRY)?.parent).toBe(nodes[1]);
++});
++
++test('falls back for standalone, missing, or ambiguous GPU roots', () => {
++  expect(fixture().hierarchy.findParent(1, TELEMETRY)).toBeUndefined();
++  const {hierarchy} = fixture(1, 1);
++  expect(hierarchy.findParent(1, TELEMETRY)).toBeUndefined();
++  expect(hierarchy.findParent(2, null)).toBeUndefined();
++  expect(hierarchy.findParent(null, null)).toBeUndefined();
++});
+diff --git a/ui/src/plugins/dev.perfetto.Gpu/index.ts b/ui/src/plugins/dev.perfetto.Gpu/index.ts
+index 9cae7d2c..e72d2c26 100644
+--- a/ui/src/plugins/dev.perfetto.Gpu/index.ts
++++ b/ui/src/plugins/dev.perfetto.Gpu/index.ts
+@@ -24,6 +24,8 @@ import StandardGroupsPlugin from '../dev.perfetto.StandardGroups';
+ import TraceProcessorTrackPlugin from '../dev.perfetto.TraceProcessorTrack';
+ import {TraceProcessorCounterTrack} from '../dev.perfetto.TraceProcessorTrack/trace_processor_counter_track';
+ import {createTraceProcessorSliceTrack} from '../dev.perfetto.TraceProcessorTrack/trace_processor_slice_track';
++import TrackEventPlugin from '../dev.perfetto.TrackEvent';
++import {GpuDescriptor, GpuDescriptorHierarchy} from './descriptor_hierarchy';
+ 
+ // GPU frequency track that converts kHz values to Hz so that the generic
+ // counter renderer produces correct SI-prefixed labels (e.g. "2 GHz").
+@@ -158,6 +160,7 @@ export default class GpuPlugin implements PerfettoPlugin {
+   static readonly dependencies = [
+     StandardGroupsPlugin,
+     TraceProcessorTrackPlugin,
++    TrackEventPlugin,
+   ];
+ 
+   private groups = new Map<string, TrackNode>();
+@@ -171,12 +174,42 @@ export default class GpuPlugin implements PerfettoPlugin {
+     this.gpuCount = gpuCountResult.firstRow({cnt: NUM}).cnt;
+     this.numMachines = await getMachineCount(ctx.engine);
+ 
+-    await this.addGpuFreq(ctx);
+-    await this.addCounters(ctx);
++    const hierarchy = await this.loadDescriptorHierarchy(ctx);
++    await this.addGpuFreq(ctx, hierarchy);
++    await this.addCounters(ctx, hierarchy);
+     await this.addSlices(ctx);
+   }
+ 
+-  private async addGpuFreq(ctx: Trace) {
++  private async loadDescriptorHierarchy(
++    ctx: Trace,
++  ): Promise<GpuDescriptorHierarchy> {
++    // gpu_track includes TrackEvent tracks that actually own GPU render stages.
++    // Walk their descriptor parents after all archive members have been loaded.
++    const result = await ctx.engine.query(`
++      with recursive queue_ancestors(id) as (
++        select id from gpu_track where type glob '*_track_event'
++        union
++        select t.parent_id from track t join queue_ancestors a on t.id = a.id
++        where t.parent_id is not null
++      )
++      select t.id, extract_arg(t.dimension_arg_set_id, 'ugpu') as ugpu
++      from track t join queue_ancestors using (id)
++      where t.type glob '*_track_event' and t.parent_id is null
++        and ugpu is not null
++        and extract_arg(t.dimension_arg_set_id, 'gpu_domain') is null
++    `);
++    const descriptors: GpuDescriptor[] = [];
++    const it = result.iter({id: NUM, ugpu: NUM});
++    for (; it.valid(); it.next()) {
++      descriptors.push({id: it.id, ugpu: it.ugpu});
++    }
++    const plugin = ctx.plugins.getPlugin(TrackEventPlugin);
++    return new GpuDescriptorHierarchy(descriptors, (id) =>
++      plugin.getTrackNode(id),
++    );
++  }
++
++  private async addGpuFreq(ctx: Trace, hierarchy: GpuDescriptorHierarchy) {
+     const result = await ctx.engine.query(`
+       select
+         gct.id,
+@@ -197,6 +230,7 @@ export default class GpuPlugin implements PerfettoPlugin {
+     const tracks: Array<{
+       id: number;
+       gpu: Gpu;
++      descriptorParent: TrackNode | undefined;
+     }> = [];
+     const it = result.iter({
+       id: NUM,
+@@ -210,6 +244,7 @@ export default class GpuPlugin implements PerfettoPlugin {
+     for (; it.valid(); it.next()) {
+       tracks.push({
+         id: it.id,
++        descriptorParent: hierarchy.findParent(it.ugpu, null),
+         gpu: new Gpu(
+           it.ugpu ?? it.gpuId,
+           it.gpuId,
+@@ -222,19 +257,15 @@ export default class GpuPlugin implements PerfettoPlugin {
+       });
+     }
+ 
+-    if (tracks.length === 0) return;
+-
+-    const gpuGroup = this.getGpuGroup(ctx);
+-
+-    // Only create a sub-group if there's more than one track.
+-    let parent: TrackNode;
+-    if (tracks.length > 1) {
+-      parent = this.getGroupByName(gpuGroup, 'Frequency', null);
+-    } else {
+-      parent = gpuGroup;
+-    }
+-
+-    for (const {id, gpu} of tracks) {
++    const unplaced = tracks.filter((track) => !track.descriptorParent).length;
++    for (const {id, gpu, descriptorParent} of tracks) {
++      const parent =
++        descriptorParent ??
++        this.getGroupByName(
++          this.getGpuGroup(ctx),
++          unplaced > 1 ? 'Frequency' : undefined,
++          null,
++        );
+       const uri = `/gpu_frequency_${gpu.ugpu}`;
+       const name = `${gpu.displayName} Frequency${gpu.maybeMachineLabel()}`;
+       ctx.tracks.registerTrack({
+@@ -324,7 +355,7 @@ export default class GpuPlugin implements PerfettoPlugin {
+     return newGroup;
+   }
+ 
+-  private async addCounters(ctx: Trace) {
++  private async addCounters(ctx: Trace, hierarchy: GpuDescriptorHierarchy) {
+     const counterTypes = GPU_COUNTER_SCHEMAS.map((s) => `'${s.type}'`).join(
+       ',',
+     );
+@@ -338,6 +369,7 @@ export default class GpuPlugin implements PerfettoPlugin {
+           ct.machine_id,
+           extract_arg(ct.dimension_arg_set_id, 'ugpu') as ugpu,
+           extract_arg(ct.dimension_arg_set_id, 'gpu') as gpu_id,
++          extract_arg(ct.dimension_arg_set_id, 'gpu_domain') as gpu_domain,
+           extract_arg(ct.source_arg_set_id, 'description') as description,
+           g.name as gpu_name,
+           m.name as machine_name,
+@@ -361,6 +393,7 @@ export default class GpuPlugin implements PerfettoPlugin {
+       baseName: string;
+       uri: string;
+       trackId: number;
++      descriptorParent: TrackNode | undefined;
+     }> = [];
+     const it = result.iter({
+       id: NUM,
+@@ -368,6 +401,7 @@ export default class GpuPlugin implements PerfettoPlugin {
+       name: STR_NULL,
+       unit: STR_NULL,
+       gpu_id: NUM_NULL,
++      gpu_domain: NUM_NULL,
+       machine_id: NUM,
+       description: STR_NULL,
+       ugpu: NUM_NULL,
+@@ -382,6 +416,7 @@ export default class GpuPlugin implements PerfettoPlugin {
+         name,
+         unit,
+         gpu_id: gpuId,
++        gpu_domain: domain,
+         machine_id: machineId,
+         description,
+         ugpu,
+@@ -438,6 +473,10 @@ export default class GpuPlugin implements PerfettoPlugin {
+         baseName: getTrackName({name, kind: COUNTER_TRACK_KIND}),
+         uri,
+         trackId,
++        descriptorParent:
++          type === 'gpu_counter' || type === 'gpu_memory'
++            ? hierarchy.findParent(ugpu, domain)
++            : undefined,
+       });
+     }
+ 
+@@ -494,7 +533,8 @@ export default class GpuPlugin implements PerfettoPlugin {
+     // matching the Frequency pattern: only create a sub-group when
+     // there are multiple tracks of the same type.
+     const ungroupedCounts = new Map<string, number>();
+-    for (const {schema, trackId} of counterTracks) {
++    for (const {schema, trackId, descriptorParent} of counterTracks) {
++      if (descriptorParent !== undefined) continue;
+       const customGroup = trackGroupMap.get(trackId);
+       if (schema.group === undefined && customGroup === undefined) {
+         ungroupedCounts.set(
+@@ -511,6 +551,7 @@ export default class GpuPlugin implements PerfettoPlugin {
+       baseName,
+       uri,
+       trackId,
++      descriptorParent,
+     } of counterTracks) {
+       const trackNode = new TrackNode({
+         uri,
+@@ -520,6 +561,14 @@ export default class GpuPlugin implements PerfettoPlugin {
+ 
+       // Check if this track has a custom group assignment.
+       const customGroup = trackGroupMap.get(trackId);
++      if (descriptorParent !== undefined) {
++        this.getGroupByName(
++          descriptorParent,
++          customGroup?.groupName,
++          null,
++        ).addChildInOrder(trackNode);
++        continue;
++      }
+       if (customGroup !== undefined && schema.type === 'gpu_counter') {
+         const gpuGroup = this.getGpuGroup(ctx);
+         const countersGroup = this.getGroupByName(
+diff --git a/ui/src/plugins/dev.perfetto.TrackEvent/index.ts b/ui/src/plugins/dev.perfetto.TrackEvent/index.ts
+index 2e8bf390..ab55f1ad 100644
+--- a/ui/src/plugins/dev.perfetto.TrackEvent/index.ts
++++ b/ui/src/plugins/dev.perfetto.TrackEvent/index.ts
+@@ -73,6 +73,11 @@ export default class TrackEventPlugin implements PerfettoPlugin {
+   ];
+ 
+   private parentTrackNodes = new Map<string, TrackNode>();
++  private readonly nodesByTrackId = new Map<number, TrackNode>();
++
++  getTrackNode(trackId: number): TrackNode | undefined {
++    return this.nodesByTrackId.get(trackId);
++  }
+ 
+   async onTraceLoad(ctx: Trace): Promise<void> {
+     const numMachines = await getMachineCount(ctx.engine);
+@@ -364,6 +369,7 @@ export default class TrackEventPlugin implements PerfettoPlugin {
+       });
+       parent.addChildInOrder(node);
+       trackIdToTrackNode.set(trackIds[0]!, node);
++      for (const trackId of trackIds) this.nodesByTrackId.set(trackId, node);
+       trackIdToShownDimensions.set(trackIds[0]!, [
+         ...inheritedDimensions,
+         ...ownDimensions,

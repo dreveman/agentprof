@@ -27,7 +27,10 @@ Patches `0015`–`0016` backport GPU `TrackDescriptor` dimension support that
 landed on upstream `main` after the pinned `v60.0` canary (`#8790`, `#9222`),
 and patches `0017`–`0018` carry pending upstream GPU `TrackDescriptor`
 render-stage placement changes; drop them on the next Perfetto rebase once the
-pinned revision includes them.
+pinned revision includes them. Patch `0021` independently preserves the GPU
+counter domain in Trace Processor; `0022` uses it to place telemetry in the
+existing GPU descriptor hierarchy in the UI. Keep the importer and UI
+changes separate when proposing them upstream.
 
 When adapting upstream code, retain its copyright and license headers and include any applicable
 upstream notices.
