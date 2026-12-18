@@ -283,6 +283,15 @@ try {
     await page.getByRole('button', {name: 'Close recording', exact: true}).click();
     await home().waitFor();
   }
+  await more();
+  await page.getByRole('button', {name: 'Open inference serving example'}).click();
+  await page.waitForURL(/#!\/pytorch.*agentprof_example=sglang/);
+  await page.getByText('scheduler.run_batch', {exact: true}).first().waitFor();
+  await page.reload();
+  await page.getByText('scheduler.process_batch_result', {exact: true}).first().waitFor();
+  await more();
+  await page.getByRole('button', {name: 'Close recording', exact: true}).click();
+  await home().waitFor();
   assert.equal(await page.getByRole('button', {name: 'Open Pi comparison example'}).count(), 0);
   await more();
   await page.getByRole('button', {name: 'Open workflow example'}).click();
@@ -1227,7 +1236,7 @@ try {
   await iosPage.goto('http://127.0.0.1:10000/?testing=1');
   await iosPage.getByRole('heading', {name: 'Open agent recordings', exact: true}).waitFor();
   assert.equal(await iosPage.locator('.ap-home__shortcuts').count(), 0, 'Touch/iOS hides desktop shortcuts');
-  assert.equal(await iosPage.locator('.ap-home__example').count(), 5, 'iOS home lists all bundled examples directly');
+  assert.equal(await iosPage.locator('.ap-home__example').count(), 6, 'iOS home lists all bundled examples directly');
   assert.equal(await iosPage.locator('details.ap-home__cli-details').evaluate(el => el.open), false);
   await iosPage.locator('.ap-home__recent-open').first().click();
   assert.deepEqual(await iosPage.evaluate(() => window.__iosState.openedRecent), ['ios-1']);

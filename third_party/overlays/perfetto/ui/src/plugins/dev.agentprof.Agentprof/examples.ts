@@ -36,6 +36,15 @@ export const EXAMPLES = {
     metadata: 'Pi and Claude Code · Anthropic Haiku 4.5 · Thinking off · 2 sessions',
     icon: 'compare_arrows',
   },
+  inference: {
+    routeId: 'sglang',
+    commandId: 'dev.agentprof.Agentprof.OpenInferenceExample',
+    title: 'Open inference serving example',
+    traceName: 'TP-0',
+    description: 'Explore SGLang scheduler activity, CUDA graph replay, and GPU kernels.',
+    metadata: 'SGLang · NVIDIA GeForce RTX 4070 · 1 rank',
+    icon: 'developer_board',
+  },
   workflow: {
     routeId: '1',
     commandId: 'dev.agentprof.Agentprof.OpenExample',

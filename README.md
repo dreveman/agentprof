@@ -53,11 +53,16 @@ would sending fewer definitions speed up responses without hurting task quality?
 
 ![Claude Code activity split and context composition](docs/images/agent-overview.png)
 
-**How much work overlapped on the CPU and GPU?** In this synthetic PyTorch
-trace, GPU kernels ran for 13 ms, all of it while CPU functions were active.
-Adding those durations would count the same time twice.
+**Would faster scheduling reduce inference latency?** In this [SGLang
+recording](examples/sglang/README.md), GPU kernels overlap with annotated
+functions for 69.70 ms of a 74.97 ms window. Before optimizing a long scheduler
+call, check whether it delays the next batch or runs alongside GPU work.
 
-![PyTorch inference summary and timeline showing overlapping CPU functions and GPU kernels](docs/images/pytorch-overview.png)
+![SGLang scheduler activity and 3,240 kernel launches on an NVIDIA GeForce RTX 4070](docs/images/pytorch-overview.png)
+
+Choose **More options → Open inference serving example** in the
+[UI](https://ui.agentprof.dev/) and expand **Show 8 functions** to explore
+the same recording.
 
 ## Explore a recording
 
@@ -265,7 +270,9 @@ npm run trace:example
 This updates `artifacts/examples/agentprof-example.pftrace`,
 `artifacts/examples/agentprof-comparison-example.pftrace`,
 `artifacts/examples/agentprof-claude-example.pftrace`,
-`artifacts/examples/agentprof-codex-example.pftrace`, and their UI bundles.
+`artifacts/examples/agentprof-codex-example.pftrace`,
+`artifacts/examples/agentprof-muse-example.pftrace`,
+`artifacts/examples/agentprof-sglang-example.pftrace`, and their UI bundles.
 The earlier CI audit is retained as an offline fixture at
 `artifacts/examples/agentprof-codemode-example.pftrace`.
 The original recordings, task, prompt, and provenance are in

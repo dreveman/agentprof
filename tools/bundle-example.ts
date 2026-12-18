@@ -14,6 +14,7 @@ for (const [directory, output, module, constant] of [
   ['harness-comparison', 'agentprof-comparison-example', 'comparison_example_trace', 'COMPARISON_EXAMPLE_TRACE_BASE64'],
   ['claude-coding', 'agentprof-claude-example', 'claude_example_trace', 'CLAUDE_EXAMPLE_TRACE_BASE64'],
   ['codex-coding', 'agentprof-codex-example', 'codex_example_trace', 'CODEX_EXAMPLE_TRACE_BASE64'],
+  ['sglang', 'agentprof-sglang-example', 'sglang_example_trace', 'SGLANG_EXAMPLE_TRACE_BASE64'],
   ['muse-coding', 'agentprof-muse-example', 'muse_example_trace', 'MUSE_EXAMPLE_TRACE_BASE64'],
 ]) {
   const source = resolve(`examples/${directory}`);
