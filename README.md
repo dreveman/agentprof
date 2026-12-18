@@ -15,9 +15,19 @@ This is the kind of investigation we want you to be able to hand to an agent:
 > opportunities to reduce end-to-end latency. For each one, explain what to
 > change, how much time it could save, and what evidence supports that estimate.
 >
-> Write a report I can verify. Use familiar Perfetto views such as timeline
-> slices, counter tracks, and tables. Deep-link each key finding to the relevant
-> selection in the UI. Distinguish what you measured from what you inferred.
+> Write a static HTML report I can verify. Use the same Perfetto UI widgets
+> I’d see in the full UI to show the evidence for each key finding. Include
+> deep links to the relevant trace selections so I can explore further.
+> Distinguish what you measured from what you inferred.
+
+## From a user prompt to events inside a GPU kernel
+
+We’re building a unified view of the workload. An investigating agent should be
+able to start with a user prompt, follow the tool calls and model turns it
+triggered, and drill into a single model request. How much context did it use?
+How long did the server spend processing input (prefill) and generating tokens
+(decode)? Which GPU kernels ran during each stage, and what do events and
+hardware counters inside those kernels reveal about the bottleneck?
 
 The goal is to find improvements you’d miss by profiling one layer in isolation.
 Suppose an agent sends the same long prefix on every turn. The harness can show
@@ -26,30 +36,34 @@ A GPU profile can show expensive input processing, but not why the agent sent
 that input. Together, those observations help you decide whether to trim the
 context, improve cache reuse, or optimize a kernel.
 
-## Two views of the workload
+### What the evidence looks like
 
-**Agent execution.** Follow turns, model requests, tools, and delegated work
-across Pi, Claude Code, Codex, and Muse Code. In this [Claude Code run](examples/claude-coding/README.md),
+These widgets illustrate different points along that path using two independent
+recordings.
+
+**Where did the time go?** In this [Claude Code run](examples/claude-coding/README.md),
 model responses alone account for 21.15 of 21.75 seconds of measured activity.
 Tool definitions make up 58% of the measured context. That suggests a test:
 would sending fewer definitions speed up responses without hurting task quality?
 
 ![Claude Code activity split and context composition](docs/images/agent-overview.png)
 
-**Inference serving.** For GPU-accelerated workloads such as SGLang, the
-[PyTorch analysis workflows](ai/skills/org.pytorch/workflows/pytorch/investigate_pytorch_span.md)
-let you examine latency and throughput alongside CPU operators, GPU kernels,
-and accelerator utilization when recorded. This **synthetic PyTorch example**
-shows why overlap matters: GPU kernels ran for 13 ms, all of it during CPU
-functions. Adding those durations would count the same time twice.
+**How much work overlapped on the CPU and GPU?** In this synthetic PyTorch
+trace, GPU kernels ran for 13 ms, all of it while CPU functions were active.
+Adding those durations would count the same time twice.
 
 ![PyTorch inference summary and timeline showing overlapping CPU functions and GPU kernels](docs/images/pytorch-overview.png)
 
-**What works today:** agents can query traces with the [Perfetto skill](#ai-analysis-skills),
-and people can inspect the same evidence in the UI. Harness and inference
-analysis are still separate. Following a request from an agent turn to the GPU
-and generating a fully deep-linked report across both views are goals for the
-integrated workflow.
+**Available today:** agents can use the [Perfetto skill](#ai-analysis-skills)
+to analyze Pi, Claude Code, Codex, and Muse Code recordings. The
+[PyTorch workflows](ai/skills/org.pytorch/workflows/pytorch/investigate_pytorch_span.md)
+support GPU-accelerated inference workloads such as SGLang. People can inspect
+both kinds of recordings in the full UI.
+
+**In progress:** connecting those measurements so an agent can follow one request
+from prompt to kernel, and making the full UI’s widgets available in static HTML
+reports. The aim is for a reader to see the evidence alongside each finding and
+follow a deep link into the trace to check it in context.
 
 ## Explore a recording
 
