@@ -110,6 +110,58 @@ class SkillsSqlTest(unittest.TestCase):
                          f"SELECT CASE WHEN {condition} THEN 'SKILLS_OK' ELSE 'FAILED' END AS result;")
         self.assertIn("SKILLS_OK", out, out)
 
+    def test_inference_launch_flows_on_real_sglang_trace(self):
+        # Supply only a harness message; metadata, tracks, launches and GPU flows
+        # are from the published example, not a copy of a private combined run.
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.models;
+          DROP TABLE dev_agentprof_messages;
+          CREATE TABLE dev_agentprof_messages AS
+          SELECT 1 AS id, 1 AS capture_id, 'session' AS session, 'model' AS model,
+            json_extract(str_value, '$[0].request_id') AS request_id,
+            json_extract(str_value, '$[0].response_id') AS response_id
+          FROM metadata WHERE name = 'trace_attribute.sglang_requests';
+          INCLUDE PERFETTO MODULE dev.agentprof.inference;
+          INCLUDE PERFETTO MODULE dev.agentprof.inference;
+          SELECT CASE WHEN count(DISTINCT step_id) = 4 AND count(*) = 3192
+            AND count(DISTINCT kernel_id) = 3192 AND count(DISTINCT launch_id) = 56
+            AND sum(k.ts > s.ts + s.dur) > 0 THEN 'SKILLS_OK' ELSE 'FAILED' END
+          FROM dev_agentprof_inference_calls AS c
+          JOIN dev_agentprof_inference_steps USING (file_id, rid)
+          JOIN dev_agentprof_inference_kernels AS k USING (step_id)
+          JOIN slice AS s ON s.id = k.step_id
+          WHERE match_status = 'request_id' AND stage = 'DECODE' AND batch_size = 1;
+        """, ROOT / 'examples/sglang/TP-0.pftrace')
+        self.assertIn('SKILLS_OK', out, out)
+
+    def test_inference_shared_steps_and_ambiguous_ids(self):
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.models;
+          DROP TABLE dev_agentprof_messages;
+          CREATE TABLE dev_agentprof_messages(id, capture_id, session, model, request_id, response_id);
+          INSERT INTO dev_agentprof_messages VALUES
+            (1,1,'s','m','a',NULL), (2,1,'s','m',NULL,'b-response'),
+            (3,1,'s','m','a','conflict'), (4,1,'s','m','reused',NULL),
+            (5,1,'s','m',NULL,NULL);
+          CREATE TEMP TABLE metadata(trace_id, machine_id, name, str_value);
+          INSERT INTO metadata VALUES
+            (1,0,'trace_attribute.sglang_requests',
+             '[{"rid":"ra","request_id":"a","response_id":"a-response"},
+               {"rid":"rb","response_id":"b-response"},{"rid":"rc","request_id":"reused"}]'),
+            (2,0,'trace_attribute.sglang_requests','[{"rid":"rc","request_id":"reused"}]'),
+            (1,0,'trace_attribute.sglang_steps',
+             '[{"forward_id":7,"bs":2,"reqs":[{"rid":"ra","n_q":2},{"rid":"rb","n_q":3}]}]'),
+            (2,0,'trace_attribute.sglang_steps','not JSON');
+          INCLUDE PERFETTO MODULE dev.agentprof.inference;
+          SELECT CASE WHEN count(*) = 5 AND sum(match_status = 'unmatched') = 2
+            AND sum(match_status = 'ambiguous' AND c.rid IS NULL) = 1
+            AND sum(match_status = 'response_id') = 1 AND sum(query_tokens) = 5
+            AND sum(batch_size = 2) = 2 AND count(step_id) = 0
+            THEN 'SKILLS_OK' ELSE 'FAILED' END
+          FROM dev_agentprof_inference_calls c LEFT JOIN dev_agentprof_inference_steps USING (file_id, rid);
+        """)
+        self.assertIn('SKILLS_OK', out, out)
+
     def test_all_workflow_queries_on_empty_trace_and_repeat_includes(self):
         self.assertGreaterEqual(len(WORKFLOW_QUERIES), 10)
         out = self.query(
