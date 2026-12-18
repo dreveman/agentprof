@@ -5,54 +5,59 @@ workloads. It’s designed for agents to efficiently investigate complex systems
 and produce visual evidence that makes their findings easy for people to
 understand and verify.
 
-[AI analysis skills](#ai-analysis-skills) · [Why record traces?](#why-record-a-trace-instead-of-only-reading-a-transcript) · [Getting started](#getting-started) · [Investigation guide](docs/investigating-agents.md) · [Development](CONTRIBUTING.md)
+[Explore the UI](https://ui.agentprof.dev/) · [Getting started](#getting-started) · [AI analysis skills](#ai-analysis-skills) · [Investigation guide](docs/investigating-agents.md) · [Development](CONTRIBUTING.md)
 
-## What is Agent Profiler?
+## Where can we save the most time?
 
-The goal is to find optimizations you’d miss by profiling the agent harness,
-inference server, or GPU in isolation. What matters is how work at each layer
-affects the time it takes to complete the user’s task.
+This is the kind of investigation we want you to be able to hand to an agent:
 
-For example, an agent might resend a large, unchanged context on every turn.
-The harness shows repeated input tokens, but that alone doesn’t tell you how much
-work the server repeats. A GPU profile can show time spent processing input
-(prefill), but not why the agent sent it. Looking at both can help you decide
-whether to reduce the context, improve prefix cache reuse, or tune a GPU kernel.
+> Take a holistic look at the agent workloads in these traces. Rank the best
+> opportunities to reduce end-to-end latency. For each one, explain what to
+> change, how much time it could save, and what evidence supports that estimate.
+>
+> Write a report I can verify. Use familiar Perfetto views such as timeline
+> slices, counter tracks, and tables. Deep-link each key finding to the relevant
+> selection in the UI. Distinguish what you measured from what you inferred.
 
-**Today, Agent Profiler supports two complementary investigations:**
+The goal is to find improvements you’d miss by profiling one layer in isolation.
+Suppose an agent sends the same long prefix on every turn. The harness can show
+repeated input tokens, but not whether the inference server reused cached work.
+A GPU profile can show expensive input processing, but not why the agent sent
+that input. Together, those observations help you decide whether to trim the
+context, improve cache reuse, or optimize a kernel.
 
-- **Agent execution.** Recordings from Pi, Claude Code, Codex, and Muse Code
-  connect turns, model requests, tool calls, and delegated sessions on a common
-  timeline. Depending on the harness and platform, you can also follow context
-  growth, token usage, and CPU and memory consumption.
-- **Inference serving.** For GPU-accelerated workloads such as SGLang, the
-  [PyTorch analysis workflows](ai/skills/org.pytorch/workflows/pytorch/investigate_pytorch_span.md)
-  let you examine latency and throughput alongside CPU operators, GPU kernels,
-  and accelerator utilization when those measurements are recorded.
+## Two views of the workload
 
-**Coming next:** tighter integration between harness and inference analysis so
-agents and people can follow a model request from an agent turn through the
-serving stack to the GPU. Today, those investigations are still separate.
+**Agent execution.** Follow turns, model requests, tools, and delegated work
+across Pi, Claude Code, Codex, and Muse Code. In this [Claude Code run](examples/claude-coding/README.md),
+model responses alone account for 21.15 of 21.75 seconds of measured activity.
+Tool definitions make up 58% of the measured context. That suggests a test:
+would sending fewer definitions speed up responses without hurting task quality?
 
-## How agents investigate and people verify
+![Claude Code activity split and context composition](docs/images/agent-overview.png)
 
-**Agents investigate.** With the [Perfetto skill](#ai-analysis-skills), an agent
-can query a recording without opening a UI, compare runs, and report which
-measurements support its conclusions and where the recording has gaps.
+**Inference serving.** For GPU-accelerated workloads such as SGLang, the
+[PyTorch analysis workflows](ai/skills/org.pytorch/workflows/pytorch/investigate_pytorch_span.md)
+let you examine latency and throughput alongside CPU operators, GPU kernels,
+and accelerator utilization when recorded. This **synthetic PyTorch example**
+shows why overlap matters: GPU kernels ran for 13 ms, all of it during CPU
+functions. Adding those durations would count the same time twice.
 
-**People verify.** The UI lets you check a finding against the recorded events.
-For example, if an agent attributes a slow turn to two long tool calls, expand
-that turn in **Turns** and inspect the calls on the **Timeline**. If they ran in
-parallel, adding their durations overstates the elapsed time. **Capture health**
-flags dropped events, and the **Context** view distinguishes estimates from
-reported values.
+![PyTorch inference summary and timeline showing overlapping CPU functions and GPU kernels](docs/images/pytorch-overview.png)
 
-[Open the hosted UI](https://ui.agentprof.dev/) to explore the harness examples
-or load your recordings, or build the offline native
-[iPhone and iPad app](ios/README.md) to open `.pftrace` recordings directly from
-Files, AirDrop, or the Share Sheet on iOS. Captured subagent sessions appear within their primary
-session. Multiple files can be opened together with clock alignment from the
-recorded snapshots.
+**What works today:** agents can query traces with the [Perfetto skill](#ai-analysis-skills),
+and people can inspect the same evidence in the UI. Harness and inference
+analysis are still separate. Following a request from an agent turn to the GPU
+and generating a fully deep-linked report across both views are goals for the
+integrated workflow.
+
+## Explore a recording
+
+[Open the hosted UI](https://ui.agentprof.dev/) to try a harness example or
+load your own recordings. Captured subagent sessions appear within their primary
+session. Open multiple files together to align their clocks using recorded
+snapshots. For offline use, build the native [iPhone and iPad app](ios/README.md)
+and open `.pftrace` recordings from Files, AirDrop, or the Share Sheet.
 
 ## AI analysis skills
 
@@ -76,13 +81,6 @@ AgentProf-enhanced replacement, not a second side-by-side skill. Back up the
 existing installation and replace it only deliberately; other installed skills
 should remain untouched. The `dev.agentprof` name identifies the source overlay,
 not the installed skill. The archive does not contain a marketplace installer.
-
-For example, ask your agent:
-
-> Use the Perfetto skill to investigate the slowest turn in this AgentProf trace.
-> How much of the turn did tool calls cover, counting overlapping time only once?
-> Give me the session, turn, and time range so I can check the timeline. Flag
-> missing measurements and don’t quote tool arguments or prompts.
 
 Review trace contents before sharing them; the skills do
 not upload recordings or call a model to generate test traces.
