@@ -1,4 +1,4 @@
-# Agent Profiler
+# <img src="third_party/overlays/perfetto/ui/src/assets/agentprof-icon.svg" width="44" height="44" align="absmiddle" alt=""> Agent Profiler
 
 Agent Profiler is a holistic profiling and observability toolkit for agentic
 workloads. It’s designed for agents to efficiently investigate complex systems
@@ -22,12 +22,15 @@ This is the kind of investigation we want you to be able to hand to an agent:
 
 ## From a user prompt to events inside a GPU kernel
 
-We’re building a unified view of the workload. An investigating agent should be
-able to start with a user prompt, follow the tool calls and model turns it
-triggered, and drill into a single model request. How much context did it use?
-How long did the server spend processing input (prefill) and generating tokens
-(decode)? Which GPU kernels ran during each stage, and what do events and
-hardware counters inside those kernels reveal about the bottleneck?
+Agent Profiler brings agent execution and inference serving together on one
+Perfetto timeline. An agent can query the combined recordings to follow a user
+prompt through tool calls and model turns, then drill into a single request.
+How much context did it use? How long did the server spend processing input
+(prefill) and generating tokens (decode)? Which GPU kernels ran during each
+stage, and what do the recorded events and counters inside those kernels reveal?
+
+> **Note:** The combined timeline and analysis are available today. Guided
+> drill-down across layers in the UI is still a work in progress.
 
 The goal is to find improvements you’d miss by profiling one layer in isolation.
 Suppose an agent sends the same long prefix on every turn. The harness can show
@@ -38,8 +41,10 @@ context, improve cache reuse, or optimize a kernel.
 
 ### What the evidence looks like
 
-These widgets illustrate different points along that path using two independent
-recordings.
+**What happened after the prompt?** Expand a turn in **Recorded turns** to see
+how model responses and tool calls fit together on a simplified timeline.
+
+![Expanded Claude Code turn showing model responses and tool calls on a timeline](docs/images/recorded-turns.png)
 
 **Where did the time go?** In this [Claude Code run](examples/claude-coding/README.md),
 model responses alone account for 21.15 of 21.75 seconds of measured activity.
@@ -54,18 +59,12 @@ Adding those durations would count the same time twice.
 
 ![PyTorch inference summary and timeline showing overlapping CPU functions and GPU kernels](docs/images/pytorch-overview.png)
 
-**Available today:** agents can use the [Perfetto skill](#ai-analysis-skills)
-to analyze Pi, Claude Code, Codex, and Muse Code recordings. The
-[PyTorch workflows](ai/skills/org.pytorch/workflows/pytorch/investigate_pytorch_span.md)
-support GPU-accelerated inference workloads such as SGLang. People can inspect
-both kinds of recordings in the full UI.
-
-**In progress:** connecting those measurements so an agent can follow one request
-from prompt to kernel, and making the full UI’s widgets available in static HTML
-reports. The aim is for a reader to see the evidence alongside each finding and
-follow a deep link into the trace to check it in context.
-
 ## Explore a recording
+
+Use the [Perfetto skill](#ai-analysis-skills) to investigate Pi, Claude Code,
+Codex, and Muse Code recordings alongside GPU-accelerated inference workloads
+such as SGLang. The [PyTorch workflows](ai/skills/org.pytorch/workflows/pytorch/investigate_pytorch_span.md)
+cover operators, GPU kernels, and accelerator utilization.
 
 [Open the hosted UI](https://ui.agentprof.dev/) to try a harness example or
 load your own recordings. Captured subagent sessions appear within their primary
