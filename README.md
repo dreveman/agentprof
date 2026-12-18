@@ -1,8 +1,9 @@
 # Agent Profiler
 
-Agent Profiler is a profiling and observability toolkit for agentic workloads.
-It’s designed for **agents to investigate their own runs** and **people to verify
-what they find** using the same Perfetto recording.
+Agent Profiler is a holistic profiling and observability toolkit for agentic
+workloads. It’s designed for agents to efficiently investigate complex systems
+and produce visual evidence that makes their findings easy for people to
+understand and verify.
 
 [AI analysis skills](#ai-analysis-skills) · [Why record traces?](#why-record-a-trace-instead-of-only-reading-a-transcript) · [Getting started](#getting-started) · [Investigation guide](docs/investigating-agents.md) · [Development](CONTRIBUTING.md)
 
