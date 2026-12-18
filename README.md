@@ -1,25 +1,50 @@
 # Agent Profiler
 
-Agent Profiler uses `agentprof` as its code name and repository identifier.
+Agent Profiler is a profiling and observability toolkit for agentic workloads.
+It’s designed for **agents to investigate their own runs** and **people to verify
+what they find** using the same Perfetto recording.
 
-See where the time went in an AI coding agent run.
-
-[Why record traces?](#why-record-a-trace-instead-of-only-reading-a-transcript) · [Getting started](#getting-started) · [Investigation guide](docs/investigating-agents.md) · [Development](CONTRIBUTING.md)
+[AI analysis skills](#ai-analysis-skills) · [Why record traces?](#why-record-a-trace-instead-of-only-reading-a-transcript) · [Getting started](#getting-started) · [Investigation guide](docs/investigating-agents.md) · [Development](CONTRIBUTING.md)
 
 ## What is Agent Profiler?
 
-Agent Profiler is an agent-focused Perfetto UI with Pi, Claude Code, Codex and Muse Code recording
-integrations. Explore turns, provider requests, tool calls, and child-agent
-launches on a timeline.
+The goal is to find optimizations you’d miss by profiling the agent harness,
+inference server, or GPU in isolation. What matters is how work at each layer
+affects the time it takes to complete the user’s task.
 
-The integrations let you:
+For example, an agent might resend a large, unchanged context on every turn.
+The harness shows repeated input tokens, but that alone doesn’t tell you how much
+work the server repeats. A GPU profile can show time spent processing input
+(prefill), but not why the agent sent it. Looking at both can help you decide
+whether to reduce the context, improve prefix cache reuse, or tune a GPU kernel.
 
-- Group timeline tracks by agent session and inspect overlapping tool calls.
-- Query slow tools, recorded failures, and incomplete operations.
-- Follow agent-written scripts into their nested tool calls.
-- Inspect model response timing and token usage when the harness reports it.
-- Explore context composition over time and follow large additions to tool calls.
-- Inspect child-launch identifiers and recording health.
+**Today, Agent Profiler supports two complementary investigations:**
+
+- **Agent execution.** Recordings from Pi, Claude Code, Codex, and Muse Code
+  connect turns, model requests, tool calls, and delegated sessions on a common
+  timeline. Depending on the harness and platform, you can also follow context
+  growth, token usage, and CPU and memory consumption.
+- **Inference serving.** For GPU-accelerated workloads such as SGLang, the
+  [PyTorch analysis workflows](ai/skills/org.pytorch/workflows/pytorch/investigate_pytorch_span.md)
+  let you examine latency and throughput alongside CPU operators, GPU kernels,
+  and accelerator utilization when those measurements are recorded.
+
+**Coming next:** tighter integration between harness and inference analysis so
+agents and people can follow a model request from an agent turn through the
+serving stack to the GPU. Today, those investigations are still separate.
+
+## How agents investigate and people verify
+
+**Agents investigate.** With the [Perfetto skill](#ai-analysis-skills), an agent
+can query a recording without opening a UI, compare runs, and report which
+measurements support its conclusions and where the recording has gaps.
+
+**People verify.** The UI lets you check a finding against the recorded events.
+For example, if an agent attributes a slow turn to two long tool calls, expand
+that turn in **Turns** and inspect the calls on the **Timeline**. If they ran in
+parallel, adding their durations overstates the elapsed time. **Capture health**
+flags dropped events, and the **Context** view distinguishes estimates from
+reported values.
 
 [Open the hosted UI](https://ui.agentprof.dev/) to explore the harness examples
 or load your recordings, or build the offline native
@@ -51,9 +76,14 @@ existing installation and replace it only deliberately; other installed skills
 should remain untouched. The `dev.agentprof` name identifies the source overlay,
 not the installed skill. The archive does not contain a marketplace installer.
 
-For example, ask your agent: “Use the Perfetto skill to investigate the slowest
-turns in this AgentProf trace. Report measurement coverage and do not quote tool
-arguments or prompts.” Review trace contents before sharing them; the skills do
+For example, ask your agent:
+
+> Use the Perfetto skill to investigate the slowest turn in this AgentProf trace.
+> How much of the turn did tool calls cover, counting overlapping time only once?
+> Give me the session, turn, and time range so I can check the timeline. Flag
+> missing measurements and don’t quote tool arguments or prompts.
+
+Review trace contents before sharing them; the skills do
 not upload recordings or call a model to generate test traces.
 
 ## Why record a trace instead of only reading a transcript?
@@ -254,7 +284,9 @@ the [investigation guide](docs/investigating-agents.md).
 ## How it works
 
 ```text
-Harness recording plugin/extension -> Perfetto trace on disk -> Agent Profiler UI
+                                             ┌─ Agent: Perfetto skill + SQL
+Harness integration → Perfetto trace on disk ┤
+                                             └─ Human: Agent Profiler UI
 ```
 
 The harness integrations record events and available measurements. Perfetto
