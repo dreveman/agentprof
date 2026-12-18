@@ -58,11 +58,19 @@ recording](examples/sglang/README.md), GPU kernels overlap with annotated
 functions for 69.70 ms of a 74.97 ms window. Before optimizing a long scheduler
 call, check whether it delays the next batch or runs alongside GPU work.
 
-![SGLang scheduler activity and 3,240 kernel launches on an NVIDIA GeForce RTX 4070](docs/images/pytorch-overview.png)
+![Expanded recording timeline showing SGLang scheduler calls and CUDA graph replays alongside GPU activity](docs/images/pytorch-overview.png)
 
-Choose **More options → Open inference serving example** in the
-[UI](https://ui.agentprof.dev/) and expand **Show 8 functions** to explore
-the same recording.
+**Which kernel is worth investigating first?** On this RTX 4070, one Marlin
+kernel accounts for 71.2% of total kernel time across 768 launches. The mean
+of 65.85 µs hides a wide range: launch #2 took 19.42 µs and #3 took 140.1 µs.
+Follow each launch into the timeline to see what work it was doing.
+
+![Accelerator tab showing the top Marlin kernel and the first ten launch durations](docs/images/sglang-kernels.png)
+
+To follow along in the [UI](https://ui.agentprof.dev/), choose **More options →
+Open inference serving example**. In **Summary**, select **Show 8 functions**.
+In **Accelerator**, expand **Device kernels**, the top kernel, and its
+**Launch instances**.
 
 ## Explore a recording
 
