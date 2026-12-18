@@ -1,0 +1,6 @@
+{
+  "bundledFile": "TP-0.pftrace",
+  "originalSha256": "6a4f6665619addb732cbd7d6725555b3914dbadf197f465f1e44d537d0d84a14",
+  "engine": "SGLang",
+  "accelerator": "NVIDIA GeForce RTX 4070"
+}

@@ -46,6 +46,7 @@ import {COMPARISON_EXAMPLE_TRACE_BASE64} from './comparison_example_trace';
 import {CLAUDE_EXAMPLE_TRACE_BASE64} from './claude_example_trace';
 import {CODEX_EXAMPLE_TRACE_BASE64} from './codex_example_trace';
 import {MUSE_EXAMPLE_TRACE_BASE64} from './muse_example_trace';
+import {SGLANG_EXAMPLE_TRACE_BASE64} from './sglang_example_trace';
 import {EXAMPLES} from './examples';
 
 export default class implements PerfettoPlugin {
@@ -74,6 +75,8 @@ export default class implements PerfettoPlugin {
     if (splitSetting && splitSetting.isDefault !== false) {
       splitSetting.set(true);
     }
+    const overviewRoute = (id: string) =>
+      id === EXAMPLES.inference.routeId ? '/pytorch' : '/agentprof';
     const openExample = async (id: string, title: string, base64: string) => {
       const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
       const trace = await app.openTraceFromBuffer({
@@ -85,15 +88,16 @@ export default class implements PerfettoPlugin {
       // Drop any previous trace cache key without triggering Router's 3-step
       // empty-key normalization, and reload the bundled fixture on refresh.
       if (typeof window !== 'undefined' && window.location.hash.includes('local_cache_key=')) {
-        window.history.replaceState(null, '', '#!/agentprof');
+        window.history.replaceState(null, '', '#!' + overviewRoute(id));
       }
-      app.navigate(exampleHref('/agentprof', id));
+      app.navigate(exampleHref(overviewRoute(id), id));
     };
     const examples = [
       {...EXAMPLES.claude, base64: CLAUDE_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.codex, base64: CODEX_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.muse, base64: MUSE_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.comparison, base64: COMPARISON_EXAMPLE_TRACE_BASE64},
+      {...EXAMPLES.inference, base64: SGLANG_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.workflow, base64: EXAMPLE_TRACE_BASE64},
     ];
     examples.forEach((example, index) => {
@@ -109,7 +113,7 @@ export default class implements PerfettoPlugin {
     const example = examples.find(candidate => candidate.routeId === exampleId);
     if (example !== undefined) {
       // Clear any old cache key before the startup route handler runs.
-      window.history.replaceState(null, '', exampleHref('/agentprof', example.routeId));
+      window.history.replaceState(null, '', exampleHref(overviewRoute(example.routeId), example.routeId));
       void app.commands.runCommand(example.commandId);
     }
   }

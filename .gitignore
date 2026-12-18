@@ -11,6 +11,7 @@
 !examples/claude-coding/*.pftrace
 !examples/codex-coding/*.pftrace
 !examples/muse-coding/*.pftrace
+!examples/sglang/TP-0.pftrace
 *.perfetto-trace
 *.pftrace.capture/
 /agentprof-traces/

@@ -1,32 +1,89 @@
-# Agent Profiler
+# <img src="third_party/overlays/perfetto/ui/src/assets/agentprof-icon.svg" width="44" height="44" align="absmiddle" alt=""> Agent Profiler
 
-Agent Profiler uses `agentprof` as its code name and repository identifier.
+Agent Profiler is a holistic profiling and observability toolkit for agentic
+workloads. It’s designed for agents to efficiently investigate complex systems
+and produce visual evidence that makes their findings easy for people to
+understand and verify.
 
-See where the time went in an AI coding agent run.
+[Explore the UI](https://ui.agentprof.dev/) · [Getting started](#getting-started) · [AI analysis skills](#ai-analysis-skills) · [Investigation guide](docs/investigating-agents.md) · [Development](CONTRIBUTING.md)
 
-[Why record traces?](#why-record-a-trace-instead-of-only-reading-a-transcript) · [Getting started](#getting-started) · [Investigation guide](docs/investigating-agents.md) · [Development](CONTRIBUTING.md)
+## Where can we save the most time?
 
-## What is Agent Profiler?
+This is the kind of investigation we want you to be able to hand to an agent:
 
-Agent Profiler is an agent-focused Perfetto UI with Pi, Claude Code, Codex and Muse Code recording
-integrations. Explore turns, provider requests, tool calls, and child-agent
-launches on a timeline.
+> Take a holistic look at the agent workloads in these traces. Rank the best
+> opportunities to reduce end-to-end latency. For each one, explain what to
+> change, how much time it could save, and what evidence supports that estimate.
+>
+> Write a static HTML report I can verify. Use the same Perfetto UI widgets
+> I’d see in the full UI to show the evidence for each key finding. Include
+> deep links to the relevant trace selections so I can explore further.
+> Distinguish what you measured from what you inferred.
 
-The integrations let you:
+## From a user prompt to events inside a GPU kernel
 
-- Group timeline tracks by agent session and inspect overlapping tool calls.
-- Query slow tools, recorded failures, and incomplete operations.
-- Follow agent-written scripts into their nested tool calls.
-- Inspect model response timing and token usage when the harness reports it.
-- Explore context composition over time and follow large additions to tool calls.
-- Inspect child-launch identifiers and recording health.
+Agent Profiler brings agent execution and inference serving together on one
+Perfetto timeline. An agent can query the combined recordings to follow a user
+prompt through tool calls and model turns, then drill into a single request.
+How much context did it use? How long did the server spend processing input
+(prefill) and generating tokens (decode)? Which GPU kernels ran during each
+stage, and what do the recorded events and counters inside those kernels reveal?
 
-[Open the hosted UI](https://ui.agentprof.dev/) to explore the harness examples
-or load your recordings, or build the offline native
-[iPhone and iPad app](ios/README.md) to open `.pftrace` recordings directly from
-Files, AirDrop, or the Share Sheet on iOS. Captured subagent sessions appear within their primary
-session. Multiple files can be opened together with clock alignment from the
-recorded snapshots.
+> **Note:** The combined timeline and analysis are available today. Guided
+> drill-down across layers in the UI is still a work in progress.
+
+The goal is to find improvements you’d miss by profiling one layer in isolation.
+Suppose an agent sends the same long prefix on every turn. The harness can show
+repeated input tokens, but not whether the inference server reused cached work.
+A GPU profile can show expensive input processing, but not why the agent sent
+that input. Together, those observations help you decide whether to trim the
+context, improve cache reuse, or optimize a kernel.
+
+### What the evidence looks like
+
+**What happened after the prompt?** Expand a turn in **Recorded turns** to see
+how model responses and tool calls fit together on a simplified timeline.
+
+![Expanded Claude Code turn showing model responses and tool calls on a timeline](docs/images/recorded-turns.png)
+
+**Where did the time go?** In this [Claude Code run](examples/claude-coding/README.md),
+model responses alone account for 21.15 of 21.75 seconds of measured activity.
+Tool definitions make up 58% of the measured context. That suggests a test:
+would sending fewer definitions speed up responses without hurting task quality?
+
+![Claude Code activity split and context composition](docs/images/agent-overview.png)
+
+**Would faster scheduling reduce inference latency?** In this [SGLang
+recording](examples/sglang/README.md), GPU kernels overlap with annotated
+functions for 69.70 ms of a 74.97 ms window. Before optimizing a long scheduler
+call, check whether it delays the next batch or runs alongside GPU work.
+
+![Expanded recording timeline showing SGLang scheduler calls and CUDA graph replays alongside GPU activity](docs/images/pytorch-overview.png)
+
+**Which kernel is worth investigating first?** On this RTX 4070, one Marlin
+kernel accounts for 71.2% of total kernel time across 768 launches. The mean
+of 65.85 µs hides a wide range: launch #2 took 19.42 µs and #3 took 140.1 µs.
+Follow each launch into the timeline to see what work it was doing.
+
+![Accelerator tab showing the top Marlin kernel and the first ten launch durations](docs/images/sglang-kernels.png)
+
+To follow along in the [UI](https://ui.agentprof.dev/), choose **More options →
+Open inference serving example**. In **Summary**, select **Show 8 functions**.
+In **Accelerator**, expand **Device kernels**, the top kernel, and its
+**Launch instances**.
+
+## Explore a recording
+
+Use the [Perfetto skill](#ai-analysis-skills) to investigate Pi, Claude Code,
+Codex, and Muse Code recordings alongside GPU-accelerated inference workloads
+such as SGLang. The [PyTorch workflows](ai/skills/org.pytorch/workflows/pytorch/investigate_pytorch_span.md)
+cover operators, GPU kernels, and accelerator utilization.
+
+[Open the hosted UI](https://ui.agentprof.dev/) to try a harness example or
+load your own recordings. Captured subagent sessions appear within their primary
+session. Open multiple files together to align their clocks using recorded
+snapshots. For offline use, build the native [iPhone and iPad app](ios/README.md)
+and open `.pftrace` recordings from Files, AirDrop, or the Share Sheet.
 
 ## AI analysis skills
 
@@ -51,9 +108,7 @@ existing installation and replace it only deliberately; other installed skills
 should remain untouched. The `dev.agentprof` name identifies the source overlay,
 not the installed skill. The archive does not contain a marketplace installer.
 
-For example, ask your agent: “Use the Perfetto skill to investigate the slowest
-turns in this AgentProf trace. Report measurement coverage and do not quote tool
-arguments or prompts.” Review trace contents before sharing them; the skills do
+Review trace contents before sharing them; the skills do
 not upload recordings or call a model to generate test traces.
 
 ## Why record a trace instead of only reading a transcript?
@@ -223,7 +278,9 @@ npm run trace:example
 This updates `artifacts/examples/agentprof-example.pftrace`,
 `artifacts/examples/agentprof-comparison-example.pftrace`,
 `artifacts/examples/agentprof-claude-example.pftrace`,
-`artifacts/examples/agentprof-codex-example.pftrace`, and their UI bundles.
+`artifacts/examples/agentprof-codex-example.pftrace`,
+`artifacts/examples/agentprof-muse-example.pftrace`,
+`artifacts/examples/agentprof-sglang-example.pftrace`, and their UI bundles.
 The earlier CI audit is retained as an offline fixture at
 `artifacts/examples/agentprof-codemode-example.pftrace`.
 The original recordings, task, prompt, and provenance are in
@@ -254,7 +311,9 @@ the [investigation guide](docs/investigating-agents.md).
 ## How it works
 
 ```text
-Harness recording plugin/extension -> Perfetto trace on disk -> Agent Profiler UI
+                                             ┌─ Agent: Perfetto skill + SQL
+Harness integration → Perfetto trace on disk ┤
+                                             └─ Human: Agent Profiler UI
 ```
 
 The harness integrations record events and available measurements. Perfetto
