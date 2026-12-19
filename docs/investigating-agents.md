@@ -60,8 +60,16 @@ fallback; ambiguous/background work remains available in the full timeline.
 
 ## Follow a model response into GPU work
 
-Open the harness and SGLang Kineto traces together. In **More options → Query
-(SQL)**, use the [coverage query](../ai/skills/dev.agentprof/workflows/agentprof/investigate_agent_run.md#follow-a-model-call-into-sglang)
+Open the harness and SGLang Kineto traces together. In **Turns → Recorded turns**,
+expand a turn, then choose **Inference** below a model response. This control
+appears only when the trace contains SGLang request metadata. A matched request
+shows server token counts and recorded steps. The capture may cover only part
+of the request. **CPU step** selects the host slice. Expand **linked kernels**
+to compare individual GPU durations, longest first. The bars are relative to
+the longest linked kernel in that step. **Launch** and **Kernel** select the
+corresponding CPU and GPU events in the timeline.
+
+For programmatic analysis or **More options → Query (SQL)**, use the [coverage query](../ai/skills/dev.agentprof/workflows/agentprof/investigate_agent_run.md#follow-a-model-call-into-sglang)
 to find a matched assistant message. Then replace `19` below with its `message_id`:
 
 ```sql

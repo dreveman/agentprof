@@ -9,12 +9,14 @@ import {navigate} from "./navigation";
 import {toolDescription} from "./tool_description";
 import {modelDisplayName} from "./model_display";
 import {intervalPosition, nanoseconds, turnDuration} from "./turns_timeline";
+import {InferenceView} from "./inference_view";
 import "./turns_view.scss";
 
 type Row = Record<string, SqlValue>;
 interface Attrs {
   trace: Trace;
   rows: Row[];
+  read: (sql: string) => Promise<Row[]>;
   loader: OverviewLoader<Row>;
   clockAligned: boolean;
   systemByPrompt?: Map<number, Row>;
@@ -87,7 +89,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
     );
   }
 
-  private events(row: Row, {trace, loader, clockAligned, systemByPrompt}: Attrs) {
+  private events(row: Row, {trace, loader, clockAligned, systemByPrompt, read}: Attrs) {
     const id = number(row.prompt_id);
     const state = loader.turnDetails.get(id);
     if (state?.error) {
@@ -208,6 +210,10 @@ export class TurnsView implements m.ClassComponent<Attrs> {
           "span.ap-turn-event-duration",
           missing ? "Incomplete / unknown" : turnDuration(duration),
         ),
+        model && number(event.has_inference) > 0 && m(InferenceView, {
+          target: {messageId: number(event.id)}, read,
+          select: (sliceId: number) => this.select(trace, sliceId),
+        }),
       );
     });
     return m(

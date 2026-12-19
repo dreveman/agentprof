@@ -1490,7 +1490,7 @@ export class Overview implements m.ClassComponent<Attrs> {
                 ? new Map(this.data.system_turns.rows.map(r => [number(r.prompt_id), r]))
                 : undefined;
               return rows.length > 0 && this.loader ?
-                m(TurnsView, {trace, rows, loader: this.loader, clockAligned: aligned, systemByPrompt}) :
+                m(TurnsView, {trace, rows, read: (sql: string) => this.readRows(sql), loader: this.loader, clockAligned: aligned, systemByPrompt}) :
                 m('p.ap-muted', 'No prompt-level interaction boundaries were retained. Recorded model responses and the full timeline remain available.');
             }, true)),
           this.section('turn_unassigned', ([row]) => row && number(row.events) > 0 &&

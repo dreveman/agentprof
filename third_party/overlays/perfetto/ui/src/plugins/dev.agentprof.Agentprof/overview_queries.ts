@@ -83,7 +83,35 @@ export function turnsPageQuery(offset = 0, profileId?: number): string {
 export function turnEventsQuery(promptId: number): string {
   validId(promptId);
   return `INCLUDE PERFETTO MODULE dev.agentprof.turns;
-    SELECT * FROM dev_agentprof_turn_waterfall(${promptId}, ${TURN_EVENT_LIMIT})`;
+    SELECT *, EXISTS(SELECT 1 FROM metadata WHERE name = 'trace_attribute.sglang_requests') AS has_inference
+    FROM dev_agentprof_turn_waterfall(${promptId}, ${TURN_EVENT_LIMIT})`;
+}
+
+export const INFERENCE_PAGE_SIZE = 10;
+
+export function inferenceStepsQuery(messageId: number, offset: number): string {
+  validId(messageId);
+  validId(offset);
+  return `INCLUDE PERFETTO MODULE dev.agentprof.inference;
+    SELECT c.match_status, r.prompt_tokens, r.completion_tokens,
+      s.forward_id, s.stage, s.batch_size, s.query_tokens, s.kv_tokens, s.step_id,
+      count(s.forward_id) OVER () AS total,
+      (SELECT count(*) FROM dev_agentprof_inference_kernels k WHERE k.step_id = s.step_id) AS kernels
+    FROM dev_agentprof_inference_calls c
+    LEFT JOIN dev_agentprof_inference_requests r USING (file_id, rid)
+    LEFT JOIN dev_agentprof_inference_steps s USING (file_id, rid)
+    WHERE c.message_id = ${messageId}
+    ORDER BY s.forward_id LIMIT ${INFERENCE_PAGE_SIZE} OFFSET ${offset}`;
+}
+
+export function inferenceKernelsQuery(stepId: number, offset: number): string {
+  validId(stepId);
+  validId(offset);
+  return `INCLUDE PERFETTO MODULE dev.agentprof.inference;
+    SELECT kernel_id, kernel_name, launch_id, dur, max(dur) OVER () AS longest,
+      count(*) OVER () AS total
+    FROM dev_agentprof_inference_kernels WHERE step_id = ${stepId}
+    ORDER BY dur DESC, kernel_id LIMIT ${INFERENCE_PAGE_SIZE} OFFSET ${offset}`;
 }
 
 export const DETECT_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.captures;

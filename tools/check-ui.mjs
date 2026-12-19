@@ -1360,6 +1360,28 @@ try {
   await page.locator('.pf-pytorch-overview__actions').getByRole('button', {name: 'Close timeline'}).click();
   await page.waitForURL(/#!\/pytorch/);
 
+  // The combined fixture joins one synthetic response to the public SGLang
+  // capture. The remaining responses must not inherit its GPU activity.
+  await page.locator('input.trace_file').setInputFiles(resolve('artifacts/examples/inference-test.tar'));
+  await page.locator('.ap-banner').filter({hasText: 'inference-test.tar'}).waitFor();
+  await page.waitForURL(/#!\/agentprof/);
+  await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Turns', {exact: true}).click();
+  await page.getByRole('button', {name: /^Expand turn /}).first().click();
+  const inference = page.getByRole('button', {name: 'Inference', exact: true});
+  await inference.first().click();
+  await page.getByText(/No matching SGLang request/).waitFor();
+  await inference.nth(1).click();
+  await page.getByText('4 recorded steps', {exact: true}).waitFor();
+  const step = page.locator('.ap-inference-step').first();
+  await step.getByRole('button', {name: '798 linked kernels'}).click();
+  await step.getByRole('button', {name: 'Next', exact: true}).click();
+  await step.getByText('11–20 of 798', {exact: true}).waitFor();
+  const kernel = step.locator('.ap-inference-kernel').first();
+  const kernelId = Number((await kernel.locator('.ap-muted').innerText()).slice(1));
+  await kernel.getByRole('button', {name: 'Kernel', exact: true}).click();
+  await page.waitForFunction(id => window.app.trace.selection.selection.kind === 'track_event' &&
+    window.app.trace.selection.selection.eventId === id, kernelId);
+
   assert.deepEqual(errors, [], 'Browser reported JavaScript errors');
   console.log('PASS browser: real harness examples, recorded-file merge, overview, reload, model/tool drill-down, file import, narrow layout, session summaries, native process labels, context composition and filters across four harnesses, timeline links and older trace fallback');
 } catch (error) {
