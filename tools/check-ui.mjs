@@ -1236,7 +1236,7 @@ try {
   await iosPage.goto('http://127.0.0.1:10000/?testing=1');
   await iosPage.getByRole('heading', {name: 'Open agent recordings', exact: true}).waitFor();
   assert.equal(await iosPage.locator('.ap-home__shortcuts').count(), 0, 'Touch/iOS hides desktop shortcuts');
-  assert.equal(await iosPage.locator('.ap-home__example').count(), 6, 'iOS home lists all bundled examples directly');
+  assert.equal(await iosPage.locator('.ap-home__example').count(), 7, 'iOS home lists all bundled examples directly');
   assert.equal(await iosPage.locator('details.ap-home__cli-details').evaluate(el => el.open), false);
   await iosPage.locator('.ap-home__recent-open').first().click();
   assert.deepEqual(await iosPage.evaluate(() => window.__iosState.openedRecent), ['ios-1']);
@@ -1359,6 +1359,45 @@ try {
   await page.getByText('aten::mm', {exact: true}).first().waitFor();
   await page.locator('.pf-pytorch-overview__actions').getByRole('button', {name: 'Close timeline'}).click();
   await page.waitForURL(/#!\/pytorch/);
+
+  // The combined example captures inference for only the second response.
+  await more();
+  await page.getByRole('button', {name: 'Open end-to-end inference example'}).click();
+  await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=pi-gemma/);
+  await page.reload();
+  await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
+  await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=pi-gemma/);
+  const hybridTabs = page.locator('.ap-tabs .pf-tab-strip__tab-title');
+  for (const label of ['Functions', 'Operators', 'Tensors', 'Accelerator']) {
+    await hybridTabs.getByText(label, {exact: true}).waitFor();
+  }
+  const profileTitle = await page.locator('#agentprof-profile').innerText();
+  await hybridTabs.getByText('Functions', {exact: true}).click();
+  await page.waitForURL(/#!\/agentprof\/functions/);
+  await page.getByRole('heading', {name: 'Recorded functions', exact: true}).waitFor();
+  await hybridTabs.getByText('Accelerator', {exact: true}).click();
+  await page.waitForURL(/#!\/agentprof\/accelerator/);
+  await page.getByText('Device kernels', {exact: true}).first().waitFor();
+  assert.equal(await page.locator('#agentprof-profile').innerText(), profileTitle);
+  assert.equal(await page.locator('.pf-pytorch-overview__header').count(), 0);
+  assert.equal(await page.locator('.ap-toolbar-actions').getByRole('button', {name: 'Open timeline'}).count(), 1);
+  await hybridTabs.getByText('Turns', {exact: true}).click();
+  await page.waitForURL(/#!\/agentprof\/turns/);
+  await page.getByRole('button', {name: /^Expand turn /}).first().click();
+  const inference = page.getByRole('button', {name: 'Inference', exact: true});
+  await inference.first().click();
+  await page.getByText(/No matching SGLang request/).waitFor();
+  await inference.nth(1).click();
+  await page.locator('.ap-inference-metric').filter({hasText: 'Recorded steps'}).getByText('4', {exact: true}).waitFor();
+  const step = page.locator('.ap-inference-step').first();
+  await step.getByRole('button', {name: '798 linked kernels'}).click();
+  await step.getByRole('button', {name: 'Next', exact: true}).click();
+  await step.getByText('11–20 of 798', {exact: true}).waitFor();
+  const kernel = step.locator('.ap-inference-kernel').first();
+  const kernelId = Number((await kernel.locator('.ap-muted').innerText()).slice(1));
+  await kernel.getByRole('button', {name: 'Kernel', exact: true}).click();
+  await page.waitForFunction(id => window.app.trace.selection.selection.kind === 'track_event' &&
+    window.app.trace.selection.selection.eventId === id, kernelId);
 
   assert.deepEqual(errors, [], 'Browser reported JavaScript errors');
   console.log('PASS browser: real harness examples, recorded-file merge, overview, reload, model/tool drill-down, file import, narrow layout, session summaries, native process labels, context composition and filters across four harnesses, timeline links and older trace fallback');

@@ -58,6 +58,49 @@ not the capture end or the time until the next prompt. Unattributed gaps are not
 assumed waiting. Recordings without prompt boundaries retain a model-response
 fallback; ambiguous/background work remains available in the full timeline.
 
+## Follow a model response into GPU work
+
+Open the harness and SGLang Kineto traces together or choose **More options →
+Open end-to-end inference example**. When a request from the selected agent or
+one of its subagents links to a PyTorch profiling window, **Functions**,
+**Operators**, **Tensors**, and **Accelerator** appear alongside **Turns** as
+their data is available. Switching tabs keeps the same agent profile and
+timeline layout. These tabs cover the linked window, including any other work
+in it. If several windows are linked, use **Profiling window** to switch
+between them. A recording loaded alongside an agent with no matching request
+does not contribute tabs to that agent.
+
+In **Turns → Recorded turns**,
+expand a turn, then choose **Inference** below a model response. This control
+appears only when the trace contains SGLang request metadata. A matched request
+shows server token counts and recorded steps. The capture may cover only part
+of the request. **CPU step** selects the host slice. Expand **linked kernels**
+to compare individual GPU durations, longest first. The bars are relative to
+the longest linked kernel in that step. **Launch** and **Kernel** select the
+corresponding CPU and GPU events in the timeline.
+
+For programmatic analysis or **More options → Query (SQL)**, use the [coverage query](../ai/skills/dev.agentprof/workflows/agentprof/investigate_agent_run.md#follow-a-model-call-into-sglang)
+to find a matched assistant message. Then replace `19` below with its `message_id`:
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.inference;
+SELECT s.forward_id, s.stage, s.batch_size, s.step_id, s.graph_key,
+       k.launch_id, k.kernel_id, k.kernel_name, k.ts, k.dur
+FROM dev_agentprof_inference_calls c
+JOIN dev_agentprof_inference_steps s USING (file_id, rid)
+LEFT JOIN dev_agentprof_inference_kernels k USING (step_id)
+WHERE c.message_id = 19
+ORDER BY s.forward_id, k.ts LIMIT 100;
+```
+
+The `step_id`, `launch_id` and `kernel_id` values are Perfetto slice IDs. For
+PyTorch analysis, join `kernel_id` to `org_pytorch_kernel_instances.id` after
+including `org.pytorch.kernels`. The kernel may run after the CPU step ends.
+These are batch-level associations, not measurements of exclusive request cost.
+A missing link means insufficient evidence, not zero work. In particular, if
+multiple recordings reuse a forward ID on the same machine, the request still
+shows its recorded membership but the ambiguous step slice is left unlinked.
+
 ## Find where the time went
 
 Start with the run's wall-clock interval. Locate the longest model requests

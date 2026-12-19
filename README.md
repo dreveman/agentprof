@@ -29,9 +29,6 @@ How much context did it use? How long did the server spend processing input
 (prefill) and generating tokens (decode)? Which GPU kernels ran during each
 stage, and what do the recorded events and counters inside those kernels reveal?
 
-> **Note:** The combined timeline and analysis are available today. Guided
-> drill-down across layers in the UI is still a work in progress.
-
 The goal is to find improvements you’d miss by profiling one layer in isolation.
 Suppose an agent sends the same long prefix on every turn. The harness can show
 repeated input tokens, but not whether the inference server reused cached work.
@@ -39,7 +36,27 @@ A GPU profile can show expensive input processing, but not why the agent sent
 that input. Together, those observations help you decide whether to trim the
 context, improve cache reuse, or optimize a kernel.
 
-### What the evidence looks like
+### Follow a model response to the GPU
+
+In the [UI](https://ui.agentprof.dev/), choose **More options → Open end-to-end
+inference example**. In this [Pi session running Gemma on SGLang](examples/pi-gemma/README.md),
+Pi makes two model calls with a tool call in between. Only the second response
+has a matching inference recording.
+
+In **Turns**, expand the recorded turn and select **Inference** below the
+second response. The server reports 22 completion tokens, but the recording
+covers only four decode steps. Expand **798 linked kernels** under a step, then
+select **Launch** or **Kernel** to check when the CPU submitted the work and
+when the GPU executed it.
+
+![A Pi model response expanded to show SGLang decode steps and linked GPU kernel launches](docs/images/pi-gemma-inference.png)
+
+Stay in the same agent profile and select **Accelerator** to see the whole
+linked profiling window. Of its 3,240 kernels, 3,192 link to those four steps.
+The remaining 48 are visible in the window, but the trace doesn’t establish
+that they belong to this request.
+
+### More examples of performance evidence
 
 **What happened after the prompt?** Expand a turn in **Recorded turns** to see
 how model responses and tool calls fit together on a simplified timeline.
@@ -65,14 +82,21 @@ kernel accounts for 71.2% of total kernel time across 768 launches. The mean
 of 65.85 µs hides a wide range: launch #2 took 19.42 µs and #3 took 140.1 µs.
 Follow each launch into the timeline to see what work it was doing.
 
-![Accelerator tab showing the top Marlin kernel and the first ten launch durations](docs/images/sglang-kernels.png)
+![NVIDIA GeForce RTX 4070 accelerator overview with the Marlin kernel, launch #3, and its Launch Statistics expanded](docs/images/sglang-kernels.png)
 
 To follow along in the [UI](https://ui.agentprof.dev/), choose **More options →
 Open inference serving example**. In **Summary**, select **Show 8 functions**.
-In **Accelerator**, expand **Device kernels**, the top kernel, and its
-**Launch instances**.
+In **Accelerator**, expand **Device kernels**, the top Marlin kernel, and
+**Launch instances**. Expand launch **#3** and open **Launch Statistics** to
+see its grid dimensions, block size, and register use.
 
 ## Explore a recording
+
+When a model request links an agent or one of its subagents to a PyTorch
+profiling window, **Functions**, **Operators**, **Tensors**, and **Accelerator**
+appear alongside the agent tabs as their data is available. See the
+[drill-down guide](docs/investigating-agents.md#follow-a-model-response-into-gpu-work)
+for the SQL behind the links.
 
 Use the [Perfetto skill](#ai-analysis-skills) to investigate Pi, Claude Code,
 Codex, and Muse Code recordings alongside GPU-accelerated inference workloads
@@ -280,7 +304,8 @@ This updates `artifacts/examples/agentprof-example.pftrace`,
 `artifacts/examples/agentprof-claude-example.pftrace`,
 `artifacts/examples/agentprof-codex-example.pftrace`,
 `artifacts/examples/agentprof-muse-example.pftrace`,
-`artifacts/examples/agentprof-sglang-example.pftrace`, and their UI bundles.
+`artifacts/examples/agentprof-sglang-example.pftrace`,
+`artifacts/examples/agentprof-pi-gemma-example.pftrace`, and their UI bundles.
 The earlier CI audit is retained as an offline fixture at
 `artifacts/examples/agentprof-codemode-example.pftrace`.
 The original recordings, task, prompt, and provenance are in

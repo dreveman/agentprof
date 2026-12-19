@@ -135,6 +135,40 @@ responses and tools instead.
 - Before/after or harness comparisons: [compare runs]($SKILL_ROOT/workflows/agentprof/compare_agent_runs.md).
 - Recorded CPU/memory samples and companion Linux system traces (CPU scheduling, child processes, host stats): [runtime resources]($SKILL_ROOT/workflows/agentprof/correlate_runtime_resources.md).
 
+### Follow a model call into SGLang
+
+For combined harness and SGLang/Kineto recordings, start with all assistant
+messages, including ones with no matching server evidence:
+
+```sh
+trace_processor query --remote SESSION "
+  INCLUDE PERFETTO MODULE dev.agentprof.turns;
+  INCLUDE PERFETTO MODULE dev.agentprof.inference;
+  SELECT c.capture_id, t.prompt_id, c.message_id, c.match_status,
+         r.completion_tokens, s.stage, s.batch_size,
+         count(DISTINCT s.forward_id) AS recorded_steps,
+         count(DISTINCT s.step_id) AS located_steps,
+         count(DISTINCT k.kernel_id) AS linked_kernels
+  FROM dev_agentprof_inference_calls c
+  LEFT JOIN dev_agentprof_turn_events t ON t.id = c.message_id
+  LEFT JOIN dev_agentprof_inference_requests r USING (file_id, rid)
+  LEFT JOIN dev_agentprof_inference_steps s USING (file_id, rid)
+  LEFT JOIN dev_agentprof_inference_kernels k USING (step_id)
+  GROUP BY c.message_id, s.stage, s.batch_size
+  ORDER BY c.message_id, s.stage, s.batch_size LIMIT 100;"
+```
+
+`request_id` and `response_id` are exact match methods. Do not infer a link
+for `unmatched` or `ambiguous` messages from time overlap. Compare server usage
+with captured stages to flag partial coverage; step counts are not token counts.
+For a selected message, inspect `s.forward_id`, `s.query_tokens`, `s.kv_tokens`,
+`s.graph_key`, and `s.step_id`. A missing step slice prevents GPU attribution.
+`k.launch_id` is the host launch inside the step on the same thread; a recorded
+flow connects it to `k.kernel_id` on the GPU, possibly after the host step ends.
+Use these slice IDs for timeline verification. Batched requests share the same
+step and kernels: never charge each request the full duration or sum across
+members. Unlinked kernels are not evidence of idle time.
+
 ## Reporting and privacy
 
 Save the evidence report following the shared Perfetto router. Include trace and

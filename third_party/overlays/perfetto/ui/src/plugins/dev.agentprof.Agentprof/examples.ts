@@ -36,6 +36,15 @@ export const EXAMPLES = {
     metadata: 'Pi and Claude Code · Anthropic Haiku 4.5 · Thinking off · 2 sessions',
     icon: 'compare_arrows',
   },
+  endToEnd: {
+    routeId: 'pi-gemma',
+    commandId: 'dev.agentprof.Agentprof.OpenEndToEndExample',
+    title: 'Open end-to-end inference example',
+    traceName: 'pi-gemma-combined',
+    description: 'Follow a Pi model response through SGLang decode steps to GPU kernels.',
+    metadata: 'Pi · Gemma 4 12B AWQ · SGLang · NVIDIA GeForce RTX 4070',
+    icon: 'account_tree',
+  },
   inference: {
     routeId: 'sglang',
     commandId: 'dev.agentprof.Agentprof.OpenInferenceExample',

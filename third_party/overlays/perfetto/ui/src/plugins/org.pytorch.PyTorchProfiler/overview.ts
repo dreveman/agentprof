@@ -73,6 +73,7 @@ import {
   setLoadTimingsLabel,
   setLoadTimingsVisible,
   setOverviewCollapsed,
+  traceHref,
 } from './navigation';
 import {
   CustomTabView,
@@ -138,6 +139,7 @@ interface OverviewAttrs {
   readonly spans?: ReadonlyArray<ProfilerSpan>;
   readonly error?: string;
   readonly subpage?: string;
+  readonly embedded?: {tab: string; select: (tab: string) => void};
 }
 
 const traceSpanCache = new WeakMap<Trace, Map<number, ProfilerSpanData>>();
@@ -287,7 +289,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
     this.ensureProgressTimer(false);
   }
 
-  private updateSpans({trace, spans}: OverviewAttrs) {
+  private updateSpans({trace, spans, embedded}: OverviewAttrs) {
     if (this.trace !== trace) {
       this.trace = trace;
       this.selectedSpanId = undefined;
@@ -311,7 +313,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
       this.bannerFilesExpanded = false;
       this.archiveFiles = [];
       this.requestId++;
-      this.loadArchiveFiles(trace);
+      if (!embedded) this.loadArchiveFiles(trace);
     }
     const firstSpan = spans?.[0];
     if (
@@ -603,11 +605,17 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
     m.redraw();
   }
 
-  view({attrs: {trace, spans, error, subpage}}: m.CVnode<OverviewAttrs>) {
+  view({attrs: {trace, spans, error, subpage, embedded}}: m.CVnode<OverviewAttrs>) {
     const data = this.data;
     const span = spans?.find(
       (candidate) => candidate.id === this.selectedSpanId,
     );
+    if (embedded) {
+      // The agent owns the profile picker, tabs, URL and split-pane controls.
+      return m('.pf-pytorch-overview.pf-pytorch-overview--embedded',
+        m('.pf-pytorch-overview__content',
+          this.renderTab(trace, embedded.tab, embedded.select)));
+    }
     const effectiveSubpage = overviewSubpage(trace, subpage);
     const requested =
       effectiveSubpage === '/kernels'
@@ -775,6 +783,14 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             ),
             m(
               '.pf-pytorch-overview__actions',
+              trace.commands?.hasCommand?.('dev.agentprof.Agentprof.OpenOverview') &&
+                m(Button, {
+                  label: 'Agent turns',
+                  'aria-label': 'Agent turns',
+                  icon: 'arrow_back',
+                  variant: ButtonVariant.Outlined,
+                  onclick: () => trace.navigate(traceHref(trace, '/agentprof/turns')),
+                }),
               data &&
                 span &&
                 ((spans?.length ?? 0) > 1 ||
@@ -856,6 +872,9 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
               ', then select another profile.',
             ),
           this.renderBanner(trace),
+          trace.commands?.hasCommand?.('dev.agentprof.Agentprof.OpenOverview') &&
+            m('p.pf-pytorch-workload__message',
+              'Showing the full PyTorch profile. For individual model requests, open Agent turns.'),
           isLoadTimingsVisible() &&
             data?.loadTimings &&
             this.renderLoadTimingsCard(data.loadTimings, data.totalLoadMs),
@@ -1108,7 +1127,11 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
     );
   }
 
-  private renderTab(trace: Trace, tab: string): m.Children {
+  private renderTab(
+    trace: Trace,
+    tab: string,
+    select = (key: string) => navigate(trace, '/pytorch/' + key),
+  ): m.Children {
     if (isCustomTabKey(tab)) {
       const customTab = getCustomTabStore(trace).getTabByKey(tab);
       if (customTab) {
@@ -1164,12 +1187,12 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
     const inspectFunction = (name: string) => {
       this.expandedFunctions.add(name);
       this.focusedFunction = name;
-      navigate(trace, '/pytorch/functions');
+      select('functions');
     };
     const inspectOperator = (name: string) => {
       this.expandedOperators.add(name);
       this.focusedOperator = name;
-      navigate(trace, '/pytorch/operators');
+      select('operators');
     };
     const inspectKernel = (name: string, deviceId?: number) => {
       const targetDevice =
@@ -1183,7 +1206,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
       this.getExpandedKernels(targetId).add(name);
       this.focusedKernel = name;
       this.focusedKernelDeviceId = targetId;
-      navigate(trace, '/pytorch/accelerator');
+      select('accelerator');
     };
     if (tab === 'ranks') {
       return m(

@@ -65,6 +65,8 @@ export function isSplitSecondaryEnabled(settings?: {
 
 export function traceHref(trace: Trace | undefined, route: string): string {
   if (trace === undefined) return '#!' + route;
+  const example = trace.getCurrentRoute?.()?.args?.agentprof_example;
+  if (example) return '#!' + route + '?agentprof_example=' + encodeURIComponent(example);
   const key =
     trace.getCurrentRoute?.()?.args?.local_cache_key ||
     (trace.traceInfo.cached ? trace.traceInfo.uuid : undefined);

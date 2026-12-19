@@ -63,7 +63,7 @@ if (import.meta.main) {
   const failures: string[] = [];
   for (const file of files) {
     let findings: string[];
-    if (file.endsWith('.pftrace')) {
+    if (file.endsWith('.pftrace') || (file.startsWith('examples/') && file.endsWith('.tar'))) {
       findings = tracePrivacyFindings(readFileSync(file));
       traces++;
     } else if (file.endsWith('example_trace.ts')) {
