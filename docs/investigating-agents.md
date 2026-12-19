@@ -60,7 +60,13 @@ fallback; ambiguous/background work remains available in the full timeline.
 
 ## Follow a model response into GPU work
 
-Open the harness and SGLang Kineto traces together. In **Turns → Recorded turns**,
+Open the harness and SGLang Kineto traces together or choose **More options →
+Open end-to-end inference example**. With a PyTorch profile, the agent tab bar
+also offers **Functions**, **Operators**, **Tensors**, and **Accelerator** when
+the corresponding data is present. These open the native full-profile views.
+Choose **Agent turns** to return to request-level analysis.
+
+In **Turns → Recorded turns**,
 expand a turn, then choose **Inference** below a model response. This control
 appears only when the trace contains SGLang request metadata. A matched request
 shows server token counts and recorded steps. The capture may cover only part

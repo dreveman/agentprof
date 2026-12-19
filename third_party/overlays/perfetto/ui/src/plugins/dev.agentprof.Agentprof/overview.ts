@@ -485,6 +485,8 @@ export class Overview implements m.ClassComponent<Attrs> {
   private loadTurns?: () => Promise<unknown>;
   private disposed = false;
   private profiles?: Row[];
+  private profilerTabsRequested = false;
+  private profilerTabs: Array<{key: string; title: string; leftIcon: string}> = [];
   private profilesError?: string;
   private selectedProfileId?: number;
   private profilePickerOpen = false;
@@ -1133,7 +1135,33 @@ export class Overview implements m.ClassComponent<Attrs> {
       })));
   }
 
+  // On reload the agent page may mount before PyTorch span discovery finishes.
+  // Wait for its page registration, then check profile coverage just once.
+  private ensureProfilerTabs(trace: Trace) {
+    if (this.profilerTabsRequested ||
+        !trace.commands.hasCommand('org.pytorch.PyTorchProfiler.OpenOverview')) return;
+    this.profilerTabsRequested = true;
+    void this.readRows(`INCLUDE PERFETTO MODULE org.pytorch.spans;
+      SELECT max(operator_calls) AS operators, max(input_calls) AS tensors,
+        max(device_work) AS accelerator,
+        EXISTS(SELECT 1 FROM _org_pytorch_cpu_slices
+          WHERE category = 'user_annotation' AND name NOT GLOB 'ProfilerStep#*') AS functions
+      FROM org_pytorch_span_stats`).then(([coverage]) => {
+      if (this.disposed || !coverage) return;
+      this.profilerTabs = [
+        {key: 'functions', title: 'Functions', leftIcon: 'segment'},
+        {key: 'operators', title: 'Operators', leftIcon: 'functions'},
+        {key: 'tensors', title: 'Tensors', leftIcon: 'view_array'},
+        {key: 'accelerator', title: 'Accelerator', leftIcon: 'developer_board'},
+      ].filter(tab => number(coverage[tab.key]) > 0);
+      m.redraw();
+    }).catch(() => {
+      // An unavailable optional profiler must not prevent harness analysis.
+    });
+  }
+
   view({attrs: {trace, subpage}}: m.CVnode<Attrs>): m.Children {
+    this.ensureProfilerTabs(trace);
     this.trace = trace;
     const effectiveSubpage = overviewSubpage(trace, subpage);
     const subpageChanged = effectiveSubpage !== this.lastSubpage;
@@ -1683,11 +1711,15 @@ export class Overview implements m.ClassComponent<Attrs> {
         this.baselineBar()),
       m(Tabs, {className: 'ap-tabs', activeTabKey: customTab?.key ?? this.tab,
         onTabChange: key => {
-          if (isCustomTabKey(key)) this.selectCustomTab(key); else this.selectTab(key as Tab);
+          if (this.profilerTabs.some(tab => tab.key === key)) {
+            navigate(trace, '/pytorch/' + key);
+          } else if (isCustomTabKey(key)) this.selectCustomTab(key);
+          else this.selectTab(key as Tab);
         },
         tabs: [
           ...tabs.map(([tab, icon]) => ({key: tab, title: tab, leftIcon: icon,
             content: customTab === undefined && tab === this.tab ? content : undefined})),
+          ...this.profilerTabs.map(tab => ({...tab, content: undefined})),
           ...customTabs.map((custom) => ({key: custom.key, title: custom.title, leftIcon: custom.icon,
             closeButton: true, onClose: () => this.closeCustomTab(trace, custom),
             content: customTab?.key === custom.key ? content : undefined})),

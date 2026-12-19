@@ -2,7 +2,6 @@
 // Synthetic fixture: no model calls, credentials, or user content.
 import { mkdir, copyFile, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import {packTar} from './tar.ts';
 import { defaultConfig } from "../packages/pi-tracing/extensions/pi-tracing/config.ts";
 import { Recorder } from "../packages/pi-tracing/extensions/pi-tracing/tracer.ts";
 import { assistantAnnotations } from "../packages/pi-tracing/extensions/pi-tracing/annotations.ts";
@@ -56,8 +55,7 @@ const nextTurn = recorder.beginSlice({cat: "agent", trackUuid: tracks.sessionUui
   annotations: {"kind": "turn", "index": 1}})!;
 recorder.recordContextTokens(260, at(1500));
 const secondResponse = recorder.beginSlice({cat: "llm", trackUuid: tracks.responseUuid, name: "response", tNs: at(1500),
-  // Test-only join to the published SGLang fixture; these are independent runs.
-  annotations: {kind: 'assistant-message', request_id: 'pftrace-stream-4df40fc1a5274647bcb5cda3b2f68a84'}})!;
+  annotations: {"kind": "assistant-message"}})!;
 recorder.emitEnd(secondResponse, assistantAnnotations({model: "opus-5", provider: "synthetic", stopReason: "toolUse",
     usage: {input: 180, output: 45, cacheRead: 80}},
   {startNs: at(1500), firstUpdateNs: at(1650), updates: 8, bytes: 160}, at(2200)), at(2200));
@@ -93,10 +91,6 @@ const manifest = await recorder.stop("example");
 if (!manifest || manifest.shutdownTruncated) throw new Error("Example trace did not finalize");
 const path = resolve(outDir, "synthetic.pftrace");
 await copyFile(manifest.path, path);
-await writeFile(resolve(outDir, 'inference-test.tar'), packTar([
-  {name: 'synthetic.pftrace', bytes: await readFile(path)},
-  {name: 'sglang.pftrace', bytes: await readFile('examples/sglang/TP-0.pftrace')},
-]));
 // A separate fixture with a source clock that has no snapshot exercises the
 // import-error indicator and its details page without changing the main example.
 const badClock = buildTracePacket({seqId: 0x7ffffffe, machineId: 101,

@@ -11,6 +11,10 @@ interface Attrs {
   target: {messageId: number} | {stepId: number; count: number};
 }
 
+function metric(label: string, value: SqlValue | undefined) {
+  return m('.ap-inference-metric', m('.ap-label', label), m('strong', String(value ?? '—')));
+}
+
 function link(label: string, id: SqlValue | undefined, select: Attrs['select']) {
   if (id === null || id === undefined) return undefined;
   return m(Button, {
@@ -60,11 +64,13 @@ export class InferenceView implements m.ClassComponent<Attrs> {
     }
     return [
       m('.ap-inference-summary',
-        m('strong', 'SGLang'),
-        m('span', `Matched by ${first.match_status === 'request_id' ? 'request' : 'response'} ID`),
-        m('span', `${first.prompt_tokens ?? '—'} prompt tokens`),
-        m('span', `${first.completion_tokens ?? '—'} completion tokens`),
-        m('span', `${first.total} recorded steps`),
+        m('strong', 'SGLang inference'),
+        m('span.ap-muted', `Matched by ${first.match_status === 'request_id' ? 'request' : 'response'} ID`),
+      ),
+      m('.ap-inference-metrics',
+        metric('Prompt tokens', first.prompt_tokens),
+        metric('Completion tokens', first.completion_tokens),
+        metric('Recorded steps', first.total),
       ),
       m('p.ap-muted', 'Only captured steps are shown. Kernel work belongs to the whole batch, not exclusively to this request.'),
       rows.filter(row => row.forward_id !== null && row.forward_id !== undefined).map(row =>
@@ -86,7 +92,8 @@ export class InferenceView implements m.ClassComponent<Attrs> {
 
   private kernels(rows: Row[], select: Attrs['select']) {
     return [
-      m('p.ap-muted', 'Longest GPU kernels first. Select a kernel or its host launch in the timeline.'),
+      m('.ap-inference-summary', m('strong', 'Kernel launch instances'),
+        m('span.ap-muted', 'Longest duration first · bars relative to the longest kernel in this step')),
       rows.map(row => m('.ap-inference-kernel', {key: Number(row.kernel_id)},
         m('span.ap-muted', `#${row.kernel_id}`),
         m('span.ap-inference-name', {title: String(row.kernel_name)}, String(row.kernel_name)),

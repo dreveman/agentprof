@@ -47,6 +47,7 @@ import {CLAUDE_EXAMPLE_TRACE_BASE64} from './claude_example_trace';
 import {CODEX_EXAMPLE_TRACE_BASE64} from './codex_example_trace';
 import {MUSE_EXAMPLE_TRACE_BASE64} from './muse_example_trace';
 import {SGLANG_EXAMPLE_TRACE_BASE64} from './sglang_example_trace';
+import {PI_GEMMA_EXAMPLE_TRACE_BASE64} from './pi_gemma_example_trace';
 import {EXAMPLES} from './examples';
 
 export default class implements PerfettoPlugin {
@@ -76,13 +77,14 @@ export default class implements PerfettoPlugin {
       splitSetting.set(true);
     }
     const overviewRoute = (id: string) =>
-      id === EXAMPLES.inference.routeId ? '/pytorch' : '/agentprof';
+      id === EXAMPLES.inference.routeId ? '/pytorch' :
+        id === EXAMPLES.endToEnd.routeId ? '/agentprof/turns' : '/agentprof';
     const openExample = async (id: string, title: string, base64: string) => {
       const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
       const trace = await app.openTraceFromBuffer({
         buffer: bytes.buffer,
         title,
-        fileName: `${title}.pftrace`,
+        fileName: id === EXAMPLES.endToEnd.routeId ? `${title}.tar` : `${title}.pftrace`,
       });
       markExample(trace, id);
       // Drop any previous trace cache key without triggering Router's 3-step
@@ -97,6 +99,7 @@ export default class implements PerfettoPlugin {
       {...EXAMPLES.codex, base64: CODEX_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.muse, base64: MUSE_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.comparison, base64: COMPARISON_EXAMPLE_TRACE_BASE64},
+      {...EXAMPLES.endToEnd, base64: PI_GEMMA_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.inference, base64: SGLANG_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.workflow, base64: EXAMPLE_TRACE_BASE64},
     ];

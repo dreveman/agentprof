@@ -73,6 +73,7 @@ import {
   setLoadTimingsLabel,
   setLoadTimingsVisible,
   setOverviewCollapsed,
+  traceHref,
 } from './navigation';
 import {
   CustomTabView,
@@ -775,6 +776,14 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             ),
             m(
               '.pf-pytorch-overview__actions',
+              trace.commands?.hasCommand?.('dev.agentprof.Agentprof.OpenOverview') &&
+                m(Button, {
+                  label: 'Agent turns',
+                  'aria-label': 'Agent turns',
+                  icon: 'arrow_back',
+                  variant: ButtonVariant.Outlined,
+                  onclick: () => trace.navigate(traceHref(trace, '/agentprof/turns')),
+                }),
               data &&
                 span &&
                 ((spans?.length ?? 0) > 1 ||
@@ -856,6 +865,9 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
               ', then select another profile.',
             ),
           this.renderBanner(trace),
+          trace.commands?.hasCommand?.('dev.agentprof.Agentprof.OpenOverview') &&
+            m('p.pf-pytorch-workload__message',
+              'Showing the full PyTorch profile. For individual model requests, open Agent turns.'),
           isLoadTimingsVisible() &&
             data?.loadTimings &&
             this.renderLoadTimingsCard(data.loadTimings, data.totalLoadMs),

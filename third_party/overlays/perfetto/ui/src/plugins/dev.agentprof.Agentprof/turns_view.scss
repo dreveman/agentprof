@@ -148,10 +148,35 @@
     min-width: 0;
   }
   .ap-inference-body {
-    padding: 8px 12px;
-    border-left: 2px solid var(--ap-turn-model);
-    background: var(--pf-color-background-secondary);
+    padding: 12px;
+    border: 1px solid var(--pf-color-border);
+    border-radius: 5px;
+    background: var(--pf-color-background);
     overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .ap-inference-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    gap: 8px;
+    margin: 10px 0;
+  }
+  .ap-inference-metric {
+    padding: 10px;
+    background: var(--pf-color-background-secondary);
+    border: 1px solid var(--pf-color-border);
+    border-radius: 4px;
+    strong {
+      display: block;
+      margin-top: 4px;
+      font-size: var(--pf-font-size-xl);
+    }
+  }
+  .ap-inference-step > .ap-inference-summary > strong {
+    color: var(--ap-turn-model);
+  }
+  .ap-inference-kernel .ap-muted {
+    min-width: 5ch;
   }
   .ap-inference-step,
   .ap-inference-kernel {

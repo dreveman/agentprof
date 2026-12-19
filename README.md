@@ -74,6 +74,12 @@ In **Accelerator**, expand **Device kernels**, the top kernel, and its
 
 ## Explore a recording
 
+Choose **More options → Open end-to-end inference example** to follow a
+[real Pi session running Gemma on SGLang](examples/pi-gemma/README.md).
+Expand the turn and select **Inference** under the second model response.
+Follow a decode step to its GPU kernels, or open **Accelerator** to compare
+them with the full PyTorch profile.
+
 Use the [Perfetto skill](#ai-analysis-skills) to investigate Pi, Claude Code,
 Codex, and Muse Code recordings alongside GPU-accelerated inference workloads
 such as SGLang. The [PyTorch workflows](ai/skills/org.pytorch/workflows/pytorch/investigate_pytorch_span.md)
@@ -280,7 +286,8 @@ This updates `artifacts/examples/agentprof-example.pftrace`,
 `artifacts/examples/agentprof-claude-example.pftrace`,
 `artifacts/examples/agentprof-codex-example.pftrace`,
 `artifacts/examples/agentprof-muse-example.pftrace`,
-`artifacts/examples/agentprof-sglang-example.pftrace`, and their UI bundles.
+`artifacts/examples/agentprof-sglang-example.pftrace`,
+`artifacts/examples/agentprof-pi-gemma-example.pftrace`, and their UI bundles.
 The earlier CI audit is retained as an offline fixture at
 `artifacts/examples/agentprof-codemode-example.pftrace`.
 The original recordings, task, prompt, and provenance are in

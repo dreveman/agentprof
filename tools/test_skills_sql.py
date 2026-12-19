@@ -111,19 +111,14 @@ class SkillsSqlTest(unittest.TestCase):
         self.assertIn("SKILLS_OK", out, out)
 
     def test_inference_launch_flows_on_real_sglang_trace(self):
-        # Supply only a harness message; metadata, tracks, launches and GPU flows
-        # are from the published example, not a copy of a private combined run.
         out = self.query("""
-          INCLUDE PERFETTO MODULE dev.agentprof.models;
-          DROP TABLE dev_agentprof_messages;
-          CREATE TABLE dev_agentprof_messages AS
-          SELECT 1 AS id, 1 AS capture_id, 'session' AS session, 'model' AS model,
-            json_extract(str_value, '$[0].request_id') AS request_id,
-            json_extract(str_value, '$[0].response_id') AS response_id
-          FROM metadata WHERE name = 'trace_attribute.sglang_requests';
           INCLUDE PERFETTO MODULE dev.agentprof.inference;
           INCLUDE PERFETTO MODULE dev.agentprof.inference;
-          SELECT CASE WHEN count(DISTINCT step_id) = 4 AND count(*) = 3192
+          SELECT CASE WHEN (SELECT count(*) FROM dev_agentprof_inference_calls
+                            WHERE match_status = 'unmatched') = 1
+            AND count(DISTINCT message_id) = 1
+            AND min(forward_id) = 44 AND max(forward_id) = 47
+            AND count(DISTINCT step_id) = 4 AND count(*) = 3192
             AND count(DISTINCT kernel_id) = 3192 AND count(DISTINCT launch_id) = 56
             AND sum(k.ts > s.ts + s.dur) > 0 THEN 'SKILLS_OK' ELSE 'FAILED' END
           FROM dev_agentprof_inference_calls AS c
@@ -131,7 +126,7 @@ class SkillsSqlTest(unittest.TestCase):
           JOIN dev_agentprof_inference_kernels AS k USING (step_id)
           JOIN slice AS s ON s.id = k.step_id
           WHERE match_status = 'request_id' AND stage = 'DECODE' AND batch_size = 1;
-        """, ROOT / 'examples/sglang/TP-0.pftrace')
+        """, ROOT / 'examples/pi-gemma/pi-gemma-combined.tar')
         self.assertIn('SKILLS_OK', out, out)
 
     def test_inference_shared_steps_and_ambiguous_ids(self):
