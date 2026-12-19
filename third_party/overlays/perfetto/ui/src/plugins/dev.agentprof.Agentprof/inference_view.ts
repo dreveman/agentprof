@@ -11,7 +11,8 @@ interface Attrs {
   target: {messageId: number} | {stepId: number; count: number};
 }
 
-function link(label: string, id: SqlValue, select: Attrs['select']) {
+function link(label: string, id: SqlValue | undefined, select: Attrs['select']) {
+  if (id === null || id === undefined) return undefined;
   return m(Button, {
     label, 'aria-label': label, icon: 'open_in_new', variant: ButtonVariant.Minimal,
     onclick: () => select(Number(id)),
@@ -66,16 +67,16 @@ export class InferenceView implements m.ClassComponent<Attrs> {
         m('span', `${first.total} recorded steps`),
       ),
       m('p.ap-muted', 'Only captured steps are shown. Kernel work belongs to the whole batch, not exclusively to this request.'),
-      rows.filter(row => row.forward_id !== null).map(row =>
+      rows.filter(row => row.forward_id !== null && row.forward_id !== undefined).map(row =>
         m('.ap-inference-step', {key: `${row.forward_id}:${row.step_id}`},
           m('.ap-inference-summary',
             m('strong', `${row.stage ?? 'Step'} #${row.forward_id}`),
             m('span', `Batch size ${row.batch_size ?? '—'}`),
             m('span', `Query tokens ${row.query_tokens ?? '—'}`),
             m('span', `KV tokens ${row.kv_tokens ?? '—'}`),
-            row.step_id === null ? 'Step slice unavailable' : link('CPU step', row.step_id, select),
+            link('CPU step', row.step_id, select) ?? 'Step slice unavailable',
           ),
-          row.step_id !== null && (Number(row.kernels) > 0
+          row.step_id !== null && row.step_id !== undefined && (Number(row.kernels) > 0
             ? m(InferenceView, {read, select, target: {stepId: Number(row.step_id), count: Number(row.kernels)}})
             : m('span.ap-muted', 'No GPU kernels linked')),
         ),
