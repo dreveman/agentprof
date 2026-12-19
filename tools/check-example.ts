@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { spawnSync } from "node:child_process";
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import {packTar, unpackTar} from './tar.ts';
 import { Recorder } from "../packages/pi-tracing/extensions/pi-tracing/tracer.ts";
 import { defaultConfig } from "../packages/pi-tracing/extensions/pi-tracing/config.ts";
 import { resolve } from "node:path";
@@ -8,6 +9,7 @@ import assert from 'node:assert/strict';
 import {toolDescription} from '../third_party/overlays/perfetto/ui/src/plugins/dev.agentprof.Agentprof/tool_description.ts';
 import {
   COMMAND_QUERIES,
+  LINKED_SPANS_QUERY,
   OVERVIEW_QUERIES as OVERVIEW_MODULE_QUERIES,
   OVERVIEW_SELECTS as OVERVIEW_QUERIES,
 } from '../third_party/overlays/perfetto/ui/src/plugins/dev.agentprof.Agentprof/overview_queries.ts';
@@ -15,9 +17,9 @@ import {INCLUDE_ALL_MODULES_SQL, STDLIB_PACKAGE_ARG} from './stdlib-sql.ts';
 
 const binary = process.env.PERFETTO_TRACE_PROCESSOR ?? resolve("third_party/src/perfetto/tools/trace_processor");
 const path = resolve("artifacts/examples/synthetic.pftrace");
-function query(sql: string, tracePath = path): string {
+function query(sql: string, tracePath = path, extraArgs: string[] = []): string {
   const normalized = sql.replace(/(?<!debug\.|stress_)\bagentprof_(?!example)/g, 'dev_agentprof_');
-  const result = spawnSync(binary, ['--add-sql-package', STDLIB_PACKAGE_ARG, tracePath, "-Q", normalized], {encoding: "utf8"});
+  const result = spawnSync(binary, ['--add-sql-package', STDLIB_PACKAGE_ARG, ...extraArgs, tracePath, "-Q", normalized], {encoding: "utf8"});
   if (result.error || result.status !== 0) throw new Error(`${result.error ?? "Query failed"}\n${result.stdout}\n${result.stderr}`);
   return result.stdout;
 }
@@ -25,6 +27,17 @@ for (const [name, sql] of Object.entries({...COMMAND_QUERIES, ...OVERVIEW_MODULE
   query(sql);
   console.log(`PASS ${name}`);
 }
+// A shared archive is not itself a link: only the Pi capture whose request
+// occurs in the Kineto metadata should gain PyTorch tabs.
+const mixed = resolve('artifacts/examples/mixed-profiles.tar');
+await writeFile(mixed, packTar([
+  ...unpackTar(await readFile('examples/pi-gemma/pi-gemma-combined.tar')),
+  {name: 'unrelated.pftrace', bytes: await readFile(path)},
+]));
+const coverage = query(LINKED_SPANS_QUERY, mixed,
+  ['--add-sql-package', `${resolve('stdlib/org/pytorch')}@org.pytorch`]);
+assert.equal(coverage.trim().split('\n').length, 2, coverage);
+console.log('PASS only the linked agent profile receives the PyTorch span');
 const SETUP_SQL = INCLUDE_ALL_MODULES_SQL;
 const OVERVIEW_SETUP_SQL = '';
 const result = query(`${SETUP_SQL}

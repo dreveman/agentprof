@@ -30,6 +30,7 @@ import {SliceTrack} from '../../components/tracks/slice_track';
 import {ThreadSliceDetailsPanel} from '../../components/details/thread_slice_details_tab';
 import {SourceDataset} from '../../trace_processor/dataset';
 import {LONG, NUM, NUM_NULL, STR, STR_NULL} from '../../trace_processor/query_result';
+import PyTorchProfilerPlugin from '../org.pytorch.PyTorchProfiler';
 import QueryPagePlugin from '../dev.perfetto.QueryPage';
 import TrackEventPlugin from '../dev.perfetto.TrackEvent';
 import IntellettoPlugin from '../dev.perfetto.Intelletto';
@@ -55,6 +56,7 @@ export default class implements PerfettoPlugin {
   static readonly description = 'Agent timelines and analysis for coding harness recordings';
   static readonly dependencies = [
     QueryPagePlugin,
+    PyTorchProfilerPlugin,
     TrackEventPlugin,
     IntellettoPlugin,
     ProcessThreadGroupsPlugin,

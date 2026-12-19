@@ -1365,14 +1365,23 @@ try {
   await page.getByRole('button', {name: 'Open end-to-end inference example'}).click();
   await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=pi-gemma/);
   await page.reload();
+  await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
+  await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=pi-gemma/);
   const hybridTabs = page.locator('.ap-tabs .pf-tab-strip__tab-title');
   for (const label of ['Functions', 'Operators', 'Tensors', 'Accelerator']) {
     await hybridTabs.getByText(label, {exact: true}).waitFor();
   }
+  const profileTitle = await page.locator('#agentprof-profile').innerText();
+  await hybridTabs.getByText('Functions', {exact: true}).click();
+  await page.waitForURL(/#!\/agentprof\/functions/);
+  await page.getByRole('heading', {name: 'Recorded functions', exact: true}).waitFor();
   await hybridTabs.getByText('Accelerator', {exact: true}).click();
-  await page.waitForURL(/#!\/pytorch\/accelerator/);
+  await page.waitForURL(/#!\/agentprof\/accelerator/);
   await page.getByText('Device kernels', {exact: true}).first().waitFor();
-  await page.getByRole('button', {name: 'Agent turns', exact: true}).click();
+  assert.equal(await page.locator('#agentprof-profile').innerText(), profileTitle);
+  assert.equal(await page.locator('.pf-pytorch-overview__header').count(), 0);
+  assert.equal(await page.locator('.ap-toolbar-actions').getByRole('button', {name: 'Open timeline'}).count(), 1);
+  await hybridTabs.getByText('Turns', {exact: true}).click();
   await page.waitForURL(/#!\/agentprof\/turns/);
   await page.getByRole('button', {name: /^Expand turn /}).first().click();
   const inference = page.getByRole('button', {name: 'Inference', exact: true});

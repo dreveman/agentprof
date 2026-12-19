@@ -37,9 +37,17 @@ import {
 } from './overview_data';
 import {PYTORCH_SQL_PACKAGE} from './sql_package';
 
+export {PyTorchOverview, type ProfilerSpan};
+
 export const PYTORCH_OVERVIEW_COMMAND = 'org.pytorch.PyTorchProfiler.OpenOverview';
 
 export default class implements PerfettoPlugin {
+  private loadedSpans: ReadonlyArray<ProfilerSpan> = [];
+
+  get spans(): ReadonlyArray<ProfilerSpan> {
+    return this.loadedSpans;
+  }
+
   static readonly id = 'org.pytorch.PyTorchProfiler';
   static readonly description =
     'Workload overview for PyTorch profiler traces.';
@@ -65,6 +73,7 @@ export default class implements PerfettoPlugin {
       return;
     }
     if (spans.length === 0) return;
+    this.loadedSpans = spans;
 
     setOverviewCollapsed(false);
     setLoadTimingsVisible(false);

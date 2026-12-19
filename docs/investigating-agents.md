@@ -61,10 +61,14 @@ fallback; ambiguous/background work remains available in the full timeline.
 ## Follow a model response into GPU work
 
 Open the harness and SGLang Kineto traces together or choose **More options →
-Open end-to-end inference example**. With a PyTorch profile, the agent tab bar
-also offers **Functions**, **Operators**, **Tensors**, and **Accelerator** when
-the corresponding data is present. These open the native full-profile views.
-Choose **Agent turns** to return to request-level analysis.
+Open end-to-end inference example**. When a request from the selected agent or
+one of its subagents links to a PyTorch profiling window, **Functions**,
+**Operators**, **Tensors**, and **Accelerator** appear alongside **Turns** as
+their data is available. Switching tabs keeps the same agent profile and
+timeline layout. These tabs cover the linked window, including any other work
+in it. If several windows are linked, use **Profiling window** to switch
+between them. A recording loaded alongside an agent with no matching request
+does not contribute tabs to that agent.
 
 In **Turns → Recorded turns**,
 expand a turn, then choose **Inference** below a model response. This control

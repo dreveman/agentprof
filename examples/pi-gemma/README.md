@@ -10,9 +10,9 @@ Choose **More options → Open end-to-end inference example**, or open
    steps (44–47), not the entire request.
 3. Expand **798 linked kernels** under a step. Compare **Launch** on the host
    with **Kernel** on the GPU. GPU execution can outlast its host step.
-4. Open **Accelerator** to inspect the full PyTorch profile. Its 3,240 kernel
-   instances include 48 not attributed to the four steps. **Agent turns**
-   returns to the harness.
+4. Select **Accelerator** in the same agent profile to inspect its linked
+   inference window. Its 3,240 kernel instances include 48 not attributed to
+   the four steps. Select **Turns** to return to individual requests.
 
 This is a real Pi session using a local Gemma 4 12B AWQ model served by SGLang.
 The archive contains the original Pi and Kineto packet streams, losslessly

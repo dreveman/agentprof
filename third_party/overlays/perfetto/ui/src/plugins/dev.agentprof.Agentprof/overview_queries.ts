@@ -87,6 +87,27 @@ export function turnEventsQuery(promptId: number): string {
     FROM dev_agentprof_turn_waterfall(${promptId}, ${TURN_EVENT_LIMIT})`;
 }
 
+// A PyTorch span belongs to an agent profile only through an identified
+// request and a unique step slice. Co-resident traces and time overlap alone
+// are not evidence. Roll child captures up to their selected root profile.
+export const LINKED_SPANS_QUERY = `
+  INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+  INCLUDE PERFETTO MODULE dev.agentprof.inference;
+  INCLUDE PERFETTO MODULE org.pytorch.spans;
+  WITH linked AS (
+    SELECT DISTINCT h.root_capture_id, cpu.span_id
+    FROM dev_agentprof_inference_calls c
+    JOIN dev_agentprof_capture_hierarchy h USING (capture_id)
+    JOIN dev_agentprof_inference_steps s USING (file_id, rid)
+    JOIN _org_pytorch_cpu_slices cpu ON cpu.id = s.step_id
+  )
+  SELECT l.root_capture_id, l.span_id, stats.operator_calls AS operators,
+    stats.input_calls AS tensors, stats.device_work AS accelerator,
+    EXISTS(SELECT 1 FROM _org_pytorch_cpu_slices a WHERE a.span_id = l.span_id
+      AND a.category = 'user_annotation' AND a.name NOT GLOB 'ProfilerStep#*') AS functions
+  FROM linked l JOIN org_pytorch_span_stats stats USING (span_id)
+  ORDER BY l.root_capture_id, l.span_id`;
+
 export const INFERENCE_PAGE_SIZE = 10;
 
 export function inferenceStepsQuery(messageId: number, offset: number): string {

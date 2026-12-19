@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import type {OVERVIEW_QUERIES} from './overview_queries';
 
-export type OverviewTab = 'Summary' | 'Turns' | 'Tools' | 'Sessions' | 'Context' | 'System';
+export type OverviewTab = 'Summary' | 'Turns' | 'Tools' | 'Sessions' | 'Context' | 'System' |
+  'Functions' | 'Operators' | 'Tensors' | 'Accelerator';
 export type OverviewSection = keyof typeof OVERVIEW_QUERIES;
 export interface QueryState<Row> {
   rows?: Row[];
@@ -13,6 +14,8 @@ export interface TurnQueries<Row> {
 }
 
 export const TAB_QUERIES: Record<OverviewTab, readonly OverviewSection[]> = {
+  // The embedded PyTorch component owns these tabs' per-span queries.
+  Functions: [], Operators: [], Tensors: [], Accelerator: [],
   Summary: ['summary', 'headline', 'runs', 'session_activity', 'activity', 'context_latest',
     'models', 'tools', 'concurrency', 'health', 'system_summary', 'system_tool_summary'],
   Turns: ['summary', 'models', 'responses', 'turns', 'turn_unassigned', 'system_summary', 'system_turns'],

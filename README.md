@@ -78,7 +78,7 @@ Choose **More options → Open end-to-end inference example** to follow a
 [real Pi session running Gemma on SGLang](examples/pi-gemma/README.md).
 Expand the turn and select **Inference** under the second model response.
 Follow a decode step to its GPU kernels, or open **Accelerator** to compare
-them with the full PyTorch profile.
+them with the entire linked inference window in the same agent profile.
 
 Use the [Perfetto skill](#ai-analysis-skills) to investigate Pi, Claude Code,
 Codex, and Muse Code recordings alongside GPU-accelerated inference workloads

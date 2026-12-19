@@ -2,6 +2,7 @@
 
 import m from 'mithril';
 import {Button, ButtonVariant} from '../../widgets/button';
+import PyTorchProfilerPlugin, {PyTorchOverview, type ProfilerSpan} from '../org.pytorch.PyTorchProfiler';
 import {Tabs} from '../../widgets/tabs';
 import {Card} from '../../widgets/card';
 import {Callout} from '../../widgets/callout';
@@ -26,6 +27,7 @@ import {
   PROFILES_QUERY,
   overviewQueryFor,
   turnEventsQuery,
+  LINKED_SPANS_QUERY,
   turnsPageQuery,
 } from './overview_queries';
 import {OverviewLoader, type OverviewTab} from './overview_loader';
@@ -55,6 +57,11 @@ type Tab = OverviewTab;
 interface State {rows?: Row[]; error?: string}
 interface Attrs {trace: Trace; loadTurns: () => Promise<unknown>; subpage?: string}
 
+const PROFILER_TABS: [Tab, string][] = [
+  ['Functions', 'segment'], ['Operators', 'functions'],
+  ['Tensors', 'view_array'], ['Accelerator', 'developer_board'],
+];
+
 const SUBPAGE_TABS: Readonly<Record<string, Tab>> = {
   '/summary': 'Summary',
   '/turns': 'Turns',
@@ -62,6 +69,7 @@ const SUBPAGE_TABS: Readonly<Record<string, Tab>> = {
   '/context': 'Context',
   '/sessions': 'Sessions',
   '/system': 'System',
+  ...Object.fromEntries(PROFILER_TABS.map(([tab]) => ['/' + tab.toLowerCase(), tab])),
 };
 
 function tabFromSubpage(subpage?: string): Tab | undefined {
@@ -485,8 +493,8 @@ export class Overview implements m.ClassComponent<Attrs> {
   private loadTurns?: () => Promise<unknown>;
   private disposed = false;
   private profiles?: Row[];
-  private profilerTabsRequested = false;
-  private profilerTabs: Array<{key: string; title: string; leftIcon: string}> = [];
+  private readonly linkedSpans: Array<{root: number; span: ProfilerSpan; coverage: Row}> = [];
+  private selectedSpanId?: number;
   private profilesError?: string;
   private selectedProfileId?: number;
   private profilePickerOpen = false;
@@ -504,6 +512,19 @@ export class Overview implements m.ClassComponent<Attrs> {
   oninit({attrs}: m.Vnode<Attrs>) {
     this.trace = attrs.trace;
     this.loadTurns = attrs.loadTurns;
+    const spans = attrs.trace.plugins.getPlugin(PyTorchProfilerPlugin).spans;
+    if (spans.length) {
+      void this.readRows(LINKED_SPANS_QUERY).then(rows => {
+        if (this.disposed) return;
+        for (const coverage of rows) {
+          const span = spans.find(candidate => candidate.id === number(coverage.span_id));
+          if (span) this.linkedSpans.push({root: number(coverage.root_capture_id), span, coverage});
+        }
+        m.redraw();
+      }).catch(() => {
+        // Optional inference data must not block the agent profile.
+      });
+    }
     const initialSubpage = overviewSubpage(attrs.trace, attrs.subpage);
     this.lastSubpage = initialSubpage;
     const initial = tabFromSubpage(initialSubpage);
@@ -572,6 +593,11 @@ export class Overview implements m.ClassComponent<Attrs> {
 
   private selectProfile(profileId: number | undefined): void {
     if (this.selectedProfileId !== profileId) {
+      if (this.selectedProfileId !== undefined && PROFILER_TABS.some(([tab]) => tab === this.tab) &&
+          !this.linkedSpans.some(item => item.root === profileId && number(item.coverage[this.tab.toLowerCase()]) > 0)) {
+        this.selectTab('Summary');
+      }
+      this.selectedSpanId = undefined;
       this.expandedSessions.clear();
       this.expandedScripts.clear();
       this.tableSorts.clear();
@@ -1135,33 +1161,32 @@ export class Overview implements m.ClassComponent<Attrs> {
       })));
   }
 
-  // On reload the agent page may mount before PyTorch span discovery finishes.
-  // Wait for its page registration, then check profile coverage just once.
-  private ensureProfilerTabs(trace: Trace) {
-    if (this.profilerTabsRequested ||
-        !trace.commands.hasCommand('org.pytorch.PyTorchProfiler.OpenOverview')) return;
-    this.profilerTabsRequested = true;
-    void this.readRows(`INCLUDE PERFETTO MODULE org.pytorch.spans;
-      SELECT max(operator_calls) AS operators, max(input_calls) AS tensors,
-        max(device_work) AS accelerator,
-        EXISTS(SELECT 1 FROM _org_pytorch_cpu_slices
-          WHERE category = 'user_annotation' AND name NOT GLOB 'ProfilerStep#*') AS functions
-      FROM org_pytorch_span_stats`).then(([coverage]) => {
-      if (this.disposed || !coverage) return;
-      this.profilerTabs = [
-        {key: 'functions', title: 'Functions', leftIcon: 'segment'},
-        {key: 'operators', title: 'Operators', leftIcon: 'functions'},
-        {key: 'tensors', title: 'Tensors', leftIcon: 'view_array'},
-        {key: 'accelerator', title: 'Accelerator', leftIcon: 'developer_board'},
-      ].filter(tab => number(coverage[tab.key]) > 0);
-      m.redraw();
-    }).catch(() => {
-      // An unavailable optional profiler must not prevent harness analysis.
-    });
+  private renderProfilerTab(trace: Trace, spans: ProfilerSpan[]): m.Children {
+    const active = spans.find(span => span.id === this.selectedSpanId) ?? spans[0];
+    if (!active) return m('p.ap-muted', 'No linked profiling window for this tab.');
+    return m('.ap-profiler-tab',
+      m('.ap-banner', m(Icon, {icon: 'timer'}),
+        `Linked inference window · ${duration(Number(active.duration) / 1e6)} · Includes all work in this window`),
+      spans.length > 1 && m('label.ap-selector', 'Profiling window ',
+        m('select', {
+          value: String(active.id),
+          onchange: (e: Event) => {this.selectedSpanId = Number((e.target as HTMLSelectElement).value);},
+        }, spans.map(span => m('option', {value: String(span.id)}, `${span.name} #${span.id}`)))),
+      m(PyTorchOverview, {
+        trace,
+        spans: [active],
+        embedded: {
+          tab: this.tab.toLowerCase(),
+          select: (key: string) => {
+            const tab = tabFromSubpage('/' + key);
+            if (tab) this.selectTab(tab);
+          },
+        },
+      }),
+    );
   }
 
   view({attrs: {trace, subpage}}: m.CVnode<Attrs>): m.Children {
-    this.ensureProfilerTabs(trace);
     this.trace = trace;
     const effectiveSubpage = overviewSubpage(trace, subpage);
     const subpageChanged = effectiveSubpage !== this.lastSubpage;
@@ -1196,10 +1221,14 @@ export class Overview implements m.ClassComponent<Attrs> {
     const hasSystemData = number(systemSummary?.has_system_data) === 1;
     const unalignedSystem = number(systemSummary?.unaligned_system_machine) === 1;
     const showSystemTab = hasSystemData || unalignedSystem || this.tab === 'System';
+    const linked = this.linkedSpans.filter(item => item.root === this.selectedProfileId);
+    const profilerTabs = PROFILER_TABS.filter(([tab]) =>
+      linked.some(item => number(item.coverage[tab.toLowerCase()]) > 0));
     const tabs: [Tab, string][] = [
       ['Summary', 'dashboard'], ['Turns', 'forum'],
       ['Tools', 'build'], ['Context', 'data_usage'], ['Sessions', 'account_tree'],
       ...(showSystemTab ? [['System', 'memory'] as [Tab, string]] : []),
+      ...profilerTabs,
     ];
     if (isWideViewport && isOverviewCollapsed()) {
       const expandOverview = () => {
@@ -1335,7 +1364,8 @@ export class Overview implements m.ClassComponent<Attrs> {
         model: value(row.model),
       })),
     });
-    const builtinContent = m('.ap-content',
+    const profilerActive = !customTab && PROFILER_TABS.some(([tab]) => tab === this.tab);
+    const builtinContent = profilerActive ? undefined : m('.ap-content',
         m('h1', this.tab === 'Summary' ? 'What your trace says about agent activity' : this.tab),
         m('p.ap-intro', 'Explore the recorded work, then follow an operation into the timeline.'),
         this.profilesError && m('.ap-error', {role: 'alert'}, `Could not list profiles: ${this.profilesError}`),
@@ -1711,20 +1741,22 @@ export class Overview implements m.ClassComponent<Attrs> {
         this.baselineBar()),
       m(Tabs, {className: 'ap-tabs', activeTabKey: customTab?.key ?? this.tab,
         onTabChange: key => {
-          if (this.profilerTabs.some(tab => tab.key === key)) {
-            navigate(trace, '/pytorch/' + key);
-          } else if (isCustomTabKey(key)) this.selectCustomTab(key);
+          if (isCustomTabKey(key)) this.selectCustomTab(key);
           else this.selectTab(key as Tab);
         },
         tabs: [
           ...tabs.map(([tab, icon]) => ({key: tab, title: tab, leftIcon: icon,
             content: customTab === undefined && tab === this.tab ? content : undefined})),
-          ...this.profilerTabs.map(tab => ({...tab, content: undefined})),
           ...customTabs.map((custom) => ({key: custom.key, title: custom.title, leftIcon: custom.icon,
             closeButton: true, onClose: () => this.closeCustomTab(trace, custom),
             content: customTab?.key === custom.key ? content : undefined})),
         ],
       }),
+      // Keep a single component mounted across profiler tabs so links between
+      // functions, operators and kernels retain the selected span and focus.
+      profilerActive && this.renderProfilerTab(trace, linked
+        .filter(item => number(item.coverage[this.tab.toLowerCase()]) > 0)
+        .map(item => item.span)),
     ));
   }
 }
