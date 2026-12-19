@@ -1,0 +1,231 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- SGLang step evidence. Do not join request membership into work tables: a
+-- batch with N requests still has only one set of CPU scopes and GPU slices.
+INCLUDE PERFETTO MODULE dev.agentprof.inference;
+
+-- One row per physical step slice, not per request. The parent module only
+-- resolves unambiguous forward IDs. Keep metadata and CPU process scope.
+CREATE PERFETTO TABLE dev_agentprof_stage_steps AS
+SELECT
+  s.id AS step_id,
+  m.file_id,
+  m.forward_id,
+  t.upid,
+  tt.utid,
+  extract_arg(s.arg_set_id, 'debug.mode') AS mode,
+  json_extract(m.payload, '$.bs') AS batch_size,
+  json_extract(m.payload, '$.graph_key') AS graph_key,
+  s.ts,
+  s.dur
+FROM _dev_agentprof_sglang_steps m
+JOIN slice s ON s.id = m.step_id
+JOIN thread_track tt ON tt.id = s.track_id
+JOIN thread t USING (utid)
+WHERE
+  s.dur >= 0;
+
+-- Sampling can occur *after* the step on the same thread. Expose detached
+-- scopes with NULL step_id instead of assigning them to the nearest step.
+CREATE PERFETTO TABLE _dev_agentprof_stage_annotations AS
+SELECT
+  s.id,
+  s.name,
+  s.ts,
+  s.dur,
+  s.depth,
+  nullif(extract_arg(s.arg_set_id, 'debug.stage'), '') AS stage,
+  extract_arg(s.arg_set_id, 'debug.op') AS op,
+  extract_arg(s.arg_set_id, 'debug.layer_id') AS layer_id,
+  extract_arg(s.arg_set_id, 'debug.graph_key') AS graph_key,
+  (
+    SELECT a.id
+    FROM ancestor_slice(s.id) a
+    WHERE
+      a.name = 'sglang.step'
+      AND a.category = 'user_annotation'
+    ORDER BY
+      a.depth DESC
+    LIMIT 1
+  ) AS step_id,
+  (
+    SELECT a.id
+    FROM ancestor_slice(s.id) a
+    WHERE
+      a.name IN ('sglang.stage', 'sglang.op', 'sglang.graph_replay')
+      AND a.category = 'user_annotation'
+    ORDER BY
+      a.depth DESC
+    LIMIT 1
+  ) AS scope_parent
+FROM slice s
+WHERE
+  s.category = 'user_annotation'
+  AND s.dur >= 0
+  AND s.name IN ('sglang.stage', 'sglang.op', 'sglang.graph_replay');
+
+-- Charge each annotated CPU interval once. An op can carry a stage itself
+-- without an enclosing stage. Preserve op-only scopes as unattributed.
+CREATE PERFETTO TABLE dev_agentprof_stage_scopes AS
+WITH
+  nested AS (
+    SELECT scope_parent, sum(dur) AS child_ns
+    FROM _dev_agentprof_stage_annotations
+    WHERE
+      scope_parent IS NOT NULL
+    GROUP BY
+      scope_parent
+  )
+SELECT
+  a.id,
+  a.step_id,
+  a.name,
+  a.ts,
+  a.dur,
+  a.depth,
+  coalesce(a.stage, p.stage) AS stage,
+  a.op,
+  coalesce(a.layer_id, p.layer_id) AS layer_id,
+  a.graph_key,
+  a.dur - coalesce(n.child_ns, 0) AS cpu_self_ns
+FROM _dev_agentprof_stage_annotations a
+LEFT JOIN _dev_agentprof_stage_annotations p
+  ON p.id = a.scope_parent
+  AND p.step_id IS a.step_id
+LEFT JOIN nested n ON n.scope_parent = a.id;
+
+-- Resolve the innermost CPU annotation at submission, not at GPU execution.
+-- The parent module follows actual flows from same-thread runtime launches.
+-- Reject cross-process links and contradictory Kineto submission identities;
+-- kineto.external_id is not a launch correlation ID.
+CREATE PERFETTO TABLE _dev_agentprof_stage_launches AS
+WITH
+  launches AS (
+    SELECT DISTINCT step_id, launch_id FROM dev_agentprof_inference_kernels
+  ),
+  candidates AS (
+    SELECT
+      l.step_id,
+      l.launch_id,
+      a.id AS scope_id,
+      a.depth,
+      extract_arg(r.arg_set_id, 'kineto.correlation_id') AS correlation_id,
+      extract_arg(
+        r.arg_set_id,
+        'gpu_correlation.render_stage_submission_event_ids[0]'
+      ) AS submission_id,
+      row_number() OVER (PARTITION BY l.launch_id ORDER BY a.depth DESC) AS priority
+    FROM launches l
+    JOIN slice r ON r.id = l.launch_id
+    JOIN dev_agentprof_stage_scopes a
+      ON a.step_id = l.step_id
+      AND r.ts >= a.ts
+      AND r.ts < a.ts + a.dur
+      AND r.ts + r.dur <= a.ts + a.dur
+  )
+SELECT *
+FROM candidates
+WHERE
+  priority = 1
+  AND (submission_id IS NULL OR correlation_id = submission_id);
+
+-- One row per linked GPU kernel. Replay activity is linked to the host
+-- replay, but graph enumeration ordinals alone cannot identify a CUDA node.
+CREATE PERFETTO TABLE dev_agentprof_stage_kernels AS
+WITH
+  evidence AS (
+    SELECT
+      k.step_id,
+      k.kernel_id,
+      k.launch_id,
+      k.ts,
+      k.dur,
+      l.scope_id,
+      nullif(extract_arg(g.arg_set_id, 'graph id'), 0) AS graph_id,
+      nullif(extract_arg(g.arg_set_id, 'graph node id'), 0) AS graph_node_id
+    FROM dev_agentprof_inference_kernels k
+    JOIN dev_agentprof_stage_steps s USING (step_id)
+    JOIN gpu_slice g ON g.id = k.kernel_id
+    LEFT JOIN _dev_agentprof_stage_launches l
+      ON l.launch_id = k.launch_id
+      AND l.step_id = k.step_id
+      AND g.upid = s.upid
+  )
+SELECT e.*, a.stage, a.op, a.layer_id
+FROM evidence e
+LEFT JOIN dev_agentprof_stage_scopes a
+  ON a.id = e.scope_id
+  AND a.name != 'sglang.graph_replay'
+  AND e.graph_id IS NULL
+  AND e.graph_node_id IS NULL;
+
+-- Map inventory only. idx is the driver's graph enumeration position and
+-- gpu_idx is the position after filtering non-GPU entries. Neither is the
+-- Kineto graph node ID. Do not multiply counts by the number of replays.
+CREATE PERFETTO TABLE dev_agentprof_graph_nodes AS
+SELECT
+  m.trace_id AS file_id,
+  g.key AS graph_key,
+  json_extract(n.value, '$.seg') AS segment,
+  json_extract(n.value, '$.idx') AS idx,
+  json_extract(n.value, '$.gpu_idx') AS gpu_idx,
+  json_extract(n.value, '$.type') AS node_type,
+  json_extract(n.value, '$.stage') AS stage,
+  json_extract(n.value, '$.op') AS op,
+  json_extract(n.value, '$.layer') AS layer_id
+FROM metadata m, json_each(
+  CASE WHEN json_valid(m.str_value) THEN m.str_value END
+) g, json_each(CASE WHEN g.type = 'array' THEN g.value END) n
+WHERE
+  m.name = 'trace_attribute.sglang_graph_map'
+  AND n.type = 'object';
+
+-- Replay identity is local to a particular step, CPU replay and launch.
+CREATE PERFETTO VIEW dev_agentprof_stage_replays AS
+SELECT
+  s.file_id,
+  s.upid,
+  s.step_id,
+  a.id AS replay_id,
+  k.launch_id,
+  a.graph_key,
+  k.graph_id,
+  count(*) AS gpu_slices,
+  count(DISTINCT k.graph_node_id) AS distinct_nodes,
+  sum(CASE WHEN k.dur >= 0 THEN k.dur END) AS summed_gpu_ns
+FROM dev_agentprof_stage_kernels k
+JOIN dev_agentprof_stage_steps s USING (step_id)
+JOIN dev_agentprof_stage_scopes a
+  ON a.id = k.scope_id
+  AND a.name = 'sglang.graph_replay'
+GROUP BY
+  s.step_id,
+  a.id,
+  k.launch_id,
+  k.graph_id;
+
+-- GPU durations are summed work (streams may overlap), never elapsed time.
+-- CPU self time covers explicit annotations only, not gaps between them.
+CREATE PERFETTO VIEW dev_agentprof_step_stages AS
+WITH
+  work AS (
+    SELECT step_id, stage, cpu_self_ns, NULL AS gpu_ns, 0 AS kernels
+    FROM dev_agentprof_stage_scopes
+    WHERE
+      step_id IS NOT NULL
+    UNION ALL
+    SELECT step_id, stage, NULL, CASE WHEN dur >= 0 THEN dur END, 1
+    FROM dev_agentprof_stage_kernels
+    UNION ALL
+    SELECT step_id, NULL, NULL, NULL, 0 FROM dev_agentprof_stage_steps
+  )
+SELECT
+  step_id,
+  coalesce(stage, 'Unattributed') AS stage,
+  sum(cpu_self_ns) AS cpu_annotation_ns,
+  sum(kernels) AS kernel_count,
+  sum(gpu_ns) AS summed_gpu_ns
+FROM work
+GROUP BY
+  step_id,
+  stage;

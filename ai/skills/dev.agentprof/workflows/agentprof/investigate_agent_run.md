@@ -169,6 +169,49 @@ Use these slice IDs for timeline verification. Batched requests share the same
 step and kernels: never charge each request the full duration or sum across
 members. Unlinked kernels are not evidence of idle time.
 
+### Inspect one SGLang step
+
+Choose `message_id` and `forward_id` from the request membership above. The
+numbers below select the first recorded decode in the bundled Pi/Gemma trace
+on the native Trace Processor; slice IDs can differ across imports. The
+`EXISTS` check prevents multiple members of a batch from multiplying work.
+
+```sh
+trace_processor query --remote SESSION "
+  INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+  SELECT s.file_id, s.upid, s.step_id, s.forward_id, s.mode, s.batch_size,
+         b.stage, b.cpu_annotation_ns, b.kernel_count, b.summed_gpu_ns
+  FROM dev_agentprof_stage_steps s JOIN dev_agentprof_step_stages b USING (step_id)
+  WHERE s.forward_id = 44 AND EXISTS (
+    SELECT 1 FROM dev_agentprof_inference_calls c
+    JOIN dev_agentprof_inference_steps m USING (file_id, rid)
+    WHERE c.message_id = 19 AND m.step_id = s.step_id
+  ) ORDER BY b.summed_gpu_ns DESC;"
+```
+
+Report CPU annotation self time separately from **summed GPU work**. The
+latter is not accelerator busy time or elapsed time. Keep `Unattributed`;
+missing labels are not evidence that a stage was skipped. Inspect `op` and
+`layer_id` in `dev_agentprof_stage_kernels` and `dev_agentprof_stage_scopes`
+for the selected `step_id`. Null step IDs denote detached annotations; do not
+attach sampling to a nearby step by timestamp. For replayed work, inspect
+`dev_agentprof_stage_replays` by `step_id`, `replay_id` and `launch_id`.
+
+```sh
+trace_processor query --remote SESSION "
+  INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+  SELECT n.file_id, n.graph_key, n.node_type, n.stage, count(*) AS graph_nodes
+  FROM dev_agentprof_graph_nodes n WHERE EXISTS (
+    SELECT 1 FROM dev_agentprof_stage_replays r
+    WHERE r.step_id = 50 AND r.file_id = n.file_id AND r.graph_key = n.graph_key
+  ) GROUP BY n.file_id, n.graph_key, n.node_type, n.stage;"
+```
+
+Replace `50` with the selected `step_id`. These are **graph definition counts**,
+not executed kernel counts or timings. The exporter records enumeration indices,
+not CUDA graph node identities. Do not match them to GPU slices by index,
+timestamp order, or kernel name.
+
 ## Reporting and privacy
 
 Save the evidence report following the shared Perfetto router. Include trace and

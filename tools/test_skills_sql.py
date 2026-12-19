@@ -129,6 +129,62 @@ class SkillsSqlTest(unittest.TestCase):
         """, ROOT / 'examples/pi-gemma/pi-gemma-combined.tar')
         self.assertIn('SKILLS_OK', out, out)
 
+    def test_stage_replay_identity_and_graph_inventory(self):
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+          WITH request AS (
+            SELECT DISTINCT s.step_id FROM dev_agentprof_inference_calls c
+            JOIN dev_agentprof_inference_steps s USING (file_id, rid)
+            WHERE c.request_id = '0551419e-3228-46bb-acd6-253a77d0d9b8'
+          ), replays AS (
+            SELECT * FROM dev_agentprof_stage_replays JOIN request USING (step_id)
+          ), nodes AS (
+            SELECT * FROM dev_agentprof_graph_nodes WHERE node_type = 'kernel' AND
+              (file_id, graph_key) IN (SELECT file_id, graph_key FROM replays)
+          )
+          SELECT CASE WHEN (SELECT count(DISTINCT replay_id) FROM replays) = 4
+            AND (SELECT count(DISTINCT launch_id) FROM replays) = 4
+            AND (SELECT count(*) FROM replays WHERE gpu_slices = 785 AND distinct_nodes = 785) = 4
+            AND (SELECT count(DISTINCT kernel_id) FROM dev_agentprof_stage_kernels) = 3192
+            AND (SELECT sum(kernel_count) FROM dev_agentprof_step_stages WHERE stage = 'Unattributed') = 3192
+            AND (SELECT count(*) FROM dev_agentprof_stage_scopes WHERE step_id IS NULL AND op = 'sampler') = 4
+            AND sum(stage = 'attention') = 288 AND sum(stage = 'dense_ffn') = 96
+            AND sum(stage = 'lm_head') = 3 AND sum(stage IS NULL) = 397
+            THEN 'STAGES_OK' ELSE 'FAILED' END FROM nodes;
+        """, ROOT / 'examples/pi-gemma/pi-gemma-combined.tar')
+        self.assertIn('STAGES_OK', out, out)
+
+    def test_eager_stage_cpu_self_and_shared_gpu_work(self):
+        fixture = ROOT / 'artifacts/examples/sglang-eager-synthetic.pftrace'
+        if not fixture.exists():
+            self.skipTest('run npm run trace:fixture for synthetic SGLang scopes')
+        out = self.query("""
+          CREATE TEMP TABLE metadata(trace_id, machine_id, name, str_value);
+          INSERT INTO metadata VALUES (0,0,'trace_attribute.sglang_steps',
+            '[{"forward_id":1,"stage":"PREFILL","bs":2,"reqs":[{"rid":"a"},{"rid":"b"}]}]');
+          CREATE TEMP TABLE flow AS SELECT r.id AS slice_out, g.id AS slice_in
+          FROM slice r JOIN gpu_slice g ON g.ts = r.ts + 20000000
+          WHERE r.category = 'cuda_runtime';
+          INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+          SELECT CASE WHEN (SELECT count(*) FROM dev_agentprof_inference_steps) = 2
+            AND (SELECT count(*) FROM dev_agentprof_stage_kernels WHERE op = 'qkv' AND layer_id = 7) = 1
+            AND (SELECT count(*) FROM dev_agentprof_stage_kernels WHERE op = 'logits') = 1
+            AND count(*) = 3 AND sum(kernel_count) = 3 AND sum(summed_gpu_ns) = 3000000
+            AND sum(stage = 'attention' AND cpu_annotation_ns = 5000000) = 1
+            AND sum(stage = 'lm_head' AND cpu_annotation_ns = 3000000) = 1
+            AND sum(stage = 'Unattributed' AND kernel_count = 1) = 1
+            THEN 'STAGES_OK' ELSE 'FAILED' END FROM dev_agentprof_step_stages;
+        """, fixture)
+        self.assertIn('STAGES_OK', out, out)
+
+    def test_stage_data_absent(self):
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+          SELECT CASE WHEN count(*) = 0 THEN 'STAGES_OK' ELSE 'FAILED' END
+          FROM dev_agentprof_step_stages;
+        """)
+        self.assertIn('STAGES_OK', out, out)
+
     def test_inference_shared_steps_and_ambiguous_ids(self):
         out = self.query("""
           INCLUDE PERFETTO MODULE dev.agentprof.models;

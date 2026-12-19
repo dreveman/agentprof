@@ -4,6 +4,7 @@ import activitySql from '../../../../../../../stdlib/dev/agentprof/activity.sql?
 import capturesSql from '../../../../../../../stdlib/dev/agentprof/captures.sql?raw';
 import contextSql from '../../../../../../../stdlib/dev/agentprof/context.sql?raw';
 import inferenceSql from '../../../../../../../stdlib/dev/agentprof/inference.sql?raw';
+import inferenceStagesSql from '../../../../../../../stdlib/dev/agentprof/inference_stages.sql?raw';
 import modelsSql from '../../../../../../../stdlib/dev/agentprof/models.sql?raw';
 import runtimeSql from '../../../../../../../stdlib/dev/agentprof/runtime.sql?raw';
 import sessionsSql from '../../../../../../../stdlib/dev/agentprof/sessions.sql?raw';
@@ -18,6 +19,7 @@ export const AGENTPROF_SQL_PACKAGE: SqlPackage = {
     {name: 'dev.agentprof.captures', sql: capturesSql},
     {name: 'dev.agentprof.context', sql: contextSql},
     {name: 'dev.agentprof.inference', sql: inferenceSql},
+    {name: 'dev.agentprof.inference_stages', sql: inferenceStagesSql},
     {name: 'dev.agentprof.models', sql: modelsSql},
     {name: 'dev.agentprof.runtime', sql: runtimeSql},
     {name: 'dev.agentprof.sessions', sql: sessionsSql},
