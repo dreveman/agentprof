@@ -82,12 +82,13 @@ kernel accounts for 71.2% of total kernel time across 768 launches. The mean
 of 65.85 µs hides a wide range: launch #2 took 19.42 µs and #3 took 140.1 µs.
 Follow each launch into the timeline to see what work it was doing.
 
-![Accelerator tab showing the top Marlin kernel and the first ten launch durations](docs/images/sglang-kernels.png)
+![NVIDIA GeForce RTX 4070 accelerator overview with the Marlin kernel, launch #3, and its Launch Statistics expanded](docs/images/sglang-kernels.png)
 
 To follow along in the [UI](https://ui.agentprof.dev/), choose **More options →
 Open inference serving example**. In **Summary**, select **Show 8 functions**.
-In **Accelerator**, expand **Device kernels**, the top kernel, and its
-**Launch instances**.
+In **Accelerator**, expand **Device kernels**, the top Marlin kernel, and
+**Launch instances**. Expand launch **#3** and open **Launch Statistics** to
+see its grid dimensions, block size, and register use.
 
 ## Explore a recording
 
