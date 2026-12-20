@@ -357,6 +357,13 @@ try {
   await more();
   await page.getByRole('button', {name: 'Open workflow example'}).click();
   const overview = () => page.getByRole('heading', {name: 'What your trace says about agent activity'});
+  // The overview can render in the split pane before the imported trace's
+  // initial route replaces the previous URL. A tab click then gets reset.
+  const waitForImportRoute = () => page.waitForFunction(() => {
+    const {trace, isLoadingTrace} = window.app;
+    const key = new URLSearchParams(location.hash.split('?')[1] ?? '').get('local_cache_key');
+    return !isLoadingTrace && trace && key === trace.traceInfo.uuid;
+  }, undefined, {timeout: 60000});
   await overview().waitFor({timeout: 60000});
   await page.waitForURL(/agentprof_example=1/);
   assert.equal(await nav().getByRole('button', {name: 'Overview', exact: true}).getAttribute('aria-pressed'), 'true');
@@ -917,11 +924,7 @@ try {
   await page.locator('input.trace_file').setInputFiles(resolve('artifacts/examples/import-error.pftrace'));
   await page.locator('.ap-banner').filter({hasText: 'import-error.pftrace'}).waitFor({timeout: 60000});
   await page.locator('.pf-topbar__error-box button').waitFor({timeout: 60000});
-  // The URL's cache key must match the loaded trace before navigating, or
-  // Perfetto treats the click as a request to load a different trace.
-  await page.waitForFunction(
-    () => new URLSearchParams(location.hash.split('?')[1] ?? '').get('local_cache_key') === window.app.trace.traceInfo.uuid,
-    undefined, {timeout: 60000});
+  await waitForImportRoute();
   assert.ok(await page.evaluate(() => window.app.trace.traceInfo.importErrors > 0));
   await page.locator('.pf-topbar__error-box button').click();
   await page.waitForURL(/#!\/info/);
@@ -1035,6 +1038,7 @@ try {
   await page.waitForFunction(() => window.app.trace.selection.selection.kind === 'track_event');
   await page.locator('input.trace_file').setInputFiles(resolve('artifacts/examples/codemode/scripts.pftrace'));
   await page.locator('.ap-banner').filter({hasText: 'scripts.pftrace'}).waitFor({timeout: 60000});
+  await waitForImportRoute();
   await overview().waitFor({timeout: 60000});
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Tools', {exact: true}).click();
   await page.locator('.ap-script-row').first().waitFor();
@@ -1049,6 +1053,7 @@ try {
   await page.getByText('No nested calls were recorded.', {exact: true}).waitFor();
   await page.locator('input.trace_file').setInputFiles(resolve('artifacts/examples/codex.pftrace'));
   await page.locator('.ap-banner').filter({hasText: 'codex.pftrace'}).waitFor({timeout: 60000});
+  await waitForImportRoute();
   await overview().waitFor({timeout: 60000});
   await page.waitForURL(/#!\/agentprof/);
   const codexCard = page.locator('.ap-card').filter({has: page.getByRole('heading', {name: 'What happened in this profile?', exact: true})});
