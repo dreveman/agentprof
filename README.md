@@ -40,21 +40,20 @@ context, improve cache reuse, or optimize a kernel.
 
 In the [UI](https://ui.agentprof.dev/), choose **More options → Open end-to-end
 inference example**. In this [Pi session running Gemma on SGLang](examples/pi-gemma/README.md),
-Pi makes two model calls with a tool call in between. Only the second response
-has a matching inference recording.
+Pi makes two model calls with a tool call in between. The first response
+matches an eager inference recording with one prefill step and three decode steps.
 
-In **Turns**, expand the recorded turn and select **Inference** below the
-second response. The server reports 22 completion tokens, but the recording
-covers only four decode steps. Expand **798 linked kernels** under a step, then
-select **Launch** or **Kernel** to check when the CPU submitted the work and
-when the GPU executed it.
+In **Turns**, expand the turn, select **Inference** under the first response,
+then open **Stage breakdown** under **Prefill (EXTEND) #9**. Expand
+**Attention → radix_attention → Layer 0** to inspect the six GPU kernel
+launches behind that layer. Select a kernel to explore its launch instances.
 
-![A Pi model response expanded to show SGLang decode steps and linked GPU kernel launches](docs/images/pi-gemma-inference.png)
+![Gemma prefill expanded from attention through radix_attention and layer 0 to GPU kernels](docs/images/pi-gemma-inference.png)
 
-Stay in the same agent profile and select **Accelerator** to see the whole
-linked profiling window. Of its 3,240 kernels, 3,192 link to those four steps.
-The remaining 48 are visible in the window, but the trace doesn’t establish
-that they belong to this request.
+Compare that with **DECODE #10**. Attention accounts for 24.91 ms of summed
+GPU work during prefill and 0.86 ms in this decode step. These are sums of
+kernel durations, not elapsed time. Expand **Unattributed** to see which
+kernels the trace could not link to a specific stage.
 
 ### More examples of performance evidence
 

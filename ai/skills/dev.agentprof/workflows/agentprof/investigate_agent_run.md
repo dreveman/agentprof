@@ -172,7 +172,7 @@ members. Unlinked kernels are not evidence of idle time.
 ### Inspect one SGLang step
 
 Choose `message_id` and `forward_id` from the request membership above. The
-numbers below select the first recorded decode in the bundled Pi/Gemma trace
+numbers below select the prefill step in the bundled eager Pi/Gemma trace
 on the native Trace Processor; slice IDs can differ across imports. The
 `EXISTS` check prevents multiple members of a batch from multiplying work.
 
@@ -182,10 +182,10 @@ trace_processor query --remote SESSION "
   SELECT s.file_id, s.upid, s.step_id, s.forward_id, s.mode, s.batch_size,
          b.stage, b.cpu_annotation_ns, b.kernel_count, b.summed_gpu_ns
   FROM dev_agentprof_stage_steps s JOIN dev_agentprof_step_stages b USING (step_id)
-  WHERE s.forward_id = 44 AND EXISTS (
+  WHERE s.forward_id = 9 AND EXISTS (
     SELECT 1 FROM dev_agentprof_inference_calls c
     JOIN dev_agentprof_inference_steps m USING (file_id, rid)
-    WHERE c.message_id = 19 AND m.step_id = s.step_id
+    WHERE c.message_id = 16360 AND m.step_id = s.step_id
   ) ORDER BY b.summed_gpu_ns DESC;"
 ```
 
@@ -203,11 +203,11 @@ trace_processor query --remote SESSION "
   SELECT n.file_id, n.graph_key, n.node_type, n.stage, count(*) AS graph_nodes
   FROM dev_agentprof_graph_nodes n WHERE EXISTS (
     SELECT 1 FROM dev_agentprof_stage_replays r
-    WHERE r.step_id = 50 AND r.file_id = n.file_id AND r.graph_key = n.graph_key
+    WHERE r.step_id = 30 AND r.file_id = n.file_id AND r.graph_key = n.graph_key
   ) GROUP BY n.file_id, n.graph_key, n.node_type, n.stage;"
 ```
 
-Replace `50` with the selected `step_id`. These are **graph definition counts**,
+Replace `30` (the first replay step in the standalone SGLang example) with the selected `step_id`. The eager Pi/Gemma example has no graph replays. These are **graph definition counts**,
 not executed kernel counts or timings. The exporter records enumeration indices,
 not CUDA graph node identities. Do not match them to GPU slices by index,
 timestamp order, or kernel name.

@@ -117,27 +117,24 @@ class SkillsSqlTest(unittest.TestCase):
           SELECT CASE WHEN (SELECT count(*) FROM dev_agentprof_inference_calls
                             WHERE match_status = 'unmatched') = 1
             AND count(DISTINCT message_id) = 1
-            AND min(forward_id) = 44 AND max(forward_id) = 47
-            AND count(DISTINCT step_id) = 4 AND count(*) = 3192
-            AND count(DISTINCT kernel_id) = 3192 AND count(DISTINCT launch_id) = 56
+            AND min(forward_id) = 9 AND max(forward_id) = 12
+            AND count(DISTINCT step_id) = 4 AND count(*) = 3437
+            AND sum(stage = 'EXTEND') = 1046 AND sum(stage = 'DECODE') = 2391
+            AND count(DISTINCT kernel_id) = 3437 AND count(DISTINCT launch_id) = 3437
             AND sum(k.ts > s.ts + s.dur) > 0 THEN 'SKILLS_OK' ELSE 'FAILED' END
           FROM dev_agentprof_inference_calls AS c
           JOIN dev_agentprof_inference_steps USING (file_id, rid)
           JOIN dev_agentprof_inference_kernels AS k USING (step_id)
           JOIN slice AS s ON s.id = k.step_id
-          WHERE match_status = 'request_id' AND stage = 'DECODE' AND batch_size = 1;
-        """, ROOT / 'examples/pi-gemma/pi-gemma-combined.tar')
+          WHERE match_status = 'request_id' AND batch_size = 1;
+        """, ROOT / 'examples/pi-gemma/pi-gemma-eager-prefill.tar')
         self.assertIn('SKILLS_OK', out, out)
 
     def test_stage_replay_identity_and_graph_inventory(self):
         out = self.query("""
           INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
-          WITH request AS (
-            SELECT DISTINCT s.step_id FROM dev_agentprof_inference_calls c
-            JOIN dev_agentprof_inference_steps s USING (file_id, rid)
-            WHERE c.request_id = '0551419e-3228-46bb-acd6-253a77d0d9b8'
-          ), replays AS (
-            SELECT * FROM dev_agentprof_stage_replays JOIN request USING (step_id)
+          WITH replays AS (
+            SELECT * FROM dev_agentprof_stage_replays
           ), nodes AS (
             SELECT * FROM dev_agentprof_graph_nodes WHERE node_type = 'kernel' AND
               (file_id, graph_key) IN (SELECT file_id, graph_key FROM replays)
@@ -151,7 +148,7 @@ class SkillsSqlTest(unittest.TestCase):
             AND sum(stage = 'attention') = 288 AND sum(stage = 'dense_ffn') = 96
             AND sum(stage = 'lm_head') = 3 AND sum(stage IS NULL) = 397
             THEN 'STAGES_OK' ELSE 'FAILED' END FROM nodes;
-        """, ROOT / 'examples/pi-gemma/pi-gemma-combined.tar')
+        """, ROOT / 'examples/sglang/TP-0.pftrace')
         self.assertIn('STAGES_OK', out, out)
 
     def test_eager_stage_cpu_self_and_shared_gpu_work(self):

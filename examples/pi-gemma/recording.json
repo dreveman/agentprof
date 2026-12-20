@@ -1,6 +1,6 @@
 {
-  "bundledFile": "pi-gemma-combined.tar",
-  "originalSha256": "629792f353d87b213ecf2c7f73c93d6769f8c9969beaf5f4fe15bfc5712cfb2a",
+  "bundledFile": "pi-gemma-eager-prefill.tar",
+  "originalSha256": "f3b324397c18725f9b2d9f7e15a1dca47590ee8a4ca386d3b72fa61d9334c29b",
   "engine": "SGLang",
   "model": "gemma-4-12b-awq"
 }

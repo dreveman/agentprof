@@ -80,7 +80,7 @@ export class InferenceView implements m.ClassComponent<Attrs> {
       rows.filter(row => row.forward_id !== null && row.forward_id !== undefined).map(row =>
         m('.ap-inference-step', {key: `${row.forward_id}:${row.step_id}`},
           m('.ap-inference-summary',
-            m('strong', `${row.stage ?? 'Step'} #${row.forward_id}`),
+            m('strong', `${row.stage === 'EXTEND' ? 'Prefill (EXTEND)' : row.stage ?? 'Step'} #${row.forward_id}`),
             m('span', `Batch size ${row.batch_size ?? '—'}`),
             m('span', `Query tokens ${row.query_tokens ?? '—'}`),
             m('span', `KV tokens ${row.kv_tokens ?? '—'}`),

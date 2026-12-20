@@ -1365,7 +1365,7 @@ try {
   await page.locator('.pf-pytorch-overview__actions').getByRole('button', {name: 'Close timeline'}).click();
   await page.waitForURL(/#!\/pytorch/);
 
-  // The combined example captures inference for only the second response.
+  // The eager example captures prefill and decode for only the first response.
   await more();
   await page.getByRole('button', {name: 'Open end-to-end inference example'}).click();
   await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=pi-gemma/);
@@ -1390,37 +1390,39 @@ try {
   await page.waitForURL(/#!\/agentprof\/turns/);
   await page.getByRole('button', {name: /^Expand turn /}).first().click();
   const inference = page.getByRole('button', {name: 'Inference', exact: true});
-  await inference.first().click();
-  await page.getByText(/No matching SGLang request/).waitFor();
   await inference.nth(1).click();
+  await page.getByText(/No matching SGLang request/).waitFor();
+  await inference.first().click();
   await page.locator('.ap-inference-metric').filter({hasText: 'Recorded steps'}).getByText('4', {exact: true}).waitFor();
   const step = page.locator('.ap-inference-step').first();
+  await step.getByText('Prefill (EXTEND) #9', {exact: true}).waitFor();
   await step.getByRole('button', {name: 'Stage breakdown'}).click();
-  await step.getByText('Measured batch work', {exact: true}).waitFor();
   const measured = step.locator('.ap-stage-section').first();
-  assert.match(await measured.innerText(), /785 of 798 linked kernels/);
-  assert.match(await measured.innerText(), /Unattributed\s+100\.0%\s+18\.23ms\s+702\.4µs\s+798/);
-  await measured.getByText('Unattributed', {exact: true}).click();
-  await measured.getByText('Graph replay', {exact: true}).click();
-  await measured.locator('.pf-pytorch-kernel-row').first().click();
-  // Only the launches in this replay, not all 768 in the profile.
-  await measured.getByText('Show 192 launches', {exact: false}).first().click();
-  await measured.getByText('Showing 10 of 192 recorded launches.', {exact: true}).waitFor();
-  await measured.getByText('Unattributed', {exact: true}).click();
-  const graph = step.locator('.ap-stage-graph');
-  for (const [label, count] of [['Attention', 288], ['Dense FFN', 96], ['LM head', 3], ['Unattributed', 397]]) {
-    const row = graph.locator('.ap-stage-line').filter({has: page.getByText(label, {exact: true})});
+  await measured.getByText('Measured batch work', {exact: true}).waitFor();
+  assert.equal(await step.locator('.ap-stage-graph').count(), 0);
+  for (const [label, count] of [['Attention', 336], ['Dense FFN', 96], ['LM head', 8], ['Unattributed', 606]]) {
+    const row = measured.locator('.ap-stage-line').filter({has: page.getByText(label, {exact: true})});
     await row.getByText(String(count), {exact: true}).waitFor();
   }
-  await graph.getByText('Attention', {exact: true}).click();
-  await graph.getByText('radix_attention', {exact: true}).click();
-  await graph.getByText('Layer 47', {exact: true}).click();
-  await graph.getByText('Capture index', {exact: true}).waitFor();
-  assert.equal(await graph.getByText('Kernel', {exact: true}).count(), 5);
-  assert.doesNotMatch(await graph.innerText(), /µs|\d ms/);
-  await step.getByRole('button', {name: '798 linked kernels'}).click();
+  for (const label of ['Attention', 'radix_attention', 'Layer 0']) {
+    await measured.getByText(label, {exact: true}).click();
+  }
+  const groups = measured.locator('.pf-pytorch-kernel-row');
+  await groups.first().waitFor();
+  assert.equal(await groups.count(), 4);
+  await groups.first().click();
+  await measured.getByText('Show 1 launch', {exact: false}).first().click();
+  await measured.getByText('Showing 1 of 1 recorded launch.', {exact: true}).waitFor();
+  await measured.getByText('Attention', {exact: true}).click();
+  const decode = page.locator('.ap-inference-step').nth(1);
+  await decode.getByText('DECODE #10', {exact: true}).waitFor();
+  await decode.getByRole('button', {name: 'Stage breakdown'}).click();
+  await decode.getByText('Attention', {exact: true}).click();
+  await decode.getByText('radix_attention', {exact: true}).click();
+  await decode.getByText('Layer 47', {exact: true}).waitFor();
+  await step.getByRole('button', {name: '1046 linked kernels'}).click();
   await step.getByRole('button', {name: 'Next', exact: true}).click();
-  await step.getByText('11–20 of 798', {exact: true}).waitFor();
+  await step.getByText('11–20 of 1046', {exact: true}).waitFor();
   const kernel = step.locator('.ap-inference-kernel').first();
   const kernelId = Number((await kernel.locator('.ap-muted').innerText()).slice(1));
   await kernel.getByRole('button', {name: 'Kernel', exact: true}).click();
