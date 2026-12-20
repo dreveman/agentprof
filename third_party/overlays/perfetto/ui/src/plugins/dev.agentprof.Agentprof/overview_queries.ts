@@ -131,19 +131,32 @@ export function inferenceStagesQuery(stepId: number): string {
   // kernels, or multiply the graph definition by the number of replays.
   return `INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
     SELECT NULL AS graph_key, coalesce(stage, 'Unattributed') AS stage, op, layer_id,
-      sum(cpu_self_ns) AS cpu_ns, sum(gpu_ns) AS gpu_ns, sum(kernels) AS kernels,
-      (SELECT sum(gpu_slices) FROM dev_agentprof_stage_replays WHERE step_id = ${stepId}) AS replay_kernels
-    FROM dev_agentprof_stage_work WHERE step_id = ${stepId} GROUP BY stage, op, layer_id
+      sum(cpu_self_ns) AS cpu_ns, NULL AS gpu_ns, 0 AS kernels, NULL AS kernel_id,
+      NULL AS kernel_name, NULL AS ts, name = 'sglang.graph_replay' AS replay,
+      NULL AS segment, NULL AS idx, NULL AS gpu_idx
+    FROM dev_agentprof_stage_scopes WHERE step_id = ${stepId}
+    GROUP BY stage, op, layer_id, replay
+    UNION ALL
+    SELECT NULL, coalesce(k.stage, 'Unattributed'), k.op, k.layer_id, NULL,
+      CASE WHEN k.dur >= 0 THEN k.dur END, 1, k.kernel_id, i.kernel_name, k.ts,
+      coalesce(a.name = 'sglang.graph_replay', 0), NULL, NULL, NULL
+    FROM dev_agentprof_stage_kernels k
+    JOIN dev_agentprof_inference_kernels i USING (step_id, kernel_id)
+    LEFT JOIN dev_agentprof_stage_scopes a ON a.id = k.scope_id
+    WHERE k.step_id = ${stepId}
+    UNION ALL
+    SELECT NULL, 'Unattributed', NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, 0,
+      NULL, NULL, NULL
     UNION ALL
     SELECT n.graph_key, coalesce(n.stage, 'Unattributed'), n.op, n.layer_id,
-      NULL, NULL, count(*), NULL
+      NULL, NULL, 1, NULL, NULL, NULL, 0, n.segment, n.idx, n.gpu_idx
     FROM dev_agentprof_graph_nodes n
     WHERE n.node_type = 'kernel' AND EXISTS (
       SELECT 1 FROM dev_agentprof_stage_replays r
       JOIN dev_agentprof_stage_steps s USING (step_id)
       WHERE r.step_id = ${stepId} AND r.file_id = n.file_id
         AND r.graph_key = n.graph_key AND (s.graph_key IS NULL OR s.graph_key = r.graph_key)
-    ) GROUP BY n.file_id, n.graph_key, n.stage, n.op, n.layer_id`;
+    )`;
 }
 
 export function inferenceKernelsQuery(stepId: number, offset: number): string {

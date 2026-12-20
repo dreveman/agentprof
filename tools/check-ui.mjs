@@ -1394,15 +1394,24 @@ try {
   await step.getByText('Measured batch work', {exact: true}).waitFor();
   const measured = step.locator('.ap-stage-section').first();
   assert.match(await measured.innerText(), /785 of 798 linked kernels/);
-  assert.match(await measured.innerText(), /Unattributed\s+702\.36 µs\s+18\.231 ms\s+798/);
-  const graph = step.locator('.ap-stage-grid--graph');
+  assert.match(await measured.innerText(), /Unattributed\s+100\.0%\s+18\.23ms\s+702\.4µs\s+798/);
+  await measured.getByText('Unattributed', {exact: true}).click();
+  await measured.getByText('Graph replay', {exact: true}).click();
+  await measured.locator('.pf-pytorch-kernel-row').first().click();
+  // Only the launches in this replay, not all 768 in the profile.
+  await measured.getByText('Show 192 launches', {exact: false}).first().click();
+  await measured.getByText('Showing 10 of 192 recorded launches.', {exact: true}).waitFor();
+  await measured.getByText('Unattributed', {exact: true}).click();
+  const graph = step.locator('.ap-stage-graph');
   for (const [label, count] of [['Attention', 288], ['Dense FFN', 96], ['LM head', 3], ['Unattributed', 397]]) {
     const row = graph.locator('.ap-stage-line').filter({has: page.getByText(label, {exact: true})});
     await row.getByText(String(count), {exact: true}).waitFor();
   }
   await graph.getByText('Attention', {exact: true}).click();
   await graph.getByText('radix_attention', {exact: true}).click();
-  await graph.getByText('Layer 47', {exact: true}).waitFor();
+  await graph.getByText('Layer 47', {exact: true}).click();
+  await graph.getByText('Capture index', {exact: true}).waitFor();
+  assert.equal(await graph.getByText('Kernel', {exact: true}).count(), 5);
   assert.doesNotMatch(await graph.innerText(), /µs|\d ms/);
   await step.getByRole('button', {name: '798 linked kernels'}).click();
   await step.getByRole('button', {name: 'Next', exact: true}).click();

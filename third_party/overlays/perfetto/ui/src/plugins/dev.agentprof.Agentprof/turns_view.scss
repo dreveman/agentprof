@@ -177,39 +177,13 @@
     padding-top: 14px;
     margin-top: 12px;
   }
-  .ap-stage-scroll {overflow-x: auto;}
-  .ap-stage-grid {
-    min-width: 510px;
-    --stage-columns: minmax(145px, 1fr) 130px 150px 75px;
+  .ap-stage-section .pf-pytorch-session-row:not([data-expandable]) {
+    cursor: default;
   }
-  .ap-stage-grid--graph {
-    min-width: 300px;
-    --stage-columns: minmax(145px, 1fr) 35% 62px;
-  }
-  .ap-stage-line {
-    display: grid;
-    grid-template-columns: var(--stage-columns);
-    align-items: center;
-    padding: 7px 4px 7px 20px;
-    text-align: right;
-    border-bottom: 1px solid var(--pf-color-border);
-    > span:first-child {text-align: left;}
-    .ap-inference-meter {width: 100%;}
-  }
-  .ap-stage-grid--graph .ap-stage-line > span:nth-child(2) {text-align: left;}
-  .ap-stage-detail > summary {
-    cursor: pointer;
-    list-style: none;
-    position: relative;
-    &:before {content: '▸'; position: absolute; top: 7px; left: 4px;}
-    &:hover {background: var(--pf-color-background-secondary);}
-  }
-  .ap-stage-detail[open] > summary:before {content: '▾';}
-  .ap-stage-children {
-    max-height: 250px;
-    overflow-y: auto;
-    padding-left: 14px;
-    background: var(--pf-color-background-secondary);
+  .ap-stage-section .pf-pytorch-session-name {font-weight: 500;}
+  .ap-stage-section .pf-pytorch-session-expanded .pf-pytorch-workload-table-wrap {
+    max-height: 480px;
+    overflow: auto;
   }
   .ap-inference-step > .ap-inference-summary > strong {
     color: var(--ap-turn-model);

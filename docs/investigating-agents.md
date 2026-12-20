@@ -80,13 +80,19 @@ see recorded operations and layers where available.
 
 - **Measured batch work** separates CPU annotation time from summed GPU
   work. Nested CPU scopes count once. GPU durations can overlap. A dash is
-  missing evidence, not a measured zero. **Unattributed** retains linked work
-  that cannot be assigned to a stage.
+  missing evidence, not a measured zero. Expand a stage, then its operations
+  and layers when present, to reach the same kernel table as **Accelerator**.
+  Launch instances here are scoped to this branch of the selected step.
+  **Unattributed** retains timed kernels without a verified stage label.
 - **Graph definition** counts labeled kernel nodes once per graph definition,
   not once per replay. These bars show shares of nodes, **not time**. In the
   [Pi/Gemma example](../examples/pi-gemma/README.md), step 44 has 798 linked
-  kernels, including 785 from replay. The definition labels 288 attention
-  nodes, but does not identify the individual execution times for those nodes.
+  kernels, including 785 from replay. Expand **Unattributed → Graph replay**
+  to inspect their measured durations and launch statistics. Separately,
+  **Attention → radix_attention → Layer 47** shows five kernel nodes. The
+  definition identifies nodes by capture index, not the CUDA node IDs on
+  those timed launches. Without that link, assigning durations to attention
+  would be speculative.
 
 Expand **linked kernels** to compare individual GPU durations, longest first.
 The bars are relative to

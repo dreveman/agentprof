@@ -211,7 +211,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
           missing ? "Incomplete / unknown" : turnDuration(duration),
         ),
         model && number(event.has_inference) > 0 && m(InferenceView, {
-          target: {messageId: number(event.id)}, read,
+          target: {messageId: number(event.id)}, read, trace,
           select: (sliceId: number) => this.select(trace, sliceId),
         }),
       );
