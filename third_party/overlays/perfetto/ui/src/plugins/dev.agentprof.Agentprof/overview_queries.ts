@@ -125,6 +125,27 @@ export function inferenceStepsQuery(messageId: number, offset: number): string {
     ORDER BY s.forward_id LIMIT ${INFERENCE_PAGE_SIZE} OFFSET ${offset}`;
 }
 
+export function inferenceStagesQuery(stepId: number): string {
+  validId(stepId);
+  // Both sources have their own grain. Never join CPU intervals to individual
+  // kernels, or multiply the graph definition by the number of replays.
+  return `INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+    SELECT NULL AS graph_key, coalesce(stage, 'Unattributed') AS stage, op, layer_id,
+      sum(cpu_self_ns) AS cpu_ns, sum(gpu_ns) AS gpu_ns, sum(kernels) AS kernels,
+      (SELECT sum(gpu_slices) FROM dev_agentprof_stage_replays WHERE step_id = ${stepId}) AS replay_kernels
+    FROM dev_agentprof_stage_work WHERE step_id = ${stepId} GROUP BY stage, op, layer_id
+    UNION ALL
+    SELECT n.graph_key, coalesce(n.stage, 'Unattributed'), n.op, n.layer_id,
+      NULL, NULL, count(*), NULL
+    FROM dev_agentprof_graph_nodes n
+    WHERE n.node_type = 'kernel' AND EXISTS (
+      SELECT 1 FROM dev_agentprof_stage_replays r
+      JOIN dev_agentprof_stage_steps s USING (step_id)
+      WHERE r.step_id = ${stepId} AND r.file_id = n.file_id
+        AND r.graph_key = n.graph_key AND (s.graph_key IS NULL OR s.graph_key = r.graph_key)
+    ) GROUP BY n.file_id, n.graph_key, n.stage, n.op, n.layer_id`;
+}
+
 export function inferenceKernelsQuery(stepId: number, offset: number): string {
   validId(stepId);
   validId(offset);

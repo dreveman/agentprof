@@ -74,8 +74,22 @@ In **Turns → Recorded turns**,
 expand a turn, then choose **Inference** below a model response. This control
 appears only when the trace contains SGLang request metadata. A matched request
 shows server token counts and recorded steps. The capture may cover only part
-of the request. **CPU step** selects the host slice. Expand **linked kernels**
-to compare individual GPU durations, longest first. The bars are relative to
+of the request. **CPU step** selects the host slice. Expand **Stage breakdown**
+to inspect batch work before looking at individual kernels. Expand a stage to
+see recorded operations and layers where available.
+
+- **Measured batch work** separates CPU annotation time from summed GPU
+  work. Nested CPU scopes count once. GPU durations can overlap. A dash is
+  missing evidence, not a measured zero. **Unattributed** retains linked work
+  that cannot be assigned to a stage.
+- **Graph definition** counts labeled kernel nodes once per graph definition,
+  not once per replay. These bars show shares of nodes, **not time**. In the
+  [Pi/Gemma example](../examples/pi-gemma/README.md), step 44 has 798 linked
+  kernels, including 785 from replay. The definition labels 288 attention
+  nodes, but does not identify the individual execution times for those nodes.
+
+Expand **linked kernels** to compare individual GPU durations, longest first.
+The bars are relative to
 the longest linked kernel in that step. **Launch** and **Kernel** select the
 corresponding CPU and GPU events in the timeline.
 

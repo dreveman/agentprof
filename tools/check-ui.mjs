@@ -1390,6 +1390,20 @@ try {
   await inference.nth(1).click();
   await page.locator('.ap-inference-metric').filter({hasText: 'Recorded steps'}).getByText('4', {exact: true}).waitFor();
   const step = page.locator('.ap-inference-step').first();
+  await step.getByRole('button', {name: 'Stage breakdown'}).click();
+  await step.getByText('Measured batch work', {exact: true}).waitFor();
+  const measured = step.locator('.ap-stage-section').first();
+  assert.match(await measured.innerText(), /785 of 798 linked kernels/);
+  assert.match(await measured.innerText(), /Unattributed\s+702\.36 µs\s+18\.231 ms\s+798/);
+  const graph = step.locator('.ap-stage-grid--graph');
+  for (const [label, count] of [['Attention', 288], ['Dense FFN', 96], ['LM head', 3], ['Unattributed', 397]]) {
+    const row = graph.locator('.ap-stage-line').filter({has: page.getByText(label, {exact: true})});
+    await row.getByText(String(count), {exact: true}).waitFor();
+  }
+  await graph.getByText('Attention', {exact: true}).click();
+  await graph.getByText('radix_attention', {exact: true}).click();
+  await graph.getByText('Layer 47', {exact: true}).waitFor();
+  assert.doesNotMatch(await graph.innerText(), /µs|\d ms/);
   await step.getByRole('button', {name: '798 linked kernels'}).click();
   await step.getByRole('button', {name: 'Next', exact: true}).click();
   await step.getByText('11–20 of 798', {exact: true}).waitFor();
