@@ -44,6 +44,20 @@ try {
     return openPopup().locator(`.pf-menu-item[aria-label="${name}"]`).click();
   };
   const nav = () => page.getByRole('navigation', {name: 'Main navigation'});
+  // Check the actual hit target and visual state, not just an icon on a child.
+  const checkDisclosure = async (row, expanded = false) => {
+    const state = String(expanded);
+    await row.locator(`.ap-disclosure-toggle[aria-expanded="${state}"]`).first().waitFor();
+    assert.equal(await row.getAttribute('data-row-action'), expanded ? 'expanded' : 'collapsed');
+    const icon = await row.locator('.ap-disclosure-toggle .pf-left-icon').first().textContent();
+    assert.equal(icon, expanded ? 'expand_more' : 'chevron_right');
+    await page.mouse.move(0, 0);
+    const normal = await row.evaluate(el => getComputedStyle(el).backgroundColor);
+    await row.hover();
+    const hover = await row.evaluate(el => [getComputedStyle(el).cursor, getComputedStyle(el).backgroundColor]);
+    assert.equal(hover[0], 'pointer');
+    assert.notEqual(hover[1], normal);
+  };
   const assertMainThreads = async expectedCount => {
     const result = await page.evaluate(async () => {
       const trace = window.app.trace;
@@ -318,7 +332,7 @@ try {
   for (const width of [390, 1201, 1440]) {
     await page.setViewportSize({width, height: 1000});
     for (const [tab, heading] of [
-      ['Turns', 'Recorded turns'],
+      ['Turns', 'Turns'],
       ['Tools', 'Tool summary'],
       ['Sessions', 'Captured sessions'],
     ]) {
@@ -566,6 +580,7 @@ try {
   assert.equal(await capturedRows.first().getByRole('img', {name: 'Pi', exact: true}).count(), 1);
   assert.equal(await capturedRows.first().locator('.ap-model-name').textContent(), parent.model);
   assert.equal(await capturedRows.first().getByRole('button', {name: /^Open prompt:/}).count(), 1);
+  await checkDisclosure(capturedRows.first());
   await capturedRows.first().getByRole('button', {name: /^Show details for session/}).click();
   assert.equal(await capturedRows.first().getByRole('button', {name: /^Hide details for session/})
     .getAttribute('aria-expanded'), 'true');
@@ -684,7 +699,9 @@ try {
   assert.equal(await incompleteFact.locator('.ap-session-fact__value').textContent(), '2');
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Turns', {exact: true}).click();
-  await page.getByRole('heading', {name: 'Recorded turns', exact: true}).waitFor();
+  await page.locator('.ap-content > .ap-turns > .ap-turn').first().waitFor();
+  assert.equal(await page.locator('.ap-content .ap-card').count(), 0,
+    'Turn list renders directly in the tab without additional summary cards');
   await page.getByRole('button', {name: /^Expand turn /}).first().click();
   await page.locator('.ap-turn-event-link').first().click();
   await page.getByText('pi-example 1001', {exact: true}).waitFor();
@@ -1049,8 +1066,11 @@ try {
   await page.locator('.ap-script-expanded .ap-tool-description').first().waitFor();
   assert.deepEqual(await page.locator('.ap-script-expanded .ap-tool-description').allTextContents(),
     ['src/index.ts · offset 10 · limit 20', 'pi.on in src']);
-  await page.getByRole('button', {name: 'Expand script', exact: true}).last().click();
-  await page.getByText('No nested calls were recorded.', {exact: true}).waitFor();
+  const emptyScript = page.locator('.ap-script-row').last();
+  assert.equal(await emptyScript.locator('[aria-expanded]').count(), 0);
+  assert.equal(await emptyScript.getAttribute('data-row-action'), null);
+  await emptyScript.hover();
+  assert.notEqual(await emptyScript.evaluate(el => getComputedStyle(el).cursor), 'pointer');
   await page.locator('input.trace_file').setInputFiles(resolve('artifacts/examples/codex.pftrace'));
   await page.locator('.ap-banner').filter({hasText: 'codex.pftrace'}).waitFor({timeout: 60000});
   await waitForImportRoute();
@@ -1110,7 +1130,9 @@ try {
   await page.locator('.ap-context-chart polygon').first().waitFor();
   await page.getByLabel('Include baseline and removals').check();
   await page.locator('.ap-context-table tbody tr').first().waitFor();
-  await page.locator('.ap-context-table tbody tr').first().click();
+  const addition = page.locator('.ap-context-table tbody tr').first();
+  await checkDisclosure(addition);
+  await addition.locator('.ap-disclosure-toggle').press('Enter');
   await page.locator('.ap-context-detail').waitFor();
   // Switching profiles on the Context tab shows each harness's own composition.
   for (const profilePattern of [/Profile 2/, /Profile 1/]) {
@@ -1331,8 +1353,18 @@ try {
   await page.getByText('Peak usage by device', {exact: true}).waitFor();
   await page.locator('.pf-pytorch-overview__tabs .pf-tab-strip__tab-title').getByText('Accelerator', {exact: true}).click();
   await page.getByText('Device kernels', {exact: true}).waitFor();
-  await page.locator('.pf-pytorch-device-kernels-header').first().click();
+  const deviceHeader = page.locator('.pf-pytorch-device-kernels-header').first();
+  await checkDisclosure(deviceHeader);
+  await deviceHeader.click();
   await page.getByText('gemm_bf16', {exact: true}).first().waitFor();
+  const deviceKernel = page.locator('.pf-pytorch-kernel-row').first();
+  await checkDisclosure(deviceKernel);
+  await deviceKernel.locator('td').nth(2).click();
+  await checkDisclosure(deviceKernel, true);
+  await deviceKernel.locator('.pf-pytorch-prompt-link').click();
+  await checkDisclosure(deviceKernel);
+  await deviceKernel.locator('.pf-pytorch-prompt-link').press('Space');
+  await checkDisclosure(deviceKernel, true);
   await page.locator('.pf-pytorch-overview__actions').getByRole('button', {name: 'Open timeline'}).click();
   await page.waitForURL(/#!\/viewer/);
   assert.equal(await page.locator('.pf-page-split__primary .pf-pytorch-overview').isVisible(), true,
@@ -1398,8 +1430,10 @@ try {
   const model = page.getByRole('button', {name: 'Model response, SGLang · 4 steps', exact: true});
   await model.waitFor();
   assert.equal(await page.locator('.ap-response-engine').count(), 1);
-  assert.equal(await page.locator('.ap-turn-event--expandable').count(), 1);
+  assert.equal(await page.locator('.ap-turn-event[data-row-action]').count(), 1);
   assert.equal(await model.getAttribute('aria-expanded'), 'false');
+  const responseRow = page.locator('.ap-turn-event[data-row-action]');
+  await checkDisclosure(responseRow);
   await page.getByText('SGLang · 4 steps', {exact: true}).click();
   await page.getByRole('button', {name: 'Model response, SGLang · 4 steps', expanded: true}).waitFor();
   assert.equal(await page.getByRole('button', {name: 'Inference', exact: true}).count(), 0);
@@ -1407,6 +1441,7 @@ try {
   assert.equal(await page.locator('.ap-inference-step').count(), 4);
   const step = page.locator('.ap-inference-step').first();
   const prefill = step.getByRole('button', {name: 'Prefill (EXTEND) #9', exact: true});
+  await checkDisclosure(step.locator('.ap-inference-summary').first());
   await prefill.click();
   await step.getByRole('button', {name: 'Prefill (EXTEND) #9', expanded: true}).waitFor();
   assert.equal(await step.getByRole('button', {name: /Stage breakdown|linked kernels/}).count(), 0);
@@ -1428,10 +1463,16 @@ try {
   const groups = measured.locator('.pf-pytorch-kernel-row');
   await groups.first().waitFor();
   assert.equal(await groups.count(), 2);
+  await checkDisclosure(groups.first());
   await groups.first().click();
-  await measured.getByText('Show 1 launch', {exact: false}).first().click();
-  await measured.getByText('Showing 1 of 1 recorded launch.', {exact: true}).waitFor();
+  await checkDisclosure(groups.first(), true);
+  const launches = measured.locator('.pf-pytorch-call-instances').first();
+  await checkDisclosure(launches.locator('.pf-pytorch-device-row'));
+  assert.equal(await responseRow.evaluate(el => el.matches(':hover')), false);
+  await launches.getByText('1 launch', {exact: true}).waitFor();
+  await launches.getByRole('button', {name: 'Launch instances', exact: true}).click();
   const instance = measured.locator('.pf-pytorch-call-instances .pf-pytorch-session-row').first();
+  await checkDisclosure(instance);
   await instance.locator('td').nth(2).click();
   await measured.getByRole('button', {name: 'Open CPU launch in timeline'}).waitFor();
   const decode = page.locator('.ap-inference-step').nth(1);

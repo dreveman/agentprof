@@ -14,6 +14,12 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {
+  actionRow,
+  disclosureHeader,
+  disclosureRow,
+  disclosureToggle,
+} from '../../core/embedder/agentprof_disclosure';
 import {Duration, Time, type duration, type time} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import {Button, ButtonVariant} from '../../widgets/button';
@@ -136,68 +142,79 @@ export function sessionFact(
   );
 }
 
-export function renderAggregateNameButton(opts: {
+interface NameActions {
   readonly name: string;
   readonly icon?: string;
   readonly detailTitle: string;
-  readonly onOpenDetail: () => void;
-}): m.Children {
-  const {name, icon, detailTitle, onOpenDetail} = opts;
-  return m(
-    '.pf-pytorch-operator-name-group',
-    m(Button, {
-      label: name,
-      icon,
-      compact: true,
-      shrink: true,
-      variant: ButtonVariant.Minimal,
-      className: 'pf-pytorch-prompt-link',
-      title: detailTitle,
-      onclick: (event: MouseEvent) => {
-        event.stopPropagation();
-        onOpenDetail();
-      },
-    }),
-  );
+  readonly onOpenDetail?: () => void;
+  readonly expanded?: boolean;
+  readonly inspect?: () => void;
+  readonly inspectTitle?: string;
 }
 
-export function renderNameWithTimelineLink(opts: {
-  readonly trace: Trace;
-  readonly name: string;
-  readonly icon?: string;
-  readonly detailTitle: string;
-  readonly onOpenDetail: () => void;
-  readonly sampleId: number;
-  readonly sampleTs: time;
-  readonly sampleDuration: duration;
-  readonly margin?: number;
-}): m.Children {
+function nameActions(opts: NameActions) {
   const {
-    trace,
     name,
     icon,
     detailTitle,
     onOpenDetail,
-    sampleId,
-    sampleTs,
-    sampleDuration,
-    margin = 0.1,
+    expanded,
+    inspect,
+    inspectTitle,
   } = opts;
+  if (!onOpenDetail) return m('span', {title: detailTitle}, name);
+  return [
+    expanded === undefined
+      ? m(Button, {
+          label: name,
+          icon,
+          rightIcon: 'arrow_forward',
+          compact: true,
+          shrink: true,
+          variant: ButtonVariant.Minimal,
+          className: 'pf-pytorch-prompt-link',
+          title: detailTitle,
+          onclick: (event: MouseEvent) => {
+            event.stopPropagation();
+            onOpenDetail();
+          },
+        })
+      : disclosureToggle(expanded, detailTitle, onOpenDetail, {
+          label: name,
+          className: 'pf-pytorch-prompt-link',
+        }),
+    inspect &&
+      m(Button, {
+        'icon': 'arrow_forward',
+        'compact': true,
+        'variant': ButtonVariant.Minimal,
+        'title': inspectTitle,
+        'aria-label': inspectTitle ?? 'Inspect ' + name,
+        'onclick': (e: MouseEvent) => {
+          e.stopPropagation();
+          inspect();
+        },
+      }),
+  ];
+}
+
+export function renderAggregateNameButton(opts: NameActions): m.Children {
+  return m('.pf-pytorch-operator-name-group', nameActions(opts));
+}
+
+export function renderNameWithTimelineLink(
+  opts: NameActions & {
+    readonly trace: Trace;
+    readonly sampleId: number;
+    readonly sampleTs: time;
+    readonly sampleDuration: duration;
+    readonly margin?: number;
+  },
+): m.Children {
+  const {trace, name, sampleId, sampleTs, sampleDuration, margin = 0.1} = opts;
   return m(
     '.pf-pytorch-operator-name-group',
-    m(Button, {
-      label: name,
-      icon,
-      compact: true,
-      shrink: true,
-      variant: ButtonVariant.Minimal,
-      className: 'pf-pytorch-prompt-link',
-      title: detailTitle,
-      onclick: (event: MouseEvent) => {
-        event.stopPropagation();
-        onOpenDetail();
-      },
-    }),
+    nameActions(opts),
     m(Button, {
       'icon': 'open_in_new',
       'compact': true,
@@ -395,9 +412,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
       (rows.length > 0
         ? rows.reduce((sum, r) => sum + r.duration, 0n) / BigInt(rows.length)
         : sampleDuration);
-    const columns: Array<
-      [CallInstanceSortColumn | 'share' | 'expand', string]
-    > = [
+    const columns: Array<[CallInstanceSortColumn | 'share', string]> = [
       [
         'index',
         kind === 'graph' ? 'Replay' : kind === 'kernel' ? 'Launch' : 'Call',
@@ -411,39 +426,18 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
         ? ([['kernels', 'Kernels']] as Array<[CallInstanceSortColumn, string]>)
         : []),
       ['share', 'Relative duration'],
-      ['expand', ''],
     ];
 
     return m(
       '.pf-pytorch-call-instances',
-      m(
+      disclosureHeader(
         '.pf-pytorch-device-kernels-header.pf-pytorch-device-row',
-        {
-          onclick: toggleExpanded,
-        },
-        m(
-          '.pf-pytorch-device-kernels-header__info',
-          m('h3.pf-pytorch-subheading', title),
-          m(
-            'p.pf-pytorch-workload__message',
-            this.expanded
-              ? `Showing ${visible.length.toLocaleString()} of ${totalCount.toLocaleString()} recorded ${unitWord}.`
-              : `Expand to inspect individual ${unitWord} in the timeline (${totalCount.toLocaleString()} recorded).`,
-          ),
-        ),
-        m(Button, {
-          'icon': this.expanded ? 'expand_less' : 'expand_more',
-          'label': this.expanded
-            ? `Hide ${plural}`
-            : `Show ${totalCount.toLocaleString()} ${unitWord}`,
-          'aria-expanded': String(this.expanded),
-          'variant': ButtonVariant.Outlined,
-          'compact': true,
-          'onclick': (e: MouseEvent) => {
-            e.stopPropagation();
-            toggleExpanded();
-          },
-        }),
+        title,
+        this.expanded && visible.length < totalCount
+          ? `${visible.length.toLocaleString()} of ${totalCount.toLocaleString()} ${unitWord}`
+          : `${totalCount.toLocaleString()} ${unitWord}`,
+        this.expanded,
+        toggleExpanded,
       ),
       this.expanded && [
         m(
@@ -453,9 +447,6 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
             m(
               'tr',
               columns.map(([key, label]) => {
-                if (key === 'expand') {
-                  return m('th', {'aria-label': 'Expand instance'});
-                }
                 if (key === 'share') {
                   return m('th', {'data-label': label}, label);
                 }
@@ -511,12 +502,12 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                 m(
                   'tr.pf-pytorch-session-row',
                   {
-                    key: `${inst.index}:${inst.id}`,
+                    'key': `${inst.index}:${inst.id}`,
                     'data-slice-id': inst.id,
-                    className: isInstExpanded
+                    'className': isInstExpanded
                       ? 'pf-pytorch-session-row--expanded'
                       : undefined,
-                    onclick: toggleInst,
+                    ...disclosureRow(isInstExpanded, toggleInst),
                   },
                   m(
                     'td.pf-pytorch-session-name',
@@ -525,6 +516,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                       trace,
                       name: label,
                       detailTitle: `${isInstExpanded ? 'Hide' : 'Show'} details for ${name} ${label}`,
+                      expanded: isInstExpanded,
                       onOpenDetail: toggleInst,
                       sampleId: inst.id,
                       sampleTs: inst.ts,
@@ -567,22 +559,6 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                       maxDuration,
                       'Duration relative to slowest instance',
                     ),
-                  ),
-                  m(
-                    'td',
-                    {'data-label': ''},
-                    m(Button, {
-                      'icon': isInstExpanded ? 'expand_less' : 'expand_more',
-                      'aria-label': `${isInstExpanded ? 'Hide' : 'Show'} details for ${name} ${label}`,
-                      'aria-expanded': String(isInstExpanded),
-                      'title': `${isInstExpanded ? 'Hide' : 'Show'} details for ${name} ${label}`,
-                      'compact': true,
-                      'variant': ButtonVariant.Minimal,
-                      'onclick': (e: MouseEvent) => {
-                        e.stopPropagation();
-                        toggleInst();
-                      },
-                    }),
                   ),
                 ),
                 ...(isInstExpanded
@@ -635,17 +611,22 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                               ),
                             ),
                           ),
-                          inst.launchId !== undefined && m(Button, {
-                            label: 'Open CPU launch in timeline',
-                            variant: ButtonVariant.Minimal,
-                            icon: 'open_in_new',
-                            'aria-label': 'Open CPU launch in timeline',
-                            onclick: () => {
-                              if (inst.launchId === undefined) return;
-                              trace.selection.selectSqlEvent('slice', inst.launchId, {scrollToSelection: true});
-                              navigate(trace, '/viewer');
-                            },
-                          }),
+                          inst.launchId !== undefined &&
+                            m(Button, {
+                              'label': 'Open CPU launch in timeline',
+                              'variant': ButtonVariant.Minimal,
+                              'icon': 'open_in_new',
+                              'aria-label': 'Open CPU launch in timeline',
+                              'onclick': () => {
+                                if (inst.launchId === undefined) return;
+                                trace.selection.selectSqlEvent(
+                                  'slice',
+                                  inst.launchId,
+                                  {scrollToSelection: true},
+                                );
+                                navigate(trace, '/viewer');
+                              },
+                            }),
                           renderInstanceDetails?.(inst),
                         ),
                       ),
@@ -1013,35 +994,13 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
           '.pf-pytorch-waterfall__row',
           {
             key: ev.kind + ':' + ev.id + ':' + index,
-            className:
-              opKernels.length > 0
-                ? 'pf-pytorch-waterfall__row--expandable'
-                : undefined,
-            onclick: opKernels.length > 0 ? toggleOpKernels : undefined,
+            ...(opKernels.length > 0
+              ? disclosureRow(opExpanded, toggleOpKernels)
+              : actionRow('navigate', openDetail)),
           },
           m(
             '.pf-pytorch-waterfall__label',
             {style: {paddingLeft: Math.min(ev.depth, 3) * 14 + 'px'}},
-            opKernels.length > 0 &&
-              m(Button, {
-                'icon': opExpanded ? 'expand_more' : 'chevron_right',
-                'compact': true,
-                'variant': ButtonVariant.Minimal,
-                'aria-label':
-                  (opExpanded ? 'Collapse ' : 'Expand ') +
-                  'kernels for ' +
-                  ev.name,
-                'aria-expanded': String(opExpanded),
-                'title':
-                  (opExpanded ? 'Hide ' : 'Show ') +
-                  opKernels.length +
-                  (opKernels.length === 1 ? ' kernel for ' : ' kernels for ') +
-                  ev.name,
-                'onclick': (event: MouseEvent) => {
-                  event.stopPropagation();
-                  toggleOpKernels();
-                },
-              }),
             renderNameWithTimelineLink({
               trace,
               name: ev.name,
@@ -1054,7 +1013,9 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
                 ' (' +
                 Duration.humanise(ev.duration) +
                 ')',
-              onOpenDetail: openDetail,
+              onOpenDetail: opKernels.length ? toggleOpKernels : openDetail,
+              expanded: opKernels.length ? opExpanded : undefined,
+              inspect: opKernels.length ? openDetail : undefined,
               sampleId: ev.id,
               sampleTs: ev.ts,
               sampleDuration: ev.duration,
@@ -1238,32 +1199,12 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
 
     return m(
       '.pf-pytorch-waterfall.pf-pytorch-recording-waterfall',
-      m(
+      disclosureHeader(
         '.pf-pytorch-waterfall__header.pf-pytorch-recording-waterfall__header',
-        {
-          onclick: toggleExpanded,
-        },
-        m('h3.pf-pytorch-subheading', 'Recording timeline'),
-        m(
-          '.pf-pytorch-recording-waterfall__controls',
-          m(
-            'span.pf-pytorch-waterfall__window',
-            Duration.humanise(windowDur) + ' window',
-          ),
-          m(Button, {
-            'icon': this.expanded ? 'expand_less' : 'expand_more',
-            'label': this.expanded
-              ? 'Hide functions'
-              : `Show ${topFunctions.length.toLocaleString()} ${fnWord}`,
-            'aria-expanded': String(this.expanded),
-            'variant': ButtonVariant.Outlined,
-            'compact': true,
-            'onclick': (e: MouseEvent) => {
-              e.stopPropagation();
-              toggleExpanded();
-            },
-          }),
-        ),
+        'Recording timeline',
+        `${Duration.humanise(windowDur)} window · ${topFunctions.length.toLocaleString()} ${fnWord}`,
+        this.expanded,
+        toggleExpanded,
       ),
       m(
         '.pf-pytorch-waterfall__activity',
@@ -1306,7 +1247,12 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
         [
           m(
             '.pf-pytorch-waterfall__row',
-            {key: `span:${primary.id}`},
+            {
+              key: `span:${primary.id}`,
+              ...actionRow('navigate', () =>
+                navigate(trace, '/pytorch/functions'),
+              ),
+            },
             m(
               '.pf-pytorch-waterfall__label',
               {style: {paddingLeft: '0px'}},
@@ -1345,9 +1291,16 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
               [fn.sampleTs, fn.sampleDuration] as const,
             ];
             const depth = loaded?.depthByFunction.get(fn.name) ?? 1;
+            const inspect = () => {
+              if (onFocusFunction) onFocusFunction(fn.name);
+              else navigate(trace, '/pytorch/functions');
+            };
             return m(
               '.pf-pytorch-waterfall__row',
-              {key: `fn:${fn.name}:${index}`},
+              {
+                key: `fn:${fn.name}:${index}`,
+                ...actionRow('navigate', inspect),
+              },
               m(
                 '.pf-pytorch-waterfall__label',
                 {style: {paddingLeft: Math.min(depth, 3) * 14 + 'px'}},
@@ -1355,10 +1308,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
                   name: fn.name,
                   icon: 'segment',
                   detailTitle: `Inspect function details: ${fn.name} (${Duration.humanise(fn.total)})`,
-                  onOpenDetail: () => {
-                    if (onFocusFunction) onFocusFunction(fn.name);
-                    else navigate(trace, '/pytorch/functions');
-                  },
+                  onOpenDetail: inspect,
                 }),
               ),
               m(

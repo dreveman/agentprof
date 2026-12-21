@@ -49,8 +49,12 @@ export async function checkTurns(page) {
     'Model/provider identity appears once in the turn header, not in response rows');
   assert.ok(eventLabels.some(label => label.includes('first content') && label.includes('output tokens')));
   await first.locator('.ap-turn-details').hover({position: {x: 5, y: 5}});
-  assert.equal(await summary.evaluate(element => getComputedStyle(element).backgroundColor), normalBackground,
-    'An expanded summary is not highlighted without hover');
+  const expandedBackground = await summary.evaluate(element => getComputedStyle(element).backgroundColor);
+  assert.notEqual(expandedBackground, normalBackground, 'An open summary stays highlighted');
+  assert.notEqual(expandedBackground, hoverBackground, 'Open and hover states are distinct');
+  await first.locator('.ap-turn-prompt').hover();
+  assert.notEqual(await summary.evaluate(element => getComputedStyle(element).backgroundColor), expandedBackground);
+  await first.locator('.ap-turn-details').hover({position: {x: 5, y: 5}});
   assert.equal(await first.evaluate(element => getComputedStyle(element).backgroundColor), cardBackground,
     'Hovering details does not highlight the whole card');
   await first.locator('.ap-turn-description').first().click();
@@ -84,12 +88,12 @@ export async function checkTurns(page) {
     assert.equal(await page.locator('.ap-page').evaluate(element => element.scrollWidth > element.clientWidth), false);
     const position = await first.locator('.ap-turn-header').evaluate(header => {
       const arrow = header.querySelector('.ap-turn-toggle');
-      return {last: arrow === header.lastElementChild, icon: arrow.textContent.trim(),
-        arrow: arrow.getBoundingClientRect().right, edge: header.getBoundingClientRect().right};
+      return {first: arrow === header.firstElementChild, icon: arrow.textContent.trim(),
+        arrow: arrow.getBoundingClientRect().left, edge: header.getBoundingClientRect().left};
     });
-    assert.equal(position.last, true);
-    assert.equal(position.icon, 'expand_less');
-    assert.ok(Math.abs(position.arrow - position.edge) < 2, 'Session-style arrow stays at the header’s right edge');
+    assert.equal(position.first, true);
+    assert.equal(position.icon, 'expand_more');
+    assert.ok(Math.abs(position.arrow - position.edge) < 2, 'Turn disclosure stays at the left edge');
     await page.screenshot({path: resolve(root, `artifacts/screenshots/turns-${width}.png`), fullPage: true});
   }
   await first.locator('.ap-turn-event-link').first().click();
@@ -105,6 +109,18 @@ export async function checkTurns(page) {
   await page.setViewportSize({width: 1440, height: 1000});
   await page.getByRole('button', {name: 'More options', exact: true}).click();
   await page.locator('.pf-popup:not(.pf-popup--closing) .pf-menu-item[aria-label="Dark mode"]').click();
+  await page.locator('.pf-theme-provider--dark').first().waitFor({state: 'attached'});
+  const darkTurn = page.locator('.ap-turn-summary').first();
+  await darkTurn.waitFor();
+  if (await darkTurn.getAttribute('data-row-action') === 'collapsed') {
+    await darkTurn.click();
+    await darkTurn.locator('[aria-expanded="true"]').waitFor();
+  }
+  await page.mouse.move(0, 0);
+  const darkOpen = await darkTurn.evaluate(el => getComputedStyle(el).backgroundColor);
+  await darkTurn.hover();
+  assert.notEqual(await darkTurn.evaluate(el => getComputedStyle(el).backgroundColor), darkOpen,
+    'Dark mode distinguishes hover from the persistent open state');
   await page.screenshot({path: resolve(root, 'artifacts/screenshots/turns-dark.png'), fullPage: true});
   await page.getByRole('button', {name: 'More options', exact: true}).click();
   await page.locator('.pf-popup:not(.pf-popup--closing) .pf-menu-item[aria-label="Dark mode"]').click();
@@ -233,6 +249,8 @@ async function main() {
       console.log('Checking Turns:', agent);
       await page.getByRole('group', {name: 'Recording agent'}).getByRole('button', {name: agent, exact: true}).click();
       await page.locator('.ap-home__example').click();
+      // The summary can render before the initial example navigation finishes.
+      await page.waitForURL(/#!\/agentprof\?.*agentprof_example=/);
       await page.locator('.ap-session-summary tbody tr').first().waitFor({timeout: 60000});
       await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Turns', {exact: true}).click();
       await page.locator('.ap-turn').first().waitFor({timeout: 60000});
@@ -252,6 +270,8 @@ async function main() {
     }
     await page.locator('input.trace_file').setInputFiles(resolve(root, 'artifacts/examples/synthetic.pftrace'));
     await page.locator('.ap-session-summary tbody tr').first().waitFor({timeout: 60000});
+    await page.waitForFunction(() => !window.app.isLoadingTrace &&
+      new URLSearchParams(location.hash.split('?')[1]).get('local_cache_key') === window.app.trace.traceInfo.uuid);
     console.log('Checking native setup retry');
     await checkSetupRetry(page);
     console.log('Checking synthetic Turns UI');

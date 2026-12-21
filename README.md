@@ -66,7 +66,7 @@ the grid, block dimensions, and register use.
 
 ### More examples of performance evidence
 
-**What happened after the prompt?** Expand a turn in **Recorded turns** to see
+**What happened after the prompt?** Expand a turn in **Turns** to see
 how model responses and tool calls fit together on a simplified timeline.
 
 ![Expanded Claude Code turn showing model responses and tool calls on a timeline](docs/images/recorded-turns.png)
@@ -86,7 +86,7 @@ call, check whether it delays the next batch or runs alongside GPU work.
 ![Expanded recording timeline showing SGLang scheduler calls and CUDA graph replays alongside GPU activity](docs/images/pytorch-overview.png)
 
 To explore this separate CUDA graph recording, choose **More options →
-Open inference serving example** and select **Show 8 functions** in **Summary**.
+Open inference serving example** and expand **Recording timeline** in **Summary**.
 
 ## Explore a recording
 

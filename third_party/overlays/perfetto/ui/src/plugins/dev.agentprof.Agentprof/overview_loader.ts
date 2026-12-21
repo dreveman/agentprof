@@ -18,7 +18,7 @@ export const TAB_QUERIES: Record<OverviewTab, readonly OverviewSection[]> = {
   Functions: [], Operators: [], Tensors: [], Accelerator: [],
   Summary: ['summary', 'headline', 'runs', 'session_activity', 'activity', 'context_latest',
     'models', 'tools', 'concurrency', 'health', 'system_summary', 'system_tool_summary'],
-  Turns: ['summary', 'models', 'responses', 'turns', 'turn_unassigned', 'system_summary', 'system_turns'],
+  Turns: ['summary', 'responses', 'turns', 'turn_unassigned', 'system_summary', 'system_turns'],
   Tools: ['summary', 'tools', 'slow', 'scripts', 'script_calls', 'system_summary', 'system_tool_summary', 'system_tools', 'system_processes'],
   Sessions: ['summary', 'sessions', 'capture_activity', 'system_summary', 'system_sessions'],
   Context: ['summary', 'context_latest', 'context_snapshots', 'context_changes',

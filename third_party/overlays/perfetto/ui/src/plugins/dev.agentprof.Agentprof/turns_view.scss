@@ -16,10 +16,6 @@
     padding: 12px;
     border-radius: inherit;
     min-width: 0;
-    cursor: pointer;
-  }
-  .ap-turn-summary:hover {
-    background: var(--pf-color-background-secondary);
   }
   .ap-turn-body {
     padding: 0 12px 12px;
@@ -178,9 +174,6 @@
     padding-top: 14px;
     margin-top: 12px;
   }
-  .ap-stage-section .pf-pytorch-session-row:not([data-expandable]) {
-    cursor: default;
-  }
   .ap-stage-section .pf-pytorch-session-name {font-weight: 500;}
   .ap-stage-section .pf-pytorch-session-expanded .pf-pytorch-workload-table-wrap {
     max-height: 480px;
@@ -194,6 +187,10 @@
     gap: 4px 12px;
   }
   .ap-response-actions {gap: 4px;}
+  .ap-turn-event[data-row-action] > .ap-turn-event-label,
+  .ap-inference-step > .ap-inference-summary[data-row-action] {
+    padding-inline-start: 6px;
+  }
   .ap-response-engine {
     padding: 2px 7px;
     border-radius: 4px;
@@ -202,10 +199,6 @@
     font-size: var(--pf-font-size-s);
     font-weight: 500;
     white-space: nowrap;
-  }
-  .ap-turn-event--expandable,
-  .ap-inference-step > .ap-inference-summary:has(button) {
-    cursor: pointer;
   }
   .ap-inference-step {
     padding: 6px 0;

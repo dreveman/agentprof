@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import m from 'mithril';
+import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {StageTable} from './stage_table';
 import type {Trace} from '../../public/trace';
 import type {SqlValue} from '../../trace_processor/query_result';
@@ -86,16 +87,8 @@ export class InferenceView implements m.ClassComponent<Attrs> {
           else this.expandedSteps.add(id);
         };
         return m('.ap-inference-step', {key: `${row.forward_id}:${row.step_id}`},
-          m('.ap-inference-summary', {
-            onclick: row.step_id == null ? undefined : (e: MouseEvent) => {
-              if (!(e.target as Element).closest('button')) toggle();
-            },
-          },
-            row.step_id == null ? m('strong', label) : m(Button, {
-              label, 'aria-label': label, 'aria-expanded': String(open),
-              icon: open ? 'expand_less' : 'expand_more',
-              variant: ButtonVariant.Minimal, onclick: toggle,
-            }),
+          m('.ap-inference-summary', row.step_id == null ? {} : disclosureRow(open, toggle),
+            row.step_id == null ? m('strong', label) : disclosureToggle(open, label, toggle, {label}),
             m('span', `Batch size ${row.batch_size ?? '—'}`),
             m('span', `Query tokens ${row.query_tokens ?? '—'}`),
             m('span', `KV tokens ${row.kv_tokens ?? '—'}`),

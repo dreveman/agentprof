@@ -1543,6 +1543,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                               className: isBaseline
                                 ? 'pf-pytorch-session-row--baseline'
                                 : undefined,
+                              'data-row-action': sliceRef ? 'select' : undefined,
                               onclick: sliceRef
                                 ? () => {
                                     void trace.selection.selectSqlEvent(

@@ -406,7 +406,7 @@ test('acceleration summary uses recorded runtime and device identity rather than
   expect(root.textContent).not.toContain('Kernel hotspots');
   draw('/accelerator');
   expect(root.textContent).toContain('HIP graphs');
-  expect(root.textContent).toContain('captured HIP graph');
+  expect(root.textContent).toContain('1 graph ·');
   expect(root.textContent).not.toContain('CUDA');
 });
 
@@ -581,7 +581,7 @@ test('recorded functions and operators expand to show their sample call timeline
     ...root.querySelectorAll<HTMLButtonElement>(
       '.pf-pytorch-function-expanded .pf-pytorch-call-instances button',
     ),
-  ].find((b) => b.textContent?.includes('Show 5 calls'));
+  ].find((b) => b.getAttribute('aria-label') === 'Call instances');
   showFnCallsBtn?.click();
   draw('/functions');
   const instanceTimelineIcon = root.querySelector<HTMLButtonElement>(
@@ -616,7 +616,7 @@ test('recorded functions and operators expand to show their sample call timeline
   expect(root.textContent).toContain('sm80_wgrad_kernel');
   root
     .querySelector<HTMLButtonElement>(
-      '.pf-pytorch-function-expanded .pf-pytorch-operator-row__name .pf-pytorch-prompt-link',
+      '.pf-pytorch-function-expanded .pf-pytorch-operator-row__name [title$="in Operators"]',
     )
     ?.click();
   expect(trace.navigate).toHaveBeenLastCalledWith('#!/pytorch/operators');
@@ -630,7 +630,7 @@ test('recorded functions and operators expand to show their sample call timeline
   expect(root.textContent).toContain('sm80_wgrad_kernel');
   root
     .querySelector<HTMLButtonElement>(
-      '.pf-pytorch-operator-expanded .pf-pytorch-kernels__name .pf-pytorch-prompt-link',
+      '.pf-pytorch-operator-expanded .pf-pytorch-kernels__name [title$="in Accelerator"]',
     )
     ?.click();
   expect(trace.navigate).toHaveBeenLastCalledWith('#!/pytorch/accelerator');
@@ -940,9 +940,7 @@ test('memory tab renders usage over time chart and accelerator tab supports mult
   expect(root.textContent).toContain('GPU One #1');
   expect(root.textContent).not.toContain('Accelerator activity');
   expect(root.textContent).toContain('42.5%');
-  expect(root.textContent).toContain(
-    'Expand to inspect 2 compute kernel types, occupancy, and launch statistics.',
-  );
+  expect(root.textContent).toContain('2 kernel types ·');
   expect(root.querySelectorAll('.pf-pytorch-kernel-row')).toHaveLength(0);
 
   const deviceHeaders = root.querySelectorAll<HTMLElement>(
@@ -978,7 +976,7 @@ test('memory tab renders usage over time chart and accelerator tab supports mult
     ...root.querySelectorAll<HTMLButtonElement>(
       '.pf-pytorch-kernel-expanded .pf-pytorch-call-instances button',
     ),
-  ].find((b) => b.textContent?.includes('Show 10 launches'));
+  ].find((b) => b.getAttribute('aria-label') === 'Launch instances');
   showLaunchesBtn?.click();
   draw('/accelerator');
   const firstLaunchRow = root.querySelector<HTMLElement>(
@@ -1013,7 +1011,11 @@ test('memory tab renders usage over time chart and accelerator tab supports mult
     ...root.querySelectorAll<HTMLButtonElement>(
       '.pf-pytorch-kernel-expanded .pf-pytorch-call-instances button',
     ),
-  ].find((b) => b.textContent?.includes('Show 20 launches'));
+  ].find(
+    (b) =>
+      b.getAttribute('aria-label') === 'Launch instances' &&
+      b.closest('.pf-pytorch-device-row')?.textContent?.includes('20 launches'),
+  );
   showBetaLaunchesBtn?.click();
   draw('/accelerator');
   const betaLaunchRows = root.querySelectorAll<HTMLElement>(
@@ -1564,7 +1566,7 @@ test('CUDA graph visualization appears only when CUDA graphs are used and scales
   expect(root.querySelector('.pf-pytorch-cudagraph-section')).toBeNull();
   const showGraphsBtn = [
     ...root.querySelectorAll<HTMLButtonElement>('button'),
-  ].find((b) => b.textContent?.includes('Show 12 graphs'));
+  ].find((b) => b.getAttribute('aria-label') === 'CUDA graphs');
   expect(showGraphsBtn).toBeDefined();
   showGraphsBtn?.click();
   drawCg('/accelerator');
@@ -1601,7 +1603,7 @@ test('CUDA graph visualization appears only when CUDA graphs are used and scales
     ...section!.querySelectorAll<HTMLButtonElement>(
       '.pf-pytorch-call-instances button',
     ),
-  ].find((b) => b.textContent?.includes('Show 4 replays'));
+  ].find((b) => b.getAttribute('aria-label') === 'Replay instances');
   expect(showReplaysBtn).toBeDefined();
   showReplaysBtn?.click();
   drawCg('/accelerator');
@@ -1690,7 +1692,7 @@ test('multi-file trace banner prioritizes primary trace files over sidecars and 
     root.querySelector('.pf-pytorch-summary-accelerators')?.textContent,
   ).toContain('Peak device memory275.3 GB');
 
-  banner?.click();
+  banner?.querySelector('button')?.click();
   drawMulti();
   expect(banner?.textContent).toContain('4 files');
   const items = [

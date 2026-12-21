@@ -14,6 +14,11 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {
+  disclosureHeader,
+  disclosureRow,
+  disclosureToggle,
+} from '../../core/embedder/agentprof_disclosure';
 import {Duration} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import {Button, ButtonVariant} from '../../widgets/button';
@@ -495,28 +500,21 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
         m('span', files[0] ?? trace.traceInfo.traceTitle),
       );
     }
+    const toggle = () => {
+      this.bannerFilesExpanded = !this.bannerFilesExpanded;
+    };
     return m(
       '.pf-pytorch-overview__banner.pf-pytorch-overview__banner--multi',
-      {
-        'role': 'button',
-        'tabindex': 0,
-        'aria-expanded': String(this.bannerFilesExpanded),
-        'aria-label': this.bannerFilesExpanded
-          ? 'Collapse trace files list'
-          : `Show all ${files.length} trace files`,
-        'onclick': () => {
-          this.bannerFilesExpanded = !this.bannerFilesExpanded;
-        },
-        'onkeydown': (e: KeyboardEvent) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            this.bannerFilesExpanded = !this.bannerFilesExpanded;
-          }
-        },
-      },
       m(
         '.pf-pytorch-overview__banner-row',
-        m(Icon, {icon: 'description'}),
+        disclosureRow(this.bannerFilesExpanded, toggle),
+        disclosureToggle(
+          this.bannerFilesExpanded,
+          this.bannerFilesExpanded
+            ? 'Collapse trace files list'
+            : `Show all ${files.length} trace files`,
+          toggle,
+        ),
         m('span.pf-pytorch-overview__banner-primary', files[0]),
         m(
           'span.pf-pytorch-overview__banner-count',
@@ -524,10 +522,6 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             ? `${files.length} files`
             : `+${files.length - 1} more`,
         ),
-        m(Icon, {
-          icon: this.bannerFilesExpanded ? 'expand_less' : 'expand_more',
-          className: 'pf-pytorch-overview__banner-chevron',
-        }),
       ),
       this.bannerFilesExpanded &&
         m(
@@ -605,16 +599,22 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
     m.redraw();
   }
 
-  view({attrs: {trace, spans, error, subpage, embedded}}: m.CVnode<OverviewAttrs>) {
+  view({
+    attrs: {trace, spans, error, subpage, embedded},
+  }: m.CVnode<OverviewAttrs>) {
     const data = this.data;
     const span = spans?.find(
       (candidate) => candidate.id === this.selectedSpanId,
     );
     if (embedded) {
       // The agent owns the profile picker, tabs, URL and split-pane controls.
-      return m('.pf-pytorch-overview.pf-pytorch-overview--embedded',
-        m('.pf-pytorch-overview__content',
-          this.renderTab(trace, embedded.tab, embedded.select)));
+      return m(
+        '.pf-pytorch-overview.pf-pytorch-overview--embedded',
+        m(
+          '.pf-pytorch-overview__content',
+          this.renderTab(trace, embedded.tab, embedded.select),
+        ),
+      );
     }
     const effectiveSubpage = overviewSubpage(trace, subpage);
     const requested =
@@ -783,18 +783,20 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             ),
             m(
               '.pf-pytorch-overview__actions',
-              trace.commands?.hasCommand?.('dev.agentprof.Agentprof.OpenOverview') &&
+              trace.commands?.hasCommand?.(
+                'dev.agentprof.Agentprof.OpenOverview',
+              ) &&
                 m(Button, {
-                  label: 'Agent turns',
+                  'label': 'Agent turns',
                   'aria-label': 'Agent turns',
-                  icon: 'arrow_back',
-                  variant: ButtonVariant.Outlined,
-                  onclick: () => trace.navigate(traceHref(trace, '/agentprof/turns')),
+                  'icon': 'arrow_back',
+                  'variant': ButtonVariant.Outlined,
+                  'onclick': () =>
+                    trace.navigate(traceHref(trace, '/agentprof/turns')),
                 }),
               data &&
                 span &&
-                ((spans?.length ?? 0) > 1 ||
-                  activeBaselineRun !== undefined) &&
+                ((spans?.length ?? 0) > 1 || activeBaselineRun !== undefined) &&
                 (() => {
                   const isCurrentBaseline =
                     activeBaselineRun?.trace === trace &&
@@ -872,9 +874,13 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
               ', then select another profile.',
             ),
           this.renderBanner(trace),
-          trace.commands?.hasCommand?.('dev.agentprof.Agentprof.OpenOverview') &&
-            m('p.pf-pytorch-workload__message',
-              'Showing the full PyTorch profile. For individual model requests, open Agent turns.'),
+          trace.commands?.hasCommand?.(
+            'dev.agentprof.Agentprof.OpenOverview',
+          ) &&
+            m(
+              'p.pf-pytorch-workload__message',
+              'Showing the full PyTorch profile. For individual model requests, open Agent turns.',
+            ),
           isLoadTimingsVisible() &&
             data?.loadTimings &&
             this.renderLoadTimingsCard(data.loadTimings, data.totalLoadMs),
@@ -1596,34 +1602,12 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
           ),
           ...(devGraphs.length > 0
             ? [
-                m(
+                disclosureHeader(
                   '.pf-pytorch-device-kernels-header.pf-pytorch-device-row',
-                  {
-                    onclick: toggleDeviceGraphs,
-                  },
-                  m(
-                    '.pf-pytorch-device-kernels-header__info',
-                    m('h3.pf-pytorch-subheading', `${graphApiLabel} graphs`),
-                    m(
-                      'p.pf-pytorch-workload__message',
-                      isGraphsExpanded
-                        ? `Showing ${devGraphs.length.toLocaleString()} captured ${graphApiLabel} ${graphWord} (${devGraphReplays.toLocaleString()} ${replayWord}).`
-                        : `Expand to inspect ${devGraphs.length.toLocaleString()} captured ${graphApiLabel} ${graphWord}, stream swimlanes, critical path, and kernel dependency topology.`,
-                    ),
-                  ),
-                  m(Button, {
-                    'icon': isGraphsExpanded ? 'expand_less' : 'expand_more',
-                    'label': isGraphsExpanded
-                      ? 'Hide graphs'
-                      : `Show ${devGraphs.length.toLocaleString()} ${graphWord}`,
-                    'aria-expanded': String(isGraphsExpanded),
-                    'variant': ButtonVariant.Outlined,
-                    'compact': true,
-                    'onclick': (e: MouseEvent) => {
-                      e.stopPropagation();
-                      toggleDeviceGraphs();
-                    },
-                  }),
+                  `${graphApiLabel} graphs`,
+                  `${devGraphs.length.toLocaleString()} ${graphWord} · ${devGraphReplays.toLocaleString()} ${replayWord}`,
+                  isGraphsExpanded,
+                  toggleDeviceGraphs,
                 ),
                 isGraphsExpanded &&
                   m(CudaGraphSection, {
@@ -1637,34 +1621,12 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             : []),
           devKernels.length > 0
             ? [
-                m(
+                disclosureHeader(
                   '.pf-pytorch-device-kernels-header.pf-pytorch-device-row',
-                  {
-                    onclick: toggleDevice,
-                  },
-                  m(
-                    '.pf-pytorch-device-kernels-header__info',
-                    m('h3.pf-pytorch-subheading', 'Device kernels'),
-                    m(
-                      'p.pf-pytorch-workload__message',
-                      isExpanded
-                        ? `Showing ${devKernels.length.toLocaleString()} compute ${kernelTypeWord} (${devKernelCount.toLocaleString()} launches).`
-                        : `Expand to inspect ${devKernels.length.toLocaleString()} compute ${kernelTypeWord}, occupancy, and launch statistics.`,
-                    ),
-                  ),
-                  m(Button, {
-                    'icon': isExpanded ? 'expand_less' : 'expand_more',
-                    'label': isExpanded
-                      ? 'Hide kernels'
-                      : `Show ${devKernels.length.toLocaleString()} ${kernelTypeWord}`,
-                    'aria-expanded': String(isExpanded),
-                    'variant': ButtonVariant.Outlined,
-                    'compact': true,
-                    'onclick': (e: MouseEvent) => {
-                      e.stopPropagation();
-                      toggleDevice();
-                    },
-                  }),
+                  'Device kernels',
+                  `${devKernels.length.toLocaleString()} ${kernelTypeWord} · ${devKernelCount.toLocaleString()} launches`,
+                  isExpanded,
+                  toggleDevice,
                 ),
                 isExpanded &&
                   m(KernelTable, {

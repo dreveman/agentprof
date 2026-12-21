@@ -14,6 +14,10 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {
+  disclosureRow,
+  keepDisclosureKeysLocal,
+} from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import {Accordion, AccordionSection} from '../../widgets/accordion';
@@ -409,6 +413,7 @@ function renderKernelMetricSections(
   }
   return m(
     '.pf-pytorch-kernel-sections',
+    {onkeydown: keepDisclosureKeysLocal},
     m(
       Accordion,
       {multi: true},
@@ -552,7 +557,10 @@ class KernelInstanceDetails implements m.ClassComponent<{
 
 export interface KernelTableAttrs {
   // When embedded in a step, never fetch same-name launches from the entire profile.
-  readonly instancesByName?: ReadonlyMap<string, ReadonlyArray<CallInstanceRow>>;
+  readonly instancesByName?: ReadonlyMap<
+    string,
+    ReadonlyArray<CallInstanceRow>
+  >;
   readonly trace: Trace;
   readonly kernels: ReadonlyArray<KernelSummary>;
   readonly totalKernelTime?: duration;
@@ -712,7 +720,6 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
       ['p90', 'P90'],
       ['p99', 'P99'],
       ['calls', 'Calls'],
-      ['expand', ''],
     ];
     const sorted = this.sortKernels(kernels);
     const focusedOutsideDefault =
@@ -756,9 +763,6 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
           m(
             'tr',
             columns.map(([key, label]) => {
-              if (key === 'expand') {
-                return m('th', {'aria-label': 'Expand kernel'});
-              }
               const col = key as KernelSortColumn;
               const active = this.sortColumn === col;
               return m(
@@ -816,16 +820,13 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                 expandedSet.add(kernel.name);
               }
             };
-            const openKernelDetail = () => {
-              if (instancesByName) {
-                toggle();
-              } else if (onFocusKernel) {
-                onFocusKernel(kernel.name);
-              } else {
-                expandedSet.add(kernel.name);
-                navigate(trace, '/pytorch/accelerator');
-              }
-            };
+            const inspect =
+              nested && !instancesByName
+                ? () =>
+                    onFocusKernel
+                      ? onFocusKernel(kernel.name)
+                      : navigate(trace, '/pytorch/accelerator')
+                : undefined;
             return [
               m(
                 'tr.pf-pytorch-session-row.pf-pytorch-kernel-row',
@@ -839,15 +840,21 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                   ]
                     .filter(Boolean)
                     .join(' '),
-                  'onclick': toggle,
+                  ...disclosureRow(isExpanded, toggle),
                 },
                 m(
                   'td.pf-pytorch-session-name.pf-pytorch-kernels__name',
                   {'data-label': 'Kernel'},
                   renderAggregateNameButton({
                     name: kernel.name,
-                    detailTitle: 'Inspect kernel details: ' + kernel.name,
-                    onOpenDetail: openKernelDetail,
+                    detailTitle:
+                      (isExpanded ? 'Hide' : 'Show') +
+                      ' details for ' +
+                      kernel.name,
+                    expanded: isExpanded,
+                    onOpenDetail: toggle,
+                    inspect,
+                    inspectTitle: 'Inspect ' + kernel.name + ' in Accelerator',
                   }),
                 ),
                 m('td', {'data-label': 'Compute share'}, renderComputeShare()),
@@ -897,28 +904,6 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                   baselineKernels
                     ? renderCountWithDelta(kernel.count, base?.count)
                     : kernel.count.toLocaleString(),
-                ),
-                m(
-                  'td',
-                  {'data-label': ''},
-                  m(Button, {
-                    'icon': isExpanded ? 'expand_less' : 'expand_more',
-                    'aria-label':
-                      (isExpanded ? 'Hide' : 'Show') +
-                      ' details for ' +
-                      kernel.name,
-                    'aria-expanded': String(isExpanded),
-                    'title':
-                      (isExpanded ? 'Hide' : 'Show') +
-                      ' details for ' +
-                      kernel.name,
-                    'compact': true,
-                    'variant': ButtonVariant.Minimal,
-                    'onclick': (event: MouseEvent) => {
-                      event.stopPropagation();
-                      toggle();
-                    },
-                  }),
                 ),
               ),
               ...(isExpanded

@@ -344,21 +344,7 @@
       flex-direction: column;
       align-items: stretch;
       gap: 6px;
-      cursor: pointer;
       user-select: none;
-
-      &:hover {
-        background: color-mix(
-          in srgb,
-          var(--pf-color-background-secondary),
-          var(--pf-color-text) 4%
-        );
-      }
-
-      &:focus-visible {
-        outline: 2px solid var(--pf-color-primary);
-        outline-offset: 1px;
-      }
     }
 
     &-row {
@@ -383,12 +369,6 @@
       font-size: 11px;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
-      flex-shrink: 0;
-    }
-
-    &-chevron {
-      margin-left: auto;
-      color: var(--pf-color-text-muted);
       flex-shrink: 0;
     }
 
@@ -442,18 +422,6 @@
     flex-wrap: wrap;
     gap: 8px;
     margin: 8px 0;
-  }
-  .pf-pytorch-recording-waterfall {
-    &__header {
-      cursor: pointer;
-      user-select: none;
-    }
-
-    &__controls {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
   }
   h1,
   h2 {
@@ -710,28 +678,8 @@
 }
 
 .pf-pytorch-device-kernels-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
   margin-top: 14px;
-  padding-top: 12px;
   border-top: 1px solid var(--pf-color-border);
-  cursor: pointer;
-
-  &__info {
-    min-width: 0;
-
-    .pf-pytorch-subheading {
-      margin: 0 0 2px;
-    }
-
-    .pf-pytorch-workload__message {
-      margin: 0;
-      font-size: 13px;
-    }
-  }
 }
 
 .pf-pytorch-span-menu .pf-menu {
@@ -837,9 +785,6 @@
     }
     > thead > tr > th:nth-child(7) {
       width: 15%;
-    }
-    > thead > tr > th:nth-child(8) {
-      width: 4%;
     }
   }
 }
@@ -1452,34 +1397,8 @@
       width: 15%;
     }
 
-    > thead > tr > th:last-child:empty,
-    > tbody > .pf-pytorch-session-row > td[data-label=""] {
-      width: 38px;
-      padding-right: 4px;
-    }
-
-    > tbody > .pf-pytorch-session-row {
-      cursor: pointer;
-
-      &:hover {
-        background: var(--pf-color-background-secondary);
-      }
-
-      &--expanded {
-        background: var(--pf-color-background-secondary);
-
-        > td {
-          border-bottom: 0;
-        }
-
-        &:hover {
-          background: color-mix(
-            in srgb,
-            var(--pf-color-background-secondary),
-            var(--pf-color-text) 6%
-          );
-        }
-      }
+    > tbody > .pf-pytorch-session-row--expanded > td {
+      border-bottom: 0;
     }
 
     > tbody > .pf-pytorch-session-expanded > td {
@@ -1490,25 +1409,6 @@
       text-align: left;
     }
 
-    &--subagents {
-      > tbody > .pf-pytorch-session-row:hover,
-      > tbody > .pf-pytorch-session-row--expanded,
-      > tbody > .pf-pytorch-session-expanded > td {
-        background: color-mix(
-          in srgb,
-          var(--pf-color-background-secondary),
-          var(--pf-color-text) 6%
-        );
-      }
-
-      > tbody > .pf-pytorch-session-row--expanded:hover {
-        background: color-mix(
-          in srgb,
-          var(--pf-color-background-secondary),
-          var(--pf-color-text) 12%
-        );
-      }
-    }
   }
 }
 
@@ -1814,9 +1714,6 @@
     align-items: center;
     min-width: 0;
 
-    &--expandable {
-      cursor: pointer;
-    }
   }
 
   &__label {
@@ -2427,10 +2324,6 @@
       > thead > tr > th:nth-child(6) {
         width: 18%;
       }
-      > thead > tr > th:nth-child(8),
-      > tbody > .pf-pytorch-session-row > td:nth-child(8) {
-        width: 6%;
-      }
     }
 
     > thead > tr > th,
@@ -2473,10 +2366,6 @@
       }
       > thead > tr > th:nth-child(6) {
         width: 21%;
-      }
-      > thead > tr > th:nth-child(8),
-      > tbody > .pf-pytorch-session-row > td:nth-child(8) {
-        width: 6%;
       }
     }
 
@@ -2615,7 +2504,6 @@
 
   .pf-pytorch-overview__actions > .pf-button,
   .pf-pytorch-overview__card-heading > .pf-button,
-  .pf-pytorch-device-kernels-header > .pf-button,
   .pf-pytorch-baseline-banner > .pf-button,
   .pf-pytorch-cudagraph__inspector-header > .pf-button {
     padding: 4px 6px;
@@ -2654,12 +2542,6 @@
       width: 48%;
     }
 
-    > thead > tr > th:last-child:empty,
-    > tbody > .pf-pytorch-session-row > td[data-label=""] {
-      width: 30px;
-      padding-right: 2px;
-    }
-
     &.pf-pytorch-ranks-table {
       > thead > tr > th:nth-child(1),
       > tbody > .pf-pytorch-session-row > td:nth-child(1) {
@@ -2674,10 +2556,6 @@
         width: 24%;
       }
 
-      > thead > tr > th:nth-child(8),
-      > tbody > .pf-pytorch-session-row > td:nth-child(8) {
-        width: 10%;
-      }
     }
 
     > thead > tr > th,

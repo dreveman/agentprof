@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import m from 'mithril';
+import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {Card} from '../../widgets/card';
 import type {Trace} from '../../public/trace';
@@ -36,8 +37,11 @@ const CATEGORIES: Record<string, [string, string]> = {
 const n = (v: SqlValue | undefined): number => Number(v ?? 0);
 const format = (v: SqlValue | undefined) => v === null || v === undefined ? 'Not recorded' : n(v).toLocaleString('en-US');
 const categories = (row: Row): Record<string, number> => typeof row.categories === 'string' ? JSON.parse(row.categories) : {};
-function eventLink(trace: Trace, id: number, label: string): m.Children {
-  return m(Button, {label, rightIcon: 'open_in_new', compact: true, shrink: true,
+function eventLink(trace: Trace, id: number, label: string, iconOnly = false): m.Children {
+  return m(Button, {
+    ...(iconOnly ? {icon: 'open_in_new', 'aria-label': 'Open ' + label + ' in timeline'}
+      : {label, rightIcon: 'open_in_new', shrink: true}),
+    compact: true,
     className: 'ap-table-link', variant: ButtonVariant.Minimal, onclick: (e: MouseEvent) => {
       e.stopPropagation(); navigate(trace, '/viewer'); trace.selection.selectSqlEvent('slice', id, {scrollToSelection: true});
     }});
@@ -457,10 +461,12 @@ export class ContextView implements m.ClassComponent<Attrs> {
           m('tbody', additions.map(c => {
             const key = `${c.snapshot_id}:${c.item_id}`, expanded = this.expanded.has(key);
             const toggle = () => {expanded ? this.expanded.delete(key) : this.expanded.add(key);};
-            return [m('tr', {onclick: toggle, tabindex: 0, 'aria-expanded': expanded,
-              onkeydown: (e: KeyboardEvent) => {if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {e.preventDefault(); toggle();}},
+            const label = String(c.tool ?? c.label ?? 'Context item');
+            return [m('tr', {...disclosureRow(expanded, toggle),
               className: expanded ? 'ap-context-row--expanded' : undefined},
-              m('td', eventLink(trace, n(c.event_id), String(c.tool ?? c.label ?? 'Context item'))),
+              m('td', m('.ap-disclosure-label',
+                disclosureToggle(expanded, `${expanded ? 'Hide' : 'Show'} details for ${label}`, toggle, {label}),
+                eventLink(trace, n(c.event_id), label, true))),
               m('td', CATEGORIES[String(c.category)]?.[0] ?? String(c.category)),
               m('td', `${n(c.delta_tokens) > 0 ? '+' : ''}${format(c.delta_tokens)}`),
               detailed && m('td', `${format(c.previous_estimated_tokens)} → ${format(c.estimated_tokens)}`),

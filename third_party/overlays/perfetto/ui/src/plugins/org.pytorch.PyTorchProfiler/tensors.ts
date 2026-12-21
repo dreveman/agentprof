@@ -14,6 +14,10 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {
+  disclosureRow,
+  disclosureToggle,
+} from '../../core/embedder/agentprof_disclosure';
 import {Button, ButtonVariant} from '../../widgets/button';
 import type {TensorInputSummary} from './overview_data';
 import {sessionFact, shareBar} from './waterfall';
@@ -233,7 +237,6 @@ export class TensorInputTable implements m.ClassComponent<TensorInputTableAttrs>
       ['strides', 'Strides'],
       ['share', 'Call share'],
       ['calls', 'Calls'],
-      ['expand', ''],
     ];
     const sorted = this.sortInputs(inputs);
     const visibleInputs =
@@ -249,9 +252,6 @@ export class TensorInputTable implements m.ClassComponent<TensorInputTableAttrs>
           m(
             'tr',
             columns.map(([key, label]) => {
-              if (key === 'expand') {
-                return m('th', {'aria-label': 'Expand tensor input'});
-              }
               const col = key as TensorSortColumn;
               const active = this.sortColumn === col;
               return m(
@@ -305,25 +305,33 @@ export class TensorInputTable implements m.ClassComponent<TensorInputTableAttrs>
                   className: isExpanded
                     ? 'pf-pytorch-session-row--expanded'
                     : undefined,
-                  onclick: toggle,
+                  ...disclosureRow(isExpanded, toggle),
                 },
                 m(
                   'td.pf-pytorch-session-name',
                   {'data-label': 'Operator'},
-                  onFocusOperator
-                    ? m(Button, {
+                  m(
+                    '.pf-pytorch-operator-name-group',
+                    disclosureToggle(
+                      isExpanded,
+                      `${isExpanded ? 'Hide' : 'Show'} details for ${input.operator} input ${input.input}`,
+                      toggle,
+                      {
                         label: input.operator,
-                        compact: true,
-                        shrink: true,
-                        variant: ButtonVariant.Minimal,
                         className: 'pf-pytorch-prompt-link',
-                        title: 'Inspect operator details: ' + input.operator,
-                        onclick: (event: MouseEvent) => {
-                          event.stopPropagation();
-                          onFocusOperator(input.operator);
-                        },
-                      })
-                    : input.operator,
+                      },
+                    ),
+                    onFocusOperator &&
+                      m(Button, {
+                        'icon': 'arrow_forward',
+                        'compact': true,
+                        'variant': ButtonVariant.Minimal,
+                        'title': 'Inspect operator details: ' + input.operator,
+                        'aria-label':
+                          'Inspect ' + input.operator + ' in Operators',
+                        'onclick': () => onFocusOperator(input.operator),
+                      }),
+                  ),
                 ),
                 m('td', {'data-label': 'Input'}, input.input),
                 m('td', {'data-label': 'Shape'}, dimensions(input.dims)),
@@ -339,28 +347,6 @@ export class TensorInputTable implements m.ClassComponent<TensorInputTableAttrs>
                   ),
                 ),
                 m('td', {'data-label': 'Calls'}, input.count.toLocaleString()),
-                m(
-                  'td',
-                  {'data-label': ''},
-                  m(Button, {
-                    'icon': isExpanded ? 'expand_less' : 'expand_more',
-                    'aria-label':
-                      (isExpanded ? 'Hide' : 'Show') +
-                      ' details for ' +
-                      input.operator +
-                      ' input ' +
-                      input.input,
-                    'aria-expanded': String(isExpanded),
-                    'title':
-                      (isExpanded ? 'Hide' : 'Show') + ' tensor input details',
-                    'compact': true,
-                    'variant': ButtonVariant.Minimal,
-                    'onclick': (event: MouseEvent) => {
-                      event.stopPropagation();
-                      toggle();
-                    },
-                  }),
-                ),
               ),
               ...(isExpanded
                 ? [
