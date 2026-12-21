@@ -940,9 +940,7 @@ test('memory tab renders usage over time chart and accelerator tab supports mult
   expect(root.textContent).toContain('GPU One #1');
   expect(root.textContent).not.toContain('Accelerator activity');
   expect(root.textContent).toContain('42.5%');
-  expect(root.textContent).toContain(
-    '2 kernel types ·',
-  );
+  expect(root.textContent).toContain('2 kernel types ·');
   expect(root.querySelectorAll('.pf-pytorch-kernel-row')).toHaveLength(0);
 
   const deviceHeaders = root.querySelectorAll<HTMLElement>(
@@ -1013,7 +1011,11 @@ test('memory tab renders usage over time chart and accelerator tab supports mult
     ...root.querySelectorAll<HTMLButtonElement>(
       '.pf-pytorch-kernel-expanded .pf-pytorch-call-instances button',
     ),
-  ].find((b) => b.getAttribute('aria-label') === 'Launch instances' && b.closest('.pf-pytorch-device-row')?.textContent?.includes('20 launches'));
+  ].find(
+    (b) =>
+      b.getAttribute('aria-label') === 'Launch instances' &&
+      b.closest('.pf-pytorch-device-row')?.textContent?.includes('20 launches'),
+  );
   showBetaLaunchesBtn?.click();
   draw('/accelerator');
   const betaLaunchRows = root.querySelectorAll<HTMLElement>(

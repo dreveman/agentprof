@@ -14,7 +14,10 @@
 // limitations under the License.
 
 import m from 'mithril';
-import {actionRow, disclosureRow} from '../../core/embedder/agentprof_disclosure';
+import {
+  actionRow,
+  disclosureRow,
+} from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import {Button} from '../../widgets/button';
@@ -276,15 +279,20 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                   ]
                     .filter(Boolean)
                     .join(' '),
-                  ...(onInspect ? actionRow('navigate', activateRow) : disclosureRow(isExpanded, activateRow)),
+                  ...(onInspect
+                    ? actionRow('navigate', activateRow)
+                    : disclosureRow(isExpanded, activateRow)),
                 },
                 m(
                   'td.pf-pytorch-session-name.pf-pytorch-function-row__name',
                   {'data-label': 'Function'},
                   renderAggregateNameButton({
                     name: fn.name,
-                    detailTitle: onInspect ? 'Inspect ' + fn.name + ' in Functions'
-                      : (isExpanded ? 'Hide' : 'Show') + ' details for ' + fn.name,
+                    detailTitle: onInspect
+                      ? 'Inspect ' + fn.name + ' in Functions'
+                      : (isExpanded ? 'Hide' : 'Show') +
+                        ' details for ' +
+                        fn.name,
                     expanded: onInspect ? undefined : isExpanded,
                     onOpenDetail: activateRow,
                   }),

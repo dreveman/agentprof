@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import m from "mithril";
-import {disclosureRow, disclosureToggle} from "../../core/embedder/agentprof_disclosure";
+import {disclosureRow, disclosureToggle, keepDisclosureKeysLocal} from "../../core/embedder/agentprof_disclosure";
 import {Button, ButtonVariant} from "../../widgets/button";
 import type {Trace} from "../../public/trace";
 import type {SqlValue} from "../../trace_processor/query_result";
@@ -198,7 +198,10 @@ export class TurnsView implements m.ClassComponent<Attrs> {
               className: "ap-turn-event-link",
               variant: ButtonVariant.Minimal,
               icon: model ? "smart_toy" : tool ? "build" : "timeline",
-              onclick: () => this.select(trace, number(event.id)),
+              rightIcon: "open_in_new",
+              "aria-label": label,
+              title: `Open ${label} in timeline`,
+              onclick: () => this.select(trace, responseId),
             }),
             description &&
               m(
@@ -302,16 +305,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
     const {rows, loader, clockAligned} = attrs;
     return m(
       ".ap-turns",
-      {
-        onkeydown: (event: KeyboardEvent) => {
-          if (
-            event.target instanceof HTMLButtonElement &&
-            (event.key === "Enter" || event.key === " ")
-          ) {
-            event.stopPropagation();
-          }
-        },
-      },
+      {onkeydown: keepDisclosureKeysLocal},
       rows.map((row) => {
         const id = number(row.prompt_id);
         const open = this.expanded.has(id);

@@ -14,7 +14,10 @@
 // limitations under the License.
 
 import m from 'mithril';
-import {actionRow, disclosureRow} from '../../core/embedder/agentprof_disclosure';
+import {
+  actionRow,
+  disclosureRow,
+} from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import {Button} from '../../widgets/button';
@@ -293,7 +296,8 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                   ]
                     .filter(Boolean)
                     .join(' '),
-                  ...(canExpand ? disclosureRow(isExpanded, activateRow)
+                  ...(canExpand
+                    ? disclosureRow(isExpanded, activateRow)
                     : actionRow('navigate', openOperatorDetail)),
                 },
                 m(
@@ -302,11 +306,14 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                   renderAggregateNameButton({
                     name: op.name,
                     detailTitle: canExpand
-                      ? (isExpanded ? 'Hide' : 'Show') + ' details for ' + op.name
+                      ? (isExpanded ? 'Hide' : 'Show') +
+                        ' details for ' +
+                        op.name
                       : 'Inspect ' + op.name + ' in Operators',
                     expanded: canExpand ? isExpanded : undefined,
                     onOpenDetail: canExpand ? activateRow : openOperatorDetail,
-                    inspect: nested && canExpand ? openOperatorDetail : undefined,
+                    inspect:
+                      nested && canExpand ? openOperatorDetail : undefined,
                     inspectTitle: 'Inspect ' + op.name + ' in Operators',
                   }),
                 ),

@@ -14,7 +14,11 @@
 // limitations under the License.
 
 import m from 'mithril';
-import {actionRow, disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
+import {
+  actionRow,
+  disclosureRow,
+  disclosureToggle,
+} from '../../core/embedder/agentprof_disclosure';
 import {Duration, Time} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import {Button, ButtonVariant} from '../../widgets/button';
@@ -468,7 +472,9 @@ export class MemoryTable implements m.ClassComponent<{
                 'tr.pf-pytorch-session-row',
                 {
                   key: pt.id,
-                  ...actionRow('select', () => {this.selectedPointId = pt.id;}),
+                  ...actionRow('select', () => {
+                    this.selectedPointId = pt.id;
+                  }),
                 },
                 m(
                   'td.pf-pytorch-session-name',
@@ -668,8 +674,12 @@ export class MemoryTable implements m.ClassComponent<{
                 m(
                   'td.pf-pytorch-session-name',
                   {'data-label': 'Tensor device'},
-                  disclosureToggle(isExpanded, (isExpanded ? 'Hide' : 'Show') + ' details for ' + label,
-                    toggle, {label}),
+                  disclosureToggle(
+                    isExpanded,
+                    (isExpanded ? 'Hide' : 'Show') + ' details for ' + label,
+                    toggle,
+                    {label},
+                  ),
                 ),
                 m(
                   'td',

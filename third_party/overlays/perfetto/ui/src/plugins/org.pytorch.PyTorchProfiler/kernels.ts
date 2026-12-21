@@ -14,7 +14,10 @@
 // limitations under the License.
 
 import m from 'mithril';
-import {disclosureRow} from '../../core/embedder/agentprof_disclosure';
+import {
+  disclosureRow,
+  keepDisclosureKeysLocal,
+} from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import {Accordion, AccordionSection} from '../../widgets/accordion';
@@ -410,6 +413,7 @@ function renderKernelMetricSections(
   }
   return m(
     '.pf-pytorch-kernel-sections',
+    {onkeydown: keepDisclosureKeysLocal},
     m(
       Accordion,
       {multi: true},
@@ -553,7 +557,10 @@ class KernelInstanceDetails implements m.ClassComponent<{
 
 export interface KernelTableAttrs {
   // When embedded in a step, never fetch same-name launches from the entire profile.
-  readonly instancesByName?: ReadonlyMap<string, ReadonlyArray<CallInstanceRow>>;
+  readonly instancesByName?: ReadonlyMap<
+    string,
+    ReadonlyArray<CallInstanceRow>
+  >;
   readonly trace: Trace;
   readonly kernels: ReadonlyArray<KernelSummary>;
   readonly totalKernelTime?: duration;
@@ -813,9 +820,13 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                 expandedSet.add(kernel.name);
               }
             };
-            const inspect = nested && !instancesByName
-              ? () => onFocusKernel ? onFocusKernel(kernel.name) : navigate(trace, '/pytorch/accelerator')
-              : undefined;
+            const inspect =
+              nested && !instancesByName
+                ? () =>
+                    onFocusKernel
+                      ? onFocusKernel(kernel.name)
+                      : navigate(trace, '/pytorch/accelerator')
+                : undefined;
             return [
               m(
                 'tr.pf-pytorch-session-row.pf-pytorch-kernel-row',
@@ -836,7 +847,10 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                   {'data-label': 'Kernel'},
                   renderAggregateNameButton({
                     name: kernel.name,
-                    detailTitle: (isExpanded ? 'Hide' : 'Show') + ' details for ' + kernel.name,
+                    detailTitle:
+                      (isExpanded ? 'Hide' : 'Show') +
+                      ' details for ' +
+                      kernel.name,
                     expanded: isExpanded,
                     onOpenDetail: toggle,
                     inspect,

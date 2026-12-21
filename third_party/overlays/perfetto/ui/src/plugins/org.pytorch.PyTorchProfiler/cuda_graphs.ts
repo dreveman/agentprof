@@ -14,7 +14,10 @@
 // limitations under the License.
 
 import m from 'mithril';
-import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
+import {
+  disclosureRow,
+  disclosureToggle,
+} from '../../core/embedder/agentprof_disclosure';
 import {elementIsEditable} from '../../base/dom_utils';
 import {Duration, Time, type duration} from '../../base/time';
 import {KeyMapping} from '../../base/wasd_key_mapping';
@@ -1485,9 +1488,12 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
                 m(
                   'td.pf-pytorch-session-name',
                   {'data-label': 'Graph'},
-                  disclosureToggle(isExpanded,
+                  disclosureToggle(
+                    isExpanded,
                     `${isExpanded ? 'Hide' : 'Show'} ${graphKindLabel} Graph #${graph.graphId}`,
-                    toggle, {label: `Graph #${graph.graphId}`}),
+                    toggle,
+                    {label: `Graph #${graph.graphId}`},
+                  ),
                 ),
                 m(
                   'td',

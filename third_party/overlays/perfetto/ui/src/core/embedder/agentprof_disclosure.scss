@@ -4,34 +4,49 @@
   --ap-open: color-mix(in srgb, var(--pf-color-accent) 10%, transparent);
   --ap-open-hover: color-mix(in srgb, var(--pf-color-accent) 15%, transparent);
 
-  [data-row-action], .pf-accordion__item > summary {
+  [data-row-action],
+  .pf-accordion__item > summary {
     cursor: pointer;
-    &:hover {background-color: var(--ap-hover);}
-    &:focus-visible, &:has(.ap-disclosure-toggle:focus-visible) {
+    &:hover {
+      background-color: var(--ap-hover);
+    }
+    &:focus-visible,
+    &:has(.ap-disclosure-toggle:focus-visible) {
       outline: 2px solid var(--pf-color-accent);
       outline-offset: -2px;
     }
   }
-  [data-row-action='expanded'], .pf-accordion__item[open] > summary {
+  [data-row-action="expanded"],
+  .pf-accordion__item[open] > summary {
     background-color: var(--ap-open);
     box-shadow: inset 2px 0 var(--pf-color-accent);
-    &:hover {background-color: var(--ap-open-hover);}
+    &:hover {
+      background-color: var(--ap-open-hover);
+    }
   }
   .ap-disclosure-toggle {
-    &.pf-icon-only {flex: none;}
+    &.pf-icon-only {
+      flex: none;
+    }
     // The row already has the focus outline; avoid drawing a second box.
     @supports selector(:has(*)) {
-      &:focus-visible {outline: none;}
+      &:focus-visible {
+        outline: none;
+      }
     }
     color: inherit;
-    &:hover {background: transparent;}
+    &:hover {
+      background: transparent;
+    }
   }
   .ap-disclosure-label {
     display: flex;
     align-items: center;
     gap: 4px;
     min-width: 0;
-    > :not(.ap-disclosure-toggle) {min-width: 0;}
+    > :not(.ap-disclosure-toggle) {
+      min-width: 0;
+    }
   }
   .ap-disclosure-text {
     overflow: hidden;
@@ -46,8 +61,12 @@
     gap: 4px 12px;
     padding: 6px;
     border-radius: 4px;
-    h3 {margin: 0;}
-    .ap-disclosure-toggle {font: inherit;}
+    h3 {
+      margin: 0;
+    }
+    .ap-disclosure-toggle {
+      font: inherit;
+    }
   }
   .ap-disclosure-count {
     font-size: var(--pf-font-size-s);

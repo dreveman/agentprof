@@ -109,6 +109,18 @@ export async function checkTurns(page) {
   await page.setViewportSize({width: 1440, height: 1000});
   await page.getByRole('button', {name: 'More options', exact: true}).click();
   await page.locator('.pf-popup:not(.pf-popup--closing) .pf-menu-item[aria-label="Dark mode"]').click();
+  await page.locator('.pf-theme-provider--dark').first().waitFor({state: 'attached'});
+  const darkTurn = page.locator('.ap-turn-summary').first();
+  await darkTurn.waitFor();
+  if (await darkTurn.getAttribute('data-row-action') === 'collapsed') {
+    await darkTurn.click();
+    await darkTurn.locator('[aria-expanded="true"]').waitFor();
+  }
+  await page.mouse.move(0, 0);
+  const darkOpen = await darkTurn.evaluate(el => getComputedStyle(el).backgroundColor);
+  await darkTurn.hover();
+  assert.notEqual(await darkTurn.evaluate(el => getComputedStyle(el).backgroundColor), darkOpen,
+    'Dark mode distinguishes hover from the persistent open state');
   await page.screenshot({path: resolve(root, 'artifacts/screenshots/turns-dark.png'), fullPage: true});
   await page.getByRole('button', {name: 'More options', exact: true}).click();
   await page.locator('.pf-popup:not(.pf-popup--closing) .pf-menu-item[aria-label="Dark mode"]').click();
@@ -237,6 +249,8 @@ async function main() {
       console.log('Checking Turns:', agent);
       await page.getByRole('group', {name: 'Recording agent'}).getByRole('button', {name: agent, exact: true}).click();
       await page.locator('.ap-home__example').click();
+      // The summary can render before the initial example navigation finishes.
+      await page.waitForURL(/#!\/agentprof\?.*agentprof_example=/);
       await page.locator('.ap-session-summary tbody tr').first().waitFor({timeout: 60000});
       await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Turns', {exact: true}).click();
       await page.locator('.ap-turn').first().waitFor({timeout: 60000});
@@ -256,6 +270,8 @@ async function main() {
     }
     await page.locator('input.trace_file').setInputFiles(resolve(root, 'artifacts/examples/synthetic.pftrace'));
     await page.locator('.ap-session-summary tbody tr').first().waitFor({timeout: 60000});
+    await page.waitForFunction(() => !window.app.isLoadingTrace &&
+      new URLSearchParams(location.hash.split('?')[1]).get('local_cache_key') === window.app.trace.traceInfo.uuid);
     console.log('Checking native setup retry');
     await checkSetupRetry(page);
     console.log('Checking synthetic Turns UI');

@@ -187,6 +187,10 @@
     gap: 4px 12px;
   }
   .ap-response-actions {gap: 4px;}
+  .ap-turn-event[data-row-action] > .ap-turn-event-label,
+  .ap-inference-step > .ap-inference-summary[data-row-action] {
+    padding-inline-start: 6px;
+  }
   .ap-response-engine {
     padding: 2px 7px;
     border-radius: 4px;

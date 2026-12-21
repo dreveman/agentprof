@@ -14,7 +14,10 @@
 // limitations under the License.
 
 import m from 'mithril';
-import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
+import {
+  disclosureRow,
+  disclosureToggle,
+} from '../../core/embedder/agentprof_disclosure';
 import {Button, ButtonVariant} from '../../widgets/button';
 import type {TensorInputSummary} from './overview_data';
 import {sessionFact, shareBar} from './waterfall';
@@ -307,16 +310,28 @@ export class TensorInputTable implements m.ClassComponent<TensorInputTableAttrs>
                 m(
                   'td.pf-pytorch-session-name',
                   {'data-label': 'Operator'},
-                  m('.pf-pytorch-operator-name-group',
-                    disclosureToggle(isExpanded,
+                  m(
+                    '.pf-pytorch-operator-name-group',
+                    disclosureToggle(
+                      isExpanded,
                       `${isExpanded ? 'Hide' : 'Show'} details for ${input.operator} input ${input.input}`,
-                      toggle, {label: input.operator, className: 'pf-pytorch-prompt-link'}),
-                    onFocusOperator && m(Button, {
-                      icon: 'arrow_forward', compact: true, variant: ButtonVariant.Minimal,
-                      title: 'Inspect operator details: ' + input.operator,
-                      'aria-label': 'Inspect ' + input.operator + ' in Operators',
-                      onclick: () => onFocusOperator(input.operator),
-                    })),
+                      toggle,
+                      {
+                        label: input.operator,
+                        className: 'pf-pytorch-prompt-link',
+                      },
+                    ),
+                    onFocusOperator &&
+                      m(Button, {
+                        'icon': 'arrow_forward',
+                        'compact': true,
+                        'variant': ButtonVariant.Minimal,
+                        'title': 'Inspect operator details: ' + input.operator,
+                        'aria-label':
+                          'Inspect ' + input.operator + ' in Operators',
+                        'onclick': () => onFocusOperator(input.operator),
+                      }),
+                  ),
                 ),
                 m('td', {'data-label': 'Input'}, input.input),
                 m('td', {'data-label': 'Shape'}, dimensions(input.dims)),
