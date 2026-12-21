@@ -1235,6 +1235,7 @@ export class Overview implements m.ClassComponent<Attrs> {
     const unalignedSystem = number(systemSummary?.unaligned_system_machine) === 1;
     const showSystemTab = hasSystemData || unalignedSystem || this.tab === 'System';
     const linked = this.linkedSpans.filter(item => item.root === this.selectedProfileId);
+    const inference = linked[0]?.coverage;
     const profilerTabs = PROFILER_TABS.filter(([tab]) =>
       linked.some(item => number(item.coverage[tab.toLowerCase()]) > 0));
     const tabs: [Tab, string][] = [
@@ -1383,6 +1384,17 @@ export class Overview implements m.ClassComponent<Attrs> {
         m('p.ap-intro', 'Explore the recorded work, then follow an operation into the timeline.'),
         this.profilesError && m('.ap-error', {role: 'alert'}, `Could not list profiles: ${this.profilesError}`),
         this.tab === 'Summary' ? [
+          inference && m('.ap-inference-banner',
+            m(Icon, {icon: 'developer_board'}),
+            m('strong', 'SGLang inference'),
+            m('span', `${inference.matched_responses} matched model response${number(inference.matched_responses) === 1 ? '' : 's'} · ` +
+              `${inference.recorded_steps} recorded step${number(inference.recorded_steps) === 1 ? '' : 's'}`),
+            m(Button, {
+              label: 'Explore in Turns', rightIcon: 'arrow_forward',
+              'aria-label': 'Explore SGLang inference in Turns',
+              variant: ButtonVariant.Minimal,
+              onclick: () => this.selectTab('Turns'),
+            })),
           this.card('What happened in this profile?',
             number(summary?.subagents) > 0 ? 'Profile totals including subagent sessions.' : 'Profile totals and session summary.', [
             this.section('headline', ([headline]) => {

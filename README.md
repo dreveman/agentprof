@@ -43,7 +43,8 @@ inference example**. In this [Pi session running Gemma on SGLang](examples/pi-ge
 Pi makes two model calls with a tool call in between. The first response
 matches an eager inference recording with one prefill step and three decode steps.
 
-In **Turns**, expand the turn and look for the **SGLang · 4 steps** badge
+On **Summary**, choose **Explore in Turns** next to **SGLang inference**.
+Expand the turn and look for the **SGLang · 4 steps** badge
 on the first **Model response**. Expand that response, then
 **Prefill (EXTEND) #9 → Dense FFN → gate_up_proj → Layer 0**. The two Marlin kernels in this
 layer account for 2.933 ms of summed GPU work. The longer launch took 2.733 ms.

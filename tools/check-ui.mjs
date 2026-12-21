@@ -1368,9 +1368,15 @@ try {
   // The eager example captures prefill and decode for only the first response.
   await more();
   await page.getByRole('button', {name: 'Open end-to-end inference example'}).click();
-  await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=pi-gemma/);
+  await page.waitForURL(/#!\/agentprof\?.*agentprof_example=pi-gemma/);
+  await overview().waitFor();
   await page.reload();
   await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
+  await page.waitForURL(/#!\/agentprof\?.*agentprof_example=pi-gemma/);
+  await overview().waitFor();
+  const inferenceBanner = page.locator('.ap-inference-banner');
+  await inferenceBanner.getByText('1 matched model response · 4 recorded steps').waitFor();
+  await inferenceBanner.getByRole('button', {name: 'Explore SGLang inference in Turns'}).click();
   await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=pi-gemma/);
   const hybridTabs = page.locator('.ap-tabs .pf-tab-strip__tab-title');
   for (const label of ['Functions', 'Operators', 'Tensors', 'Accelerator']) {

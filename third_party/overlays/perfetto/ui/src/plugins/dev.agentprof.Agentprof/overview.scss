@@ -240,6 +240,17 @@
   h1, h2 {font-size: var(--pf-font-size-xxl); font-weight: 600; letter-spacing: -.01em; margin: 0;}
   p {margin: 0; line-height: 1.45;}
   .ap-muted, .ap-intro {color: var(--pf-color-text-muted); font-size: var(--pf-font-size-m);}
+  .ap-inference-banner {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 8px 12px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--pf-color-accent) 8%, transparent);
+    > .pf-icon, > strong {color: var(--pf-color-accent);}
+    > .pf-button {margin-left: auto;}
+  }
   .ap-intro {margin-top: -12px; margin-bottom: 4px; max-width: 72ch;}
   .ap-card {padding: 16px; display: flex; flex-direction: column; gap: 10px;}
   .ap-card > .ap-muted:first-of-type {margin-top: -6px;}

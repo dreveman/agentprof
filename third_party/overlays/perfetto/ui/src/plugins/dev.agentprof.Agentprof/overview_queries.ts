@@ -107,18 +107,26 @@ export const LINKED_SPANS_QUERY = `
   INCLUDE PERFETTO MODULE dev.agentprof.sessions;
   INCLUDE PERFETTO MODULE dev.agentprof.inference;
   INCLUDE PERFETTO MODULE org.pytorch.spans;
-  WITH linked AS (
-    SELECT DISTINCT h.root_capture_id, cpu.span_id
+  WITH matches AS (
+    SELECT h.root_capture_id, cpu.span_id, c.message_id, s.step_id
     FROM dev_agentprof_inference_calls c
     JOIN dev_agentprof_capture_hierarchy h USING (capture_id)
     JOIN dev_agentprof_inference_steps s USING (file_id, rid)
     JOIN _org_pytorch_cpu_slices cpu ON cpu.id = s.step_id
+  ), linked AS (
+    SELECT DISTINCT root_capture_id, span_id FROM matches
+  ), totals AS (
+    SELECT root_capture_id, count(DISTINCT message_id) AS matched_responses,
+      count(DISTINCT step_id) AS recorded_steps
+    FROM matches GROUP BY root_capture_id
   )
-  SELECT l.root_capture_id, l.span_id, stats.operator_calls AS operators,
+  SELECT l.root_capture_id, l.span_id, totals.matched_responses, totals.recorded_steps,
+    stats.operator_calls AS operators,
     stats.input_calls AS tensors, stats.device_work AS accelerator,
     EXISTS(SELECT 1 FROM _org_pytorch_cpu_slices a WHERE a.span_id = l.span_id
       AND a.category = 'user_annotation' AND a.name NOT GLOB 'ProfilerStep#*') AS functions
-  FROM linked l JOIN org_pytorch_span_stats stats USING (span_id)
+  FROM linked l JOIN totals USING (root_capture_id)
+  JOIN org_pytorch_span_stats stats USING (span_id)
   ORDER BY l.root_capture_id, l.span_id`;
 
 export const INFERENCE_PAGE_SIZE = 10;
