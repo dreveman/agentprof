@@ -48,7 +48,7 @@ export function disclosureToggle(
 export function disclosureLabel(open: boolean, name: string, toggle: () => void, content: m.Children) {
   return m('.ap-disclosure-label',
     disclosureToggle(open, `${open ? 'Hide' : 'Show'} details for ${name}`, toggle),
-    content,
+    m('span.ap-disclosure-text', content),
   );
 }
 

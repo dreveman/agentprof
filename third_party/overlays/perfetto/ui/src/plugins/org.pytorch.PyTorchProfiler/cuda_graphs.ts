@@ -14,6 +14,7 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {elementIsEditable} from '../../base/dom_utils';
 import {Duration, Time, type duration} from '../../base/time';
 import {KeyMapping} from '../../base/wasd_key_mapping';
@@ -1454,7 +1455,6 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
             m('th', {'data-label': 'P99 replay'}, 'P99 replay'),
             m('th', {'data-label': 'Total device time'}, 'Total device time'),
             m('th', {'data-label': 'Compute share'}, 'Compute share'),
-            m('th', {'aria-label': `Expand ${graphKindLabel} graph`}),
           ),
         ),
         m(
@@ -1480,12 +1480,14 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
                   className: isExpanded
                     ? 'pf-pytorch-session-row--expanded'
                     : undefined,
-                  onclick: toggle,
+                  ...disclosureRow(isExpanded, toggle),
                 },
                 m(
                   'td.pf-pytorch-session-name',
                   {'data-label': 'Graph'},
-                  m('strong', `Graph #${graph.graphId}`),
+                  disclosureToggle(isExpanded,
+                    `${isExpanded ? 'Hide' : 'Show'} ${graphKindLabel} Graph #${graph.graphId}`,
+                    toggle, {label: `Graph #${graph.graphId}`}),
                 ),
                 m(
                   'td',
@@ -1531,21 +1533,6 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
                     `Share of device kernel time executed inside this ${graphKindLabel} graph`,
                   ),
                 ),
-                m(
-                  'td',
-                  {'data-label': ''},
-                  m(Button, {
-                    'icon': isExpanded ? 'expand_less' : 'expand_more',
-                    'aria-label': `${isExpanded ? 'Hide' : 'Show'} ${graphKindLabel} Graph #${graph.graphId}`,
-                    'aria-expanded': String(isExpanded),
-                    'compact': true,
-                    'variant': ButtonVariant.Minimal,
-                    'onclick': (e: MouseEvent) => {
-                      e.stopPropagation();
-                      toggle();
-                    },
-                  }),
-                ),
               ),
               ...(isExpanded
                 ? [
@@ -1554,7 +1541,7 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
                       {key: `cg-${graph.graphId}:expanded`},
                       m(
                         'td',
-                        {colSpan: 10},
+                        {colSpan: 9},
                         this.renderGraphAggregateSummary(
                           trace,
                           graph,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import m from "mithril";
+import {disclosureRow, disclosureToggle} from "../../core/embedder/agentprof_disclosure";
 import {Button, ButtonVariant} from "../../widgets/button";
 import type {Trace} from "../../public/trace";
 import type {SqlValue} from "../../trace_processor/query_result";
@@ -167,90 +168,79 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       const end = nanoseconds(event.observed_end_ts) ?? start;
       const missing = number(event.incomplete) !== 0 || duration === undefined;
       const color = model ? "model" : tool ? "tool" : "other";
-      return m(
-        ".ap-turn-event",
-        {
-          key: responseId,
-          className: expandable ? "ap-turn-event--expandable" : undefined,
-          onclick: expandable ? (e: MouseEvent) => {
-            if (!(e.target as Element).closest("button, .ap-inference")) toggle();
-          } : undefined,
-        },
+      return m.fragment({key: responseId}, [
         m(
-          ".ap-turn-event-label",
-          {
-            className:
-              number(event.depth) > 0
-                ? "ap-turn-event-label--nested"
-                : undefined,
-          },
-          expandable ? m(".ap-response-actions",
-            m(Button, {
+          ".ap-turn-event",
+          expandable ? disclosureRow(open, toggle) : {},
+          m(
+            ".ap-turn-event-label",
+            {
+              className:
+                number(event.depth) > 0
+                  ? "ap-turn-event-label--nested"
+                  : undefined,
+            },
+            expandable ? m(".ap-response-actions",
+              disclosureToggle(open, `${label}, ${badge}`, toggle, {
+                label, className: "ap-turn-event-link",
+              }),
+              m("span.ap-response-engine", badge),
+              m(Button, {
+                icon: "open_in_new",
+                compact: true,
+                "aria-label": "Open model response in timeline",
+                title: "Open model response in timeline",
+                variant: ButtonVariant.Minimal,
+                onclick: () => this.select(trace, responseId),
+              }),
+            ) : m(Button, {
               label,
-              "aria-label": `${label}, ${badge}`,
-              title: open ? "Collapse model details" : "Expand model details",
-              "aria-expanded": String(open),
               className: "ap-turn-event-link",
-              icon: open ? "expand_less" : "expand_more",
               variant: ButtonVariant.Minimal,
-              onclick: toggle,
+              icon: model ? "smart_toy" : tool ? "build" : "timeline",
+              onclick: () => this.select(trace, number(event.id)),
             }),
-            m("span.ap-response-engine", badge),
-            m(Button, {
-              icon: "open_in_new",
-              compact: true,
-              "aria-label": "Open model response in timeline",
-              title: "Open model response in timeline",
-              variant: ButtonVariant.Minimal,
-              onclick: () => this.select(trace, responseId),
-            }),
-          ) : m(Button, {
-            label,
-            className: "ap-turn-event-link",
-            variant: ButtonVariant.Minimal,
-            icon: model ? "smart_toy" : tool ? "build" : "timeline",
-            onclick: () => this.select(trace, number(event.id)),
-          }),
-          description &&
-            m(
-              "span.ap-turn-description",
-              {title: description},
-              description.replace(/\s+/g, " ").slice(0, 240),
-            ),
-          number(event.is_error) !== 0 && m("span.ap-turn-badge", "Error"),
-          text(event.child_session).length > 0 &&
-            m(
-              "span.ap-turn-description",
-              `Child session: ${text(event.child_session)}`,
-            ),
-          event.child_prompt_id !== null &&
-            event.child_prompt_id !== undefined &&
-            m(Button, {
-              label: "Open child session",
-              variant: ButtonVariant.Minimal,
-              onclick: () => this.select(trace, number(event.child_prompt_id)),
-            }),
-        ),
-        clockAligned
-          ? this.bar(
-              start,
-              end,
-              origin,
-              limit,
-              color,
-              `${label}: ${missing ? "incomplete or unknown duration" : turnDuration(duration)}`,
-              missing,
-            )
-          : m("span.ap-muted", "Position unavailable"),
-        m(
-          "span.ap-turn-event-duration",
-          missing ? "Incomplete / unknown" : turnDuration(duration),
+            description &&
+              m(
+                "span.ap-turn-description",
+                {title: description},
+                description.replace(/\s+/g, " ").slice(0, 240),
+              ),
+            number(event.is_error) !== 0 && m("span.ap-turn-badge", "Error"),
+            text(event.child_session).length > 0 &&
+              m(
+                "span.ap-turn-description",
+                `Child session: ${text(event.child_session)}`,
+              ),
+            event.child_prompt_id !== null &&
+              event.child_prompt_id !== undefined &&
+              m(Button, {
+                label: "Open child session",
+                variant: ButtonVariant.Minimal,
+                onclick: () => this.select(trace, number(event.child_prompt_id)),
+              }),
+          ),
+          clockAligned
+            ? this.bar(
+                start,
+                end,
+                origin,
+                limit,
+                color,
+                `${label}: ${missing ? "incomplete or unknown duration" : turnDuration(duration)}`,
+                missing,
+              )
+            : m("span.ap-muted", "Position unavailable"),
+          m(
+            "span.ap-turn-event-duration",
+            missing ? "Incomplete / unknown" : turnDuration(duration),
+          ),
         ),
         open && m(InferenceView, {
           target: {messageId: number(event.id)}, read, trace,
           select: (sliceId: number) => this.select(trace, sliceId),
         }),
-      );
+      ]);
     });
     return m(
       ".ap-turn-details",
@@ -372,9 +362,15 @@ export class TurnsView implements m.ClassComponent<Attrs> {
           {key: id},
           m(
             ".ap-turn-summary",
-            {onclick: toggle},
+            disclosureRow(open, toggle),
             m(
               "header.ap-turn-header",
+              disclosureToggle(
+                open,
+                `${open ? "Collapse" : "Expand"} turn ${text(row.turn_number)} in ${text(row.session)}`,
+                toggle,
+                {className: "ap-turn-toggle", controls: `ap-turn-${id}`},
+              ),
               m("strong.ap-turn-number", `Turn ${text(row.turn_number)}`),
               m(
                 "span.ap-turn-session",
@@ -394,20 +390,6 @@ export class TurnsView implements m.ClassComponent<Attrs> {
                   ? "Incomplete · duration unknown"
                   : `${number(row.incomplete) ? "Incomplete · observed " : ""}${turnDuration(end - origin)}`,
               ),
-              m(Button, {
-                "icon": open ? "expand_less" : "expand_more",
-                "variant": ButtonVariant.Minimal,
-                "compact": true,
-                "className": "ap-turn-toggle",
-                "title": open ? "Hide turn details" : "Show turn details",
-                "aria-label": `${open ? "Collapse" : "Expand"} turn ${text(row.turn_number)} in ${text(row.session)}`,
-                "aria-expanded": String(open),
-                "aria-controls": `ap-turn-${id}`,
-                "onclick": (event: MouseEvent) => {
-                  event.stopPropagation();
-                  toggle();
-                },
-              }),
             ),
             m(
               "p.ap-turn-prompt",

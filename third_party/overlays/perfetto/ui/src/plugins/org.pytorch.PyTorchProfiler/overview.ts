@@ -14,6 +14,7 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {disclosureHeader} from '../../core/embedder/agentprof_disclosure';
 import {Duration} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import {Button, ButtonVariant} from '../../widgets/button';
@@ -1596,34 +1597,11 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
           ),
           ...(devGraphs.length > 0
             ? [
-                m(
+                disclosureHeader(
                   '.pf-pytorch-device-kernels-header.pf-pytorch-device-row',
-                  {
-                    onclick: toggleDeviceGraphs,
-                  },
-                  m(
-                    '.pf-pytorch-device-kernels-header__info',
-                    m('h3.pf-pytorch-subheading', `${graphApiLabel} graphs`),
-                    m(
-                      'p.pf-pytorch-workload__message',
-                      isGraphsExpanded
-                        ? `Showing ${devGraphs.length.toLocaleString()} captured ${graphApiLabel} ${graphWord} (${devGraphReplays.toLocaleString()} ${replayWord}).`
-                        : `Expand to inspect ${devGraphs.length.toLocaleString()} captured ${graphApiLabel} ${graphWord}, stream swimlanes, critical path, and kernel dependency topology.`,
-                    ),
-                  ),
-                  m(Button, {
-                    'icon': isGraphsExpanded ? 'expand_less' : 'expand_more',
-                    'label': isGraphsExpanded
-                      ? 'Hide graphs'
-                      : `Show ${devGraphs.length.toLocaleString()} ${graphWord}`,
-                    'aria-expanded': String(isGraphsExpanded),
-                    'variant': ButtonVariant.Outlined,
-                    'compact': true,
-                    'onclick': (e: MouseEvent) => {
-                      e.stopPropagation();
-                      toggleDeviceGraphs();
-                    },
-                  }),
+                  `${graphApiLabel} graphs`,
+                  `${devGraphs.length.toLocaleString()} ${graphWord} · ${devGraphReplays.toLocaleString()} ${replayWord}`,
+                  isGraphsExpanded, toggleDeviceGraphs,
                 ),
                 isGraphsExpanded &&
                   m(CudaGraphSection, {
@@ -1637,34 +1615,11 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             : []),
           devKernels.length > 0
             ? [
-                m(
+                disclosureHeader(
                   '.pf-pytorch-device-kernels-header.pf-pytorch-device-row',
-                  {
-                    onclick: toggleDevice,
-                  },
-                  m(
-                    '.pf-pytorch-device-kernels-header__info',
-                    m('h3.pf-pytorch-subheading', 'Device kernels'),
-                    m(
-                      'p.pf-pytorch-workload__message',
-                      isExpanded
-                        ? `Showing ${devKernels.length.toLocaleString()} compute ${kernelTypeWord} (${devKernelCount.toLocaleString()} launches).`
-                        : `Expand to inspect ${devKernels.length.toLocaleString()} compute ${kernelTypeWord}, occupancy, and launch statistics.`,
-                    ),
-                  ),
-                  m(Button, {
-                    'icon': isExpanded ? 'expand_less' : 'expand_more',
-                    'label': isExpanded
-                      ? 'Hide kernels'
-                      : `Show ${devKernels.length.toLocaleString()} ${kernelTypeWord}`,
-                    'aria-expanded': String(isExpanded),
-                    'variant': ButtonVariant.Outlined,
-                    'compact': true,
-                    'onclick': (e: MouseEvent) => {
-                      e.stopPropagation();
-                      toggleDevice();
-                    },
-                  }),
+                  'Device kernels',
+                  `${devKernels.length.toLocaleString()} ${kernelTypeWord} · ${devKernelCount.toLocaleString()} launches`,
+                  isExpanded, toggleDevice,
                 ),
                 isExpanded &&
                   m(KernelTable, {

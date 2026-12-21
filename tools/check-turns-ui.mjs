@@ -49,8 +49,12 @@ export async function checkTurns(page) {
     'Model/provider identity appears once in the turn header, not in response rows');
   assert.ok(eventLabels.some(label => label.includes('first content') && label.includes('output tokens')));
   await first.locator('.ap-turn-details').hover({position: {x: 5, y: 5}});
-  assert.equal(await summary.evaluate(element => getComputedStyle(element).backgroundColor), normalBackground,
-    'An expanded summary is not highlighted without hover');
+  const expandedBackground = await summary.evaluate(element => getComputedStyle(element).backgroundColor);
+  assert.notEqual(expandedBackground, normalBackground, 'An open summary stays highlighted');
+  assert.notEqual(expandedBackground, hoverBackground, 'Open and hover states are distinct');
+  await first.locator('.ap-turn-prompt').hover();
+  assert.notEqual(await summary.evaluate(element => getComputedStyle(element).backgroundColor), expandedBackground);
+  await first.locator('.ap-turn-details').hover({position: {x: 5, y: 5}});
   assert.equal(await first.evaluate(element => getComputedStyle(element).backgroundColor), cardBackground,
     'Hovering details does not highlight the whole card');
   await first.locator('.ap-turn-description').first().click();
@@ -84,12 +88,12 @@ export async function checkTurns(page) {
     assert.equal(await page.locator('.ap-page').evaluate(element => element.scrollWidth > element.clientWidth), false);
     const position = await first.locator('.ap-turn-header').evaluate(header => {
       const arrow = header.querySelector('.ap-turn-toggle');
-      return {last: arrow === header.lastElementChild, icon: arrow.textContent.trim(),
-        arrow: arrow.getBoundingClientRect().right, edge: header.getBoundingClientRect().right};
+      return {first: arrow === header.firstElementChild, icon: arrow.textContent.trim(),
+        arrow: arrow.getBoundingClientRect().left, edge: header.getBoundingClientRect().left};
     });
-    assert.equal(position.last, true);
-    assert.equal(position.icon, 'expand_less');
-    assert.ok(Math.abs(position.arrow - position.edge) < 2, 'Session-style arrow stays at the header’s right edge');
+    assert.equal(position.first, true);
+    assert.equal(position.icon, 'expand_more');
+    assert.ok(Math.abs(position.arrow - position.edge) < 2, 'Turn disclosure stays at the left edge');
     await page.screenshot({path: resolve(root, `artifacts/screenshots/turns-${width}.png`), fullPage: true});
   }
   await first.locator('.ap-turn-event-link').first().click();

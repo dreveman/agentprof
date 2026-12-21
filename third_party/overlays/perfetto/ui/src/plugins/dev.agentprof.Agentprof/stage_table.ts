@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import m from 'mithril';
+import {disclosureLabel, disclosureRow} from '../../core/embedder/agentprof_disclosure';
 import {Duration, Time} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import type {SqlValue} from '../../trace_processor/query_result';
-import {Button, ButtonVariant} from '../../widgets/button';
 import {
   KernelTable, kernelShareBar, type KernelSummary, type CallInstanceRow,
 } from '../org.pytorch.PyTorchProfiler';
@@ -117,7 +117,7 @@ export class StageTable implements m.ClassComponent<Attrs> {
       m('table.pf-pytorch-session-table', {className: level ? 'pf-pytorch-session-table--subagents' : ''},
         m('thead', m('tr', m('th', headings[level]), m('th', graph ? 'Node share' : 'GPU share'),
           !graph && [m('th', 'Summed GPU work'), m('th', 'CPU annotation')],
-          m('th', graph ? 'Nodes' : 'Kernels'), m('th', {'aria-label': 'Expand'}))),
+          m('th', graph ? 'Nodes' : 'Kernels'))),
         m('tbody', groups.map(({key, items, work}) => {
           const name = nameFor(column, key);
           const next = [...path, key];
@@ -133,21 +133,17 @@ export class StageTable implements m.ClassComponent<Attrs> {
           return m.fragment({key: id}, [
             m('tr.pf-pytorch-session-row.ap-stage-line', {
               className: open ? 'pf-pytorch-session-row--expanded' : '',
-              onclick: expandable ? toggle : undefined,
-              'data-expandable': expandable || undefined,
+              ...(expandable ? disclosureRow(open, toggle) : {}),
             },
-            m('td.pf-pytorch-session-name', name),
+            m('td.pf-pytorch-session-name', expandable
+              ? disclosureLabel(open, name, toggle, name)
+              : name),
             m('td', total ? kernelShareBar(work, total, graph ? 'Share of graph kernel nodes' : 'Share of summed GPU work') : '—'),
             !graph && [m('td', sum(items, 'gpu_ns') === undefined ? '—' : Duration.humanise(work)),
               m('td', cpu === undefined ? '—' : Duration.humanise(cpu))],
             m('td', String(sum(items, 'kernels') ?? 0n)),
-            m('td', {'data-label': ''}, expandable && m(Button, {
-              'aria-label': `${open ? 'Hide' : 'Show'} details for ${name}`,
-              'aria-expanded': String(open), icon: open ? 'expand_less' : 'expand_more',
-              compact: true, variant: ButtonVariant.Minimal,
-              onclick: (e: MouseEvent) => {e.stopPropagation(); toggle();},
-            }))),
-            open && m('tr.pf-pytorch-session-expanded', m('td', {colspan: graph ? 4 : 6},
+            ),
+            open && m('tr.pf-pytorch-session-expanded', m('td', {colspan: graph ? 3 : 5},
               this.table(trace, items, graph, level + 1, next))),
           ]);
         })),

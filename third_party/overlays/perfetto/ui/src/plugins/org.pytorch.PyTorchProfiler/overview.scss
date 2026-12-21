@@ -710,28 +710,8 @@
 }
 
 .pf-pytorch-device-kernels-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
   margin-top: 14px;
-  padding-top: 12px;
   border-top: 1px solid var(--pf-color-border);
-  cursor: pointer;
-
-  &__info {
-    min-width: 0;
-
-    .pf-pytorch-subheading {
-      margin: 0 0 2px;
-    }
-
-    .pf-pytorch-workload__message {
-      margin: 0;
-      font-size: 13px;
-    }
-  }
 }
 
 .pf-pytorch-span-menu .pf-menu {
@@ -1458,28 +1438,8 @@
       padding-right: 4px;
     }
 
-    > tbody > .pf-pytorch-session-row {
-      cursor: pointer;
-
-      &:hover {
-        background: var(--pf-color-background-secondary);
-      }
-
-      &--expanded {
-        background: var(--pf-color-background-secondary);
-
-        > td {
-          border-bottom: 0;
-        }
-
-        &:hover {
-          background: color-mix(
-            in srgb,
-            var(--pf-color-background-secondary),
-            var(--pf-color-text) 6%
-          );
-        }
-      }
+    > tbody > .pf-pytorch-session-row--expanded > td {
+      border-bottom: 0;
     }
 
     > tbody > .pf-pytorch-session-expanded > td {
@@ -1490,25 +1450,6 @@
       text-align: left;
     }
 
-    &--subagents {
-      > tbody > .pf-pytorch-session-row:hover,
-      > tbody > .pf-pytorch-session-row--expanded,
-      > tbody > .pf-pytorch-session-expanded > td {
-        background: color-mix(
-          in srgb,
-          var(--pf-color-background-secondary),
-          var(--pf-color-text) 6%
-        );
-      }
-
-      > tbody > .pf-pytorch-session-row--expanded:hover {
-        background: color-mix(
-          in srgb,
-          var(--pf-color-background-secondary),
-          var(--pf-color-text) 12%
-        );
-      }
-    }
   }
 }
 
@@ -1814,9 +1755,6 @@
     align-items: center;
     min-width: 0;
 
-    &--expandable {
-      cursor: pointer;
-    }
   }
 
   &__label {
@@ -2615,7 +2553,6 @@
 
   .pf-pytorch-overview__actions > .pf-button,
   .pf-pytorch-overview__card-heading > .pf-button,
-  .pf-pytorch-device-kernels-header > .pf-button,
   .pf-pytorch-baseline-banner > .pf-button,
   .pf-pytorch-cudagraph__inspector-header > .pf-button {
     padding: 4px 6px;

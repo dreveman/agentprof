@@ -1429,8 +1429,9 @@ try {
   await groups.first().waitFor();
   assert.equal(await groups.count(), 2);
   await groups.first().click();
-  await measured.getByText('Show 1 launch', {exact: false}).first().click();
-  await measured.getByText('Showing 1 of 1 recorded launch.', {exact: true}).waitFor();
+  const launches = measured.locator('.pf-pytorch-call-instances').first();
+  await launches.getByText('1 launch', {exact: true}).waitFor();
+  await launches.getByRole('button', {name: 'Launch instances', exact: true}).click();
   const instance = measured.locator('.pf-pytorch-call-instances .pf-pytorch-session-row').first();
   await instance.locator('td').nth(2).click();
   await measured.getByRole('button', {name: 'Open CPU launch in timeline'}).waitFor();
