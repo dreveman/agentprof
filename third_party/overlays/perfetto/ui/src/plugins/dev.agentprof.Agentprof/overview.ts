@@ -3,7 +3,7 @@
 import m from 'mithril';
 import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {Button, ButtonVariant} from '../../widgets/button';
-import PyTorchProfilerPlugin, {PyTorchOverview, type ProfilerSpan} from '../org.pytorch.PyTorchProfiler';
+import PyTorchProfilerPlugin, {PyTorchOverview, spanAcceleratorPresentation, type ProfilerSpan} from '../org.pytorch.PyTorchProfiler';
 import {Tabs} from '../../widgets/tabs';
 import {Card} from '../../widgets/card';
 import {Callout} from '../../widgets/callout';
@@ -1170,6 +1170,33 @@ export class Overview implements m.ClassComponent<Attrs> {
       })));
   }
 
+  private inferenceSummary(coverage: Row, spans: ProfilerSpan[], hasAccelerator: boolean) {
+    // A device can appear in several windows belonging to the same profile.
+    const acceleratorLabels = [...new Set(spans.flatMap(span => span.acceleratorLabels ?? []))];
+    const {hardwareText, icons} = spanAcceleratorPresentation({acceleratorLabels});
+    const responses = number(coverage.matched_responses);
+    const steps = number(coverage.recorded_steps);
+    return m('section.ap-inference-summary', {'aria-label': 'SGLang inference'},
+      m('.ap-inference-overview',
+        m('h3', 'SGLang inference'),
+        m('span.ap-muted', `${responses} matched response${responses === 1 ? '' : 's'} · ` +
+          `${steps} recorded step${steps === 1 ? '' : 's'}`)),
+      (hardwareText || hasAccelerator) && m('.ap-inference-device',
+        icons ?? m(Icon, {icon: 'developer_board'}),
+        hasAccelerator ? m(Button, {
+          label: hardwareText || 'Accelerator', rightIcon: 'arrow_forward',
+          title: 'Open Accelerator', 'aria-label': `Open Accelerator: ${hardwareText || 'device details'}`,
+          variant: ButtonVariant.Minimal,
+          onclick: () => this.selectTab('Accelerator'),
+        }) : m('span', hardwareText)),
+      m(Button, {
+        label: 'Explore in Turns', rightIcon: 'arrow_forward',
+        'aria-label': 'Explore SGLang inference in Turns',
+        variant: ButtonVariant.Minimal,
+        onclick: () => this.selectTab('Turns'),
+      }));
+  }
+
   private renderProfilerTab(trace: Trace, spans: ProfilerSpan[]): m.Children {
     const active = spans.find(span => span.id === this.selectedSpanId) ?? spans[0];
     if (!active) return m('p.ap-muted', 'No linked profiling window for this tab.');
@@ -1382,19 +1409,10 @@ export class Overview implements m.ClassComponent<Attrs> {
           : m('p.ap-intro', 'Explore the recorded work, then follow an operation into the timeline.'),
         this.profilesError && m('.ap-error', {role: 'alert'}, `Could not list profiles: ${this.profilesError}`),
         this.tab === 'Summary' ? [
-          inference && m('.ap-inference-banner',
-            m(Icon, {icon: 'developer_board'}),
-            m('strong', 'SGLang inference'),
-            m('span', `${inference.matched_responses} matched model response${number(inference.matched_responses) === 1 ? '' : 's'} · ` +
-              `${inference.recorded_steps} recorded step${number(inference.recorded_steps) === 1 ? '' : 's'}`),
-            m(Button, {
-              label: 'Explore in Turns', rightIcon: 'arrow_forward',
-              'aria-label': 'Explore SGLang inference in Turns',
-              variant: ButtonVariant.Minimal,
-              onclick: () => this.selectTab('Turns'),
-            })),
           this.card('What happened in this profile?',
             number(summary?.subagents) > 0 ? 'Profile totals including subagent sessions.' : 'Profile totals and session summary.', [
+            inference && this.inferenceSummary(inference, linked.map(item => item.span),
+              profilerTabs.some(([tab]) => tab === 'Accelerator')),
             this.section('headline', ([headline]) => {
               if (!headline) return null;
               const curRate = numericOrUndefined(headline.output_tokens_per_s);

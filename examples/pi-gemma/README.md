@@ -3,9 +3,10 @@
 Choose **More options → Open end-to-end inference example**, or open
 [pi-gemma-eager-prefill.tar](pi-gemma-eager-prefill.tar) in Agent Profiler.
 
-1. On **Summary**, choose **Explore in Turns** in the **SGLang inference**
-   banner. Expand the recorded turn. Pi makes two model calls with a tool call in
-   between. Only the first response has matching server data.
+1. On **Summary**, find **SGLang inference** in the first card. Select the
+   NVIDIA device name to inspect the accelerator, or **Explore in Turns** to
+   follow a request. Expand the turn. Pi makes two model calls with a tool
+   call in between. Only the first response has matching server data.
 2. Expand the **Model response** marked **SGLang · 4 steps**. The server reports 744 prompt
    tokens and three completion tokens. The capture contains one prefill step
    (forward 9, recorded as `EXTEND`) and three decode steps (10–12).

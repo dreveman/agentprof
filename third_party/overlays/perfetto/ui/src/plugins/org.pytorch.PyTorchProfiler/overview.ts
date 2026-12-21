@@ -171,7 +171,7 @@ export function clearBaselineRun(): void {
   activeBaselineRun = undefined;
 }
 
-function spanAcceleratorPresentation(span: ProfilerSpan) {
+export function spanAcceleratorPresentation(span: Pick<ProfilerSpan, 'acceleratorLabels'>) {
   const vendors = new Map<string, AcceleratorVendorInfo>();
   const hardware = span.acceleratorLabels?.map((name) => {
     const api = name.startsWith('GPU_API_') ? name : undefined;

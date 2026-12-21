@@ -1406,9 +1406,16 @@ try {
   await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
   await page.waitForURL(/#!\/agentprof\?.*agentprof_example=pi-gemma/);
   await overview().waitFor();
-  const inferenceBanner = page.locator('.ap-inference-banner');
-  await inferenceBanner.getByText('1 matched model response · 4 recorded steps').waitFor();
-  await inferenceBanner.getByRole('button', {name: 'Explore SGLang inference in Turns'}).click();
+  const profileSummary = page.locator('.ap-card').filter({has: page.getByRole('heading',
+    {name: 'What happened in this profile?', exact: true})});
+  const inferenceSummary = profileSummary.getByRole('region', {name: 'SGLang inference'});
+  await inferenceSummary.getByText('1 matched response · 4 recorded steps').waitFor();
+  await inferenceSummary.locator('[data-vendor="nvidia"] svg').waitFor();
+  await inferenceSummary.getByRole('button', {name: /Open Accelerator: .*RTX 4070/}).click();
+  await page.waitForURL(/#!\/agentprof\/accelerator/);
+  await page.getByText('Device kernels', {exact: true}).first().waitFor();
+  await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
+  await inferenceSummary.getByRole('button', {name: 'Explore SGLang inference in Turns'}).click();
   await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=pi-gemma/);
   const hybridTabs = page.locator('.ap-tabs .pf-tab-strip__tab-title');
   for (const label of ['Functions', 'Operators', 'Tensors', 'Accelerator']) {
