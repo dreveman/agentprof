@@ -143,6 +143,10 @@ class SkillsSqlTest(unittest.TestCase):
             AND (SELECT count(DISTINCT launch_id) FROM replays) = 4
             AND (SELECT count(*) FROM replays WHERE gpu_slices = 785 AND distinct_nodes = 785) = 4
             AND (SELECT count(DISTINCT kernel_id) FROM dev_agentprof_stage_kernels) = 3192
+            AND (SELECT count(*) FROM dev_agentprof_stage_kernels
+                 WHERE attribution_gap = 'unresolved_graph_node') = 3140
+            AND (SELECT count(*) FROM dev_agentprof_stage_kernels
+                 WHERE attribution_gap = 'missing_stage_scope') = 52
             AND (SELECT sum(kernel_count) FROM dev_agentprof_step_stages WHERE stage = 'Unattributed') = 3192
             AND (SELECT count(*) FROM dev_agentprof_stage_scopes WHERE step_id IS NULL AND op = 'sampler') = 4
             AND sum(stage = 'attention') = 288 AND sum(stage = 'dense_ffn') = 96
@@ -166,6 +170,9 @@ class SkillsSqlTest(unittest.TestCase):
           SELECT CASE WHEN (SELECT count(*) FROM dev_agentprof_inference_steps) = 2
             AND (SELECT count(*) FROM dev_agentprof_stage_kernels WHERE op = 'qkv' AND layer_id = 7) = 1
             AND (SELECT count(*) FROM dev_agentprof_stage_kernels WHERE op = 'logits') = 1
+            AND (SELECT count(*) FROM dev_agentprof_stage_kernels WHERE attribution_gap IS NULL) = 2
+            AND (SELECT count(*) FROM dev_agentprof_stage_kernels
+                 WHERE attribution_gap = 'missing_stage_scope') = 1
             AND count(*) = 3 AND sum(kernel_count) = 3 AND sum(summed_gpu_ns) = 3000000
             AND sum(stage = 'attention' AND cpu_annotation_ns = 5000000) = 1
             AND sum(stage = 'lm_head' AND cpu_annotation_ns = 3000000) = 1

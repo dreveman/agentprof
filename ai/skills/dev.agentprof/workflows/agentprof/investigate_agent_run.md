@@ -191,7 +191,10 @@ trace_processor query --remote SESSION "
 
 Report CPU annotation self time separately from **summed GPU work**. The
 latter is not accelerator busy time or elapsed time. Keep `Unattributed`;
-missing labels are not evidence that a stage was skipped. Inspect `op` and
+missing labels are not evidence that a stage was skipped. Group
+`dev_agentprof_stage_kernels` by `attribution_gap` to distinguish missing
+annotations, unresolved graph nodes, and unverified launch or process links.
+A missing operation label does not invalidate the stage. Inspect `op` and
 `layer_id` in `dev_agentprof_stage_kernels` and `dev_agentprof_stage_scopes`
 for the selected `step_id`. Null step IDs denote detached annotations; do not
 attach sampling to a nearby step by timestamp. For replayed work, inspect

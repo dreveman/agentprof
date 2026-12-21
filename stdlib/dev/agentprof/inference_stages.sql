@@ -123,11 +123,15 @@ WITH
       AND r.ts < a.ts + a.dur
       AND r.ts + r.dur <= a.ts + a.dur
   )
-SELECT *
+SELECT
+  step_id,
+  launch_id,
+  scope_id,
+  submission_id IS NULL
+  OR correlation_id IS submission_id AS verified
 FROM candidates
 WHERE
-  priority = 1
-  AND (submission_id IS NULL OR correlation_id = submission_id);
+  priority = 1;
 
 -- One row per linked GPU kernel. Replay activity is linked to the host
 -- replay, but graph enumeration ordinals alone cannot identify a CUDA node.
@@ -140,7 +144,13 @@ WITH
       k.launch_id,
       k.ts,
       k.dur,
-      l.scope_id,
+      CASE WHEN g.upid = s.upid AND l.verified THEN l.scope_id END AS scope_id,
+      CASE
+        WHEN g.upid IS NOT s.upid
+        OR g.upid IS NULL THEN 'unverified_process'
+        WHEN l.scope_id IS NOT NULL
+        AND NOT l.verified THEN 'unverified_correlation'
+      END AS rejected,
       nullif(extract_arg(g.arg_set_id, 'graph id'), 0) AS graph_id,
       nullif(extract_arg(g.arg_set_id, 'graph node id'), 0) AS graph_node_id
     FROM dev_agentprof_inference_kernels k
@@ -149,9 +159,28 @@ WITH
     LEFT JOIN _dev_agentprof_stage_launches l
       ON l.launch_id = k.launch_id
       AND l.step_id = k.step_id
-      AND g.upid = s.upid
   )
-SELECT e.*, a.stage, a.op, a.layer_id
+SELECT
+  e.step_id,
+  e.kernel_id,
+  e.launch_id,
+  e.ts,
+  e.dur,
+  e.scope_id,
+  e.graph_id,
+  e.graph_node_id,
+  a.stage,
+  a.op,
+  a.layer_id,
+  CASE
+    WHEN e.rejected IS NOT NULL THEN e.rejected
+    WHEN e.graph_id IS NOT NULL
+    OR e.graph_node_id IS NOT NULL
+    OR (e.scope_id IS NOT NULL AND a.id IS NULL) THEN 'unresolved_graph_node'
+    WHEN e.scope_id IS NULL THEN 'missing_stage_scope'
+    WHEN a.stage IS NULL THEN 'missing_stage_label'
+    WHEN a.op IS NULL THEN 'missing_operation_label'
+  END AS attribution_gap
 FROM evidence e
 LEFT JOIN dev_agentprof_stage_scopes a
   ON a.id = e.scope_id

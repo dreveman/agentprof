@@ -14,7 +14,8 @@ Choose **More options → Open end-to-end inference example**, or open
 4. Compare **DECODE #10** with prefill. The same attention operation has
    five launches in layer 0 during decode. Compare summed GPU work separately
    from CPU annotation time; neither is end-to-end request latency.
-5. Expand **Unattributed** to see kernels with no verified stage label.
+5. Expand **Unattributed → No enclosing stage or operation** to see kernels
+   launched outside recorded SGLang scopes.
    This includes substantial Marlin work. Do not treat labeled rows as the
    full cost of attention or feed-forward computation. **Accelerator** shows
    the entire linked profiling window, including work outside these steps.

@@ -83,7 +83,11 @@ see recorded operations and layers where available.
   missing evidence, not a measured zero. Expand a stage, then its operations
   and layers when present, to reach the same kernel table as **Accelerator**.
   Launch instances here are scoped to this branch of the selected step.
-  **Unattributed** retains timed kernels without a verified stage label.
+  **Unattributed** groups linked kernels by reason. Expand a reason to see
+  its kernel table. Missing scopes indicate that the runtime launch was not
+  enclosed by a recorded stage or operation. A missing operation label alone
+  does not discard a known stage. Coverage is the fraction of summed GPU
+  work with a stage, not the fraction of the whole request observed.
   In the [Pi/Gemma example](../examples/pi-gemma/README.md), expand the
   first response, then **Prefill (EXTEND) #9 → Stage breakdown → Attention →
   radix_attention → Layer 0** to see six launches across four kernel types.
@@ -91,7 +95,7 @@ see recorded operations and layers where available.
   counts labeled kernel nodes once per graph definition, not once per replay.
   Its bars show shares of nodes, **not time**. When capture indices cannot
   be matched to CUDA node IDs, inspect timed kernels separately under
-  **Unattributed → Graph replay**.
+  **Unattributed → Unresolved graph node mapping**.
 
 Expand **linked kernels** to compare individual GPU durations, longest first.
 The bars are relative to

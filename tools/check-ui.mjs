@@ -1404,6 +1404,11 @@ try {
     const row = measured.locator('.ap-stage-line').filter({has: page.getByText(label, {exact: true})});
     await row.getByText(String(count), {exact: true}).waitFor();
   }
+  await measured.getByText(/Stage labels cover 9\.3% of summed GPU work/).waitFor();
+  await measured.getByText('Unattributed', {exact: true}).click();
+  await measured.getByText('No enclosing stage or operation', {exact: true}).click();
+  await measured.locator('.pf-pytorch-kernel-row').first().waitFor();
+  await measured.getByText('Unattributed', {exact: true}).click();
   for (const label of ['Attention', 'radix_attention', 'Layer 0']) {
     await measured.getByText(label, {exact: true}).click();
   }

@@ -67,13 +67,20 @@ class StepKernels implements m.ClassComponent<Attrs> {
   }
 }
 
-const dimensions = ['stage', 'op', 'layer_id', 'replay'] as const;
-const headings = ['Stage', 'Operation', 'Layer', 'Submission'];
+const dimensions = ['stage', 'gap', 'op', 'layer_id'] as const;
+const headings = ['Stage', 'Attribution gap', 'Operation', 'Layer'];
+const gaps = new Map([
+  ['missing_stage_scope', 'No enclosing stage or operation'],
+  ['missing_stage_label', 'Missing stage label'],
+  ['unresolved_graph_node', 'Unresolved graph node mapping'],
+  ['unverified_correlation', 'Unverified launch correlation'],
+  ['unverified_process', 'Unverified GPU process'],
+]);
 
 function nameFor(column: string, key: string) {
   if (column === 'stage') return labels.get(key) ?? key;
   if (column === 'layer_id') return key ? `Layer ${key}` : 'No layer label';
-  if (column === 'replay') return key === '1' ? 'Graph replay' : 'Other launches';
+  if (column === 'gap') return gaps.get(key) ?? 'Unknown reason';
   return key || 'No operation label';
 }
 
@@ -84,7 +91,7 @@ export class StageTable implements m.ClassComponent<Attrs> {
     // Skip unrecorded dimensions rather than inventing intermediate stages.
     while (level < dimensions.length) {
       const column = dimensions[level]!;
-      if (column === 'replay' ? rows.some(r => Number(r.replay) === 1) : rows.some(r => r[column] != null)) break;
+      if (rows.some(r => r[column] != null)) break;
       level++;
     }
     const column = dimensions[level];
@@ -116,7 +123,7 @@ export class StageTable implements m.ClassComponent<Attrs> {
           const next = [...path, key];
           const id = JSON.stringify([graph, ...next]);
           const expandable = items.some(row => row.idx != null || row.gpu_ns != null ||
-            dimensions.slice(level + 1).some(d => d !== 'replay' && row[d] != null));
+            dimensions.slice(level + 1).some(d => row[d] != null));
           const open = this.expanded.has(id);
           const toggle = () => {
             if (open) this.expanded.delete(id);
@@ -152,10 +159,14 @@ export class StageTable implements m.ClassComponent<Attrs> {
     const groups = group(rows, 'graph_key');
     const measured = groups.get('') ?? [];
     const replay = sum(measured.filter(r => Number(r.replay) === 1), 'kernels');
+    const total = sum(measured, 'gpu_ns') ?? 0n;
+    const attributed = sum(measured.filter(r => r.stage !== 'Unattributed'), 'gpu_ns') ?? 0n;
     groups.delete('');
     return [
       m('.ap-stage-section', m('strong', 'Measured batch work'),
-        m('p.ap-muted', 'GPU durations may overlap. CPU annotations count nested work once.'),
+        m('p.ap-muted',
+          total > 0n && `Stage labels cover ${(100 * Number(attributed) / Number(total)).toFixed(1)}% of summed GPU work. `,
+          'GPU durations may overlap. CPU annotations count nested work once.'),
         replay !== undefined && replay > 0n && m('p.ap-muted', `${replay} of ${sum(measured, 'kernels')} linked kernels ran in graph replays. `,
           'The trace records their durations but does not link CUDA node IDs to stage labels. Expand Unattributed to inspect them.'),
         this.table(trace, measured, '')),
