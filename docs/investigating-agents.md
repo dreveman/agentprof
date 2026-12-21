@@ -8,6 +8,11 @@ in the timeline; **Open timeline** opens the Agent Profiler
 workspace. The command palette (`Ctrl+Shift+P`) provides the `Agent Profiler:` SQL
 queries for additional investigation; **More options → Query (SQL)** supports custom queries.
 
+A right-pointing chevron marks a collapsed row. Click the label, metrics, or
+chevron to expand it in place; click again to collapse. With the chevron
+focused, Enter and Space do the same. A straight arrow opens another analysis
+view, and a diagonal arrow opens the timeline without toggling the row.
+
 The activity bar shows model-only time, tool-only time, and their overlap, counting
 each measured interval once. It excludes unfinished tools and missing message
 durations. Uncovered time is not classified as waiting. Combined timing and
