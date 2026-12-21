@@ -11,20 +11,7 @@ It analyzes existing recordings from Pi, Claude Code, Codex and Muse. It does no
 launch a harness, call a model, record a session or upload a trace. If there is
 no recording yet, capture one first and return here once the artifact is verified.
 
-If the trace is not already loaded, follow
-[querying.md]($SKILL_ROOT/infra-references/querying.md) first and start the warm
-session with the `dev.agentprof` PerfettoSQL package registered:
-
-```bash
-trace_processor server unix --name SESSION --daemonize \
-  --add-sql-package $SKILL_ROOT/workflows/agentprof/stdlib/dev/agentprof@dev.agentprof \
-  TRACE_FILE
-```
-
-*(If your `trace_processor` build already embeds `dev.agentprof.*`, omit
-`--add-sql-package`; to test local module edits on an embedded binary, pass
-`--dev --override-sql-package`.)* Use the trace session identifier in place of
-`SESSION` below.
+These queries use the `dev.agentprof` PerfettoSQL package.
 
 ## 1. Inventory before interpreting
 
@@ -32,11 +19,9 @@ Load `dev.agentprof.captures` and inspect the per-capture coverage and health
 inventory (mirrors the **Summary — Is the recording complete?** card in the
 Agent Profiler UI):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.captures;
-  SELECT * FROM dev_agentprof_inventory LIMIT 100;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.captures;
+SELECT * FROM dev_agentprof_inventory LIMIT 100;
 ```
 
 No inventory rows means `dev.agentprof.captures` found no supported AgentProf
@@ -67,11 +52,9 @@ Load `dev.agentprof.activity` to inspect interval-union occupancy per capture
 (mirrors **Summary — What happened in this recording?**, **Where was time
 spent?**, and **Was work happening in parallel?**):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.activity;
-  SELECT * FROM dev_agentprof_capture_occupancy LIMIT 100;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.activity;
+SELECT * FROM dev_agentprof_capture_occupancy LIMIT 100;
 ```
 
 One row per capture reports `observed_extent_ms`, model-only and tool-only
@@ -90,31 +73,29 @@ and call that a measured duration.
 If prompt boundaries (`prompts > 0`) are recorded, load `dev.agentprof.turns` for
 user-turn attribution (mirrors the **Turns** tab):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.turns;
-  SELECT
-    prompt_id,
-    capture_id,
-    turn_number,
-    incomplete,
-    (display_end_ts - start_ts) / 1e6 AS observed_extent_ms,
-    models_only_ns / 1e6 AS model_only_ms,
-    tools_only_ns / 1e6 AS tool_only_ms,
-    overlap_ns / 1e6 AS overlap_ms,
-    unattributed_ns / 1e6 AS unattributed_ms,
-    model_calls AS responses,
-    unmatched_requests,
-    tools,
-    unknown_models,
-    unknown_tools,
-    input_tokens,
-    output_tokens
-  FROM dev_agentprof_turns
-  ORDER BY display_end_ts - start_ts DESC, prompt_id
-  LIMIT 20;
-  SELECT * FROM dev_agentprof_turn_unassigned LIMIT 100;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.turns;
+SELECT
+  prompt_id,
+  capture_id,
+  turn_number,
+  incomplete,
+  (display_end_ts - start_ts) / 1e6 AS observed_extent_ms,
+  models_only_ns / 1e6 AS model_only_ms,
+  tools_only_ns / 1e6 AS tool_only_ms,
+  overlap_ns / 1e6 AS overlap_ms,
+  unattributed_ns / 1e6 AS unattributed_ms,
+  model_calls AS responses,
+  unmatched_requests,
+  tools,
+  unknown_models,
+  unknown_tools,
+  input_tokens,
+  output_tokens
+FROM dev_agentprof_turns
+ORDER BY display_end_ts - start_ts DESC, prompt_id
+LIMIT 20;
+SELECT * FROM dev_agentprof_turn_unassigned LIMIT 100;
 ```
 
 A turn is one user-prompt interaction, not a native model/tool iteration. The top
@@ -140,22 +121,21 @@ responses and tools instead.
 For combined harness and SGLang/Kineto recordings, start with all assistant
 messages, including ones with no matching server evidence:
 
-```sh
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.turns;
-  INCLUDE PERFETTO MODULE dev.agentprof.inference;
-  SELECT c.capture_id, t.prompt_id, c.message_id, c.match_status,
-         r.completion_tokens, s.stage, s.batch_size,
-         count(DISTINCT s.forward_id) AS recorded_steps,
-         count(DISTINCT s.step_id) AS located_steps,
-         count(DISTINCT k.kernel_id) AS linked_kernels
-  FROM dev_agentprof_inference_calls c
-  LEFT JOIN dev_agentprof_turn_events t ON t.id = c.message_id
-  LEFT JOIN dev_agentprof_inference_requests r USING (file_id, rid)
-  LEFT JOIN dev_agentprof_inference_steps s USING (file_id, rid)
-  LEFT JOIN dev_agentprof_inference_kernels k USING (step_id)
-  GROUP BY c.message_id, s.stage, s.batch_size
-  ORDER BY c.message_id, s.stage, s.batch_size LIMIT 100;"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.turns;
+INCLUDE PERFETTO MODULE dev.agentprof.inference;
+SELECT c.capture_id, t.prompt_id, c.message_id, c.match_status,
+       r.completion_tokens, s.stage, s.batch_size,
+       count(DISTINCT s.forward_id) AS recorded_steps,
+       count(DISTINCT s.step_id) AS located_steps,
+       count(DISTINCT k.kernel_id) AS linked_kernels
+FROM dev_agentprof_inference_calls c
+LEFT JOIN dev_agentprof_turn_events t ON t.id = c.message_id
+LEFT JOIN dev_agentprof_inference_requests r USING (file_id, rid)
+LEFT JOIN dev_agentprof_inference_steps s USING (file_id, rid)
+LEFT JOIN dev_agentprof_inference_kernels k USING (step_id)
+GROUP BY c.message_id, s.stage, s.batch_size
+ORDER BY c.message_id, s.stage, s.batch_size LIMIT 100;
 ```
 
 `request_id` and `response_id` are exact match methods. Do not infer a link
@@ -176,17 +156,16 @@ numbers below select the prefill step in the bundled eager Pi/Gemma trace
 on the native Trace Processor; slice IDs can differ across imports. The
 `EXISTS` check prevents multiple members of a batch from multiplying work.
 
-```sh
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
-  SELECT s.file_id, s.upid, s.step_id, s.forward_id, s.mode, s.batch_size,
-         b.stage, b.cpu_annotation_ns, b.kernel_count, b.summed_gpu_ns
-  FROM dev_agentprof_stage_steps s JOIN dev_agentprof_step_stages b USING (step_id)
-  WHERE s.forward_id = 9 AND EXISTS (
-    SELECT 1 FROM dev_agentprof_inference_calls c
-    JOIN dev_agentprof_inference_steps m USING (file_id, rid)
-    WHERE c.message_id = 18101 AND m.step_id = s.step_id
-  ) ORDER BY b.summed_gpu_ns DESC;"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+SELECT s.file_id, s.upid, s.step_id, s.forward_id, s.mode, s.batch_size,
+       b.stage, b.cpu_annotation_ns, b.kernel_count, b.summed_gpu_ns
+FROM dev_agentprof_stage_steps s JOIN dev_agentprof_step_stages b USING (step_id)
+WHERE s.forward_id = 9 AND EXISTS (
+  SELECT 1 FROM dev_agentprof_inference_calls c
+  JOIN dev_agentprof_inference_steps m USING (file_id, rid)
+  WHERE c.message_id = 18101 AND m.step_id = s.step_id
+) ORDER BY b.summed_gpu_ns DESC;
 ```
 
 Report CPU annotation self time separately from **summed GPU work**. The
@@ -200,14 +179,13 @@ for the selected `step_id`. Null step IDs denote detached annotations; do not
 attach sampling to a nearby step by timestamp. For replayed work, inspect
 `dev_agentprof_stage_replays` by `step_id`, `replay_id` and `launch_id`.
 
-```sh
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
-  SELECT n.file_id, n.graph_key, n.node_type, n.stage, count(*) AS graph_nodes
-  FROM dev_agentprof_graph_nodes n WHERE EXISTS (
-    SELECT 1 FROM dev_agentprof_stage_replays r
-    WHERE r.step_id = 30 AND r.file_id = n.file_id AND r.graph_key = n.graph_key
-  ) GROUP BY n.file_id, n.graph_key, n.node_type, n.stage;"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+SELECT n.file_id, n.graph_key, n.node_type, n.stage, count(*) AS graph_nodes
+FROM dev_agentprof_graph_nodes n WHERE EXISTS (
+  SELECT 1 FROM dev_agentprof_stage_replays r
+  WHERE r.step_id = 30 AND r.file_id = n.file_id AND r.graph_key = n.graph_key
+) GROUP BY n.file_id, n.graph_key, n.node_type, n.stage;
 ```
 
 Replace `30` (the first replay step in the standalone SGLang example) with the selected `step_id`. The eager Pi/Gemma example has no graph replays. These are **graph definition counts**,

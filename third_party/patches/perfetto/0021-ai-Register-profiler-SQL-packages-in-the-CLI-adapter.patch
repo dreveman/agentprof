@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Agentprof <agentprof@localhost>
+Date: Mon, 21 Dec 2026 10:50:51 -0800
+Subject: [PATCH 21/21] ai: Register profiler SQL packages in the CLI adapter
+
+---
+ ai/skills/perfetto/environment-references/cli.md | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/ai/skills/perfetto/environment-references/cli.md b/ai/skills/perfetto/environment-references/cli.md
+index 13c886be..fb50be3b 100644
+--- a/ai/skills/perfetto/environment-references/cli.md
++++ b/ai/skills/perfetto/environment-references/cli.md
+@@ -33,6 +33,15 @@ On Windows invoke it as `python "$SKILL_ROOT/bin/trace_processor" ...`.
+
+ ### `query`: run SQL, or a `.sql` file of this skill, on a loaded trace
+
++For AgentProf and PyTorch Profiler, register the packages you need when
++loading the trace. Add these flags before `TRACE_FILE`, one per package:
++
++- AgentProf: `--add-sql-package "$SKILL_ROOT/workflows/agentprof/stdlib/dev/agentprof@dev.agentprof"`
++- PyTorch Profiler: `--add-sql-package "$SKILL_ROOT/workflows/pytorch/stdlib/org/pytorch@org.pytorch"`
++
++Omit the flag for a package the binary already embeds. To test local edits
++to an embedded package, use `--dev --override-sql-package` with the same path.
++
+ Parsing is the slow part (seconds to minutes for large traces), so load the
+ trace into a named background session and run every query against it with
+ `--remote`:

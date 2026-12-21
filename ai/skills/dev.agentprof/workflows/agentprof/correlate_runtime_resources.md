@@ -8,7 +8,7 @@ trace (`<base>.system.pftrace`, opened alongside the AgentProf trace or packed
 in one TAR) may explain harness CPU saturation, scheduling contention, disk I/O
 stalls, subprocess churn, or memory pressure.
 
-First start the warm session and inspect capture scope using
+First check the capture scope with
 [investigate an agent run]($SKILL_ROOT/workflows/agentprof/investigate_agent_run.md).
 Filter with `WHERE capture_id IN (...)` or `WHERE root_capture_id IN (...)` when
 narrowing to specific captures.
@@ -17,11 +17,9 @@ narrowing to specific captures.
 
 Load `dev.agentprof.runtime` and query `dev_agentprof_runtime_summary`:
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.runtime;
-  SELECT * FROM dev_agentprof_runtime_summary LIMIT 100;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.runtime;
+SELECT * FROM dev_agentprof_runtime_summary LIMIT 100;
 ```
 
 Rows identify capture and counter-track IDs, metric, explicit unit, sample count,
@@ -40,14 +38,12 @@ Closing/baseline samples and incomplete coverage must be called out.
 
 Inspect the latest timestamped samples in `dev_agentprof_runtime_samples`:
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.runtime;
-  SELECT *
-  FROM dev_agentprof_runtime_samples
-  ORDER BY ts DESC, track_id
-  LIMIT 200;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.runtime;
+SELECT *
+FROM dev_agentprof_runtime_samples
+ORDER BY ts DESC, track_id
+LIMIT 200;
 ```
 
 If the slow phase is older than the latest 200 samples, filter
@@ -66,11 +62,9 @@ An external tool process may not be included in the harness's process samples.
 When a companion `.system.pftrace` file is loaded alongside the AgentProf trace,
 load `dev.agentprof.system` and check `dev_agentprof_system_coverage` first:
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.system;
-  SELECT * FROM dev_agentprof_system_coverage LIMIT 100;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.system;
+SELECT * FROM dev_agentprof_system_coverage LIMIT 100;
 ```
 
 Interpret coverage before reading system numbers:
@@ -93,69 +87,65 @@ Do not launch a new system recording without explicit authorization.
 When `has_system_data = 1`, inspect the profile rollup, host resource counters,
 and process-tree breakdown (harness process vs spawned tool subprocesses):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.system;
-  SELECT * FROM dev_agentprof_system_profile_summary LIMIT 100;
-  SELECT * FROM dev_agentprof_system_host_summary LIMIT 100;
-  SELECT
-    capture_id,
-    pid,
-    process_name,
-    relation,
-    depth,
-    thread_count,
-    ROUND(running_ms, 2) AS running_ms,
-    ROUND(runnable_ms, 2) AS runnable_ms,
-    ROUND(uninterruptible_ms, 2) AS uninterruptible_ms,
-    peak_rss_bytes,
-    perf_samples
-  FROM dev_agentprof_system_process_summary
-  ORDER BY COALESCE(running_ms, 0) + COALESCE(uninterruptible_ms, 0) DESC, peak_rss_bytes DESC
-  LIMIT 50;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.system;
+SELECT * FROM dev_agentprof_system_profile_summary LIMIT 100;
+SELECT * FROM dev_agentprof_system_host_summary LIMIT 100;
+SELECT
+  capture_id,
+  pid,
+  process_name,
+  relation,
+  depth,
+  thread_count,
+  ROUND(running_ms, 2) AS running_ms,
+  ROUND(runnable_ms, 2) AS runnable_ms,
+  ROUND(uninterruptible_ms, 2) AS uninterruptible_ms,
+  peak_rss_bytes,
+  perf_samples
+FROM dev_agentprof_system_process_summary
+ORDER BY COALESCE(running_ms, 0) + COALESCE(uninterruptible_ms, 0) DESC, peak_rss_bytes DESC
+LIMIT 50;
 ```
 
 When `has_thread_state = 1`, inspect per-thread scheduling states and correlate
 slow completed tool calls with overlapping process-tree activity:
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.system;
-  SELECT
-    capture_id,
-    pid,
-    process_name,
-    relation,
-    tid,
-    thread_name,
-    is_main_thread,
-    ROUND(running_ms, 2) AS running_ms,
-    ROUND(runnable_ms, 2) AS runnable_ms,
-    ROUND(uninterruptible_ms, 2) AS uninterruptible_ms,
-    ROUND(io_wait_ms, 2) AS io_wait_ms,
-    runnable_count,
-    ROUND(max_runnable_ms, 2) AS max_runnable_ms,
-    top_blocked_function
-  FROM dev_agentprof_system_thread_summary
-  ORDER BY running_ms + runnable_ms + uninterruptible_ms DESC
-  LIMIT 50;
-  SELECT
-    tool_id,
-    capture_id,
-    tool,
-    ROUND(duration_ms, 2) AS duration_ms,
-    concurrent_tools,
-    ROUND(harness_running_ms, 2) AS harness_running_ms,
-    ROUND(child_running_ms, 2) AS child_running_ms,
-    ROUND(runnable_ms, 2) AS runnable_ms,
-    ROUND(uninterruptible_ms, 2) AS uninterruptible_ms,
-    spawned_children,
-    child_processes
-  FROM dev_agentprof_tool_system_activity
-  ORDER BY duration_ms DESC, tool_id
-  LIMIT 40;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.system;
+SELECT
+  capture_id,
+  pid,
+  process_name,
+  relation,
+  tid,
+  thread_name,
+  is_main_thread,
+  ROUND(running_ms, 2) AS running_ms,
+  ROUND(runnable_ms, 2) AS runnable_ms,
+  ROUND(uninterruptible_ms, 2) AS uninterruptible_ms,
+  ROUND(io_wait_ms, 2) AS io_wait_ms,
+  runnable_count,
+  ROUND(max_runnable_ms, 2) AS max_runnable_ms,
+  top_blocked_function
+FROM dev_agentprof_system_thread_summary
+ORDER BY running_ms + runnable_ms + uninterruptible_ms DESC
+LIMIT 50;
+SELECT
+  tool_id,
+  capture_id,
+  tool,
+  ROUND(duration_ms, 2) AS duration_ms,
+  concurrent_tools,
+  ROUND(harness_running_ms, 2) AS harness_running_ms,
+  ROUND(child_running_ms, 2) AS child_running_ms,
+  ROUND(runnable_ms, 2) AS runnable_ms,
+  ROUND(uninterruptible_ms, 2) AS uninterruptible_ms,
+  spawned_children,
+  child_processes
+FROM dev_agentprof_tool_system_activity
+ORDER BY duration_ms DESC, tool_id
+LIMIT 40;
 ```
 
 Check `concurrent_tools`: when `concurrent_tools > 0`, multiple tools overlapped

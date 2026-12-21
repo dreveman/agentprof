@@ -9,6 +9,7 @@ test('rejects private details but permits documented placeholders and public rep
     'email address', 'personal home directory',
   ]);
   expect(privacyFindings('/workspace/intervals /home/example/task /user/.config author@example.com github.com/dreveman/agentprof')).toEqual([]);
+  expect(privacyFindings('stdlib/dev/agentprof@dev.agentprof stdlib/org/pytorch@org.pytorch')).toEqual([]);
   expect(privacyFindings('ghp_' + 'a'.repeat(36))).toEqual(['credential pattern']);
   expect(privacyFindings('-----BEGIN ' + 'PRIVATE KEY-----')).toEqual(['credential pattern']);
   expect(privacyFindings('Authorization: Bearer example')).toEqual(['credential assignment']);

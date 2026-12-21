@@ -11,12 +11,10 @@ Use this workflow to inspect PyTorch `[memory]` allocator peaks/events and
 
 Load `org.pytorch.memory` (mirrors the **Memory** tab):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.memory;
-  SELECT * FROM org_pytorch_memory_summary ORDER BY span_id, device_type, device_id;
-  SELECT * FROM org_pytorch_memory_timeline ORDER BY span_id, device_type, device_id, ts LIMIT 200;
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.memory;
+SELECT * FROM org_pytorch_memory_summary ORDER BY span_id, device_type, device_id;
+SELECT * FROM org_pytorch_memory_timeline ORDER BY span_id, device_type, device_id, ts LIMIT 200;
 ```
 
 - `device_type` maps to `0=CPU`, `1=CUDA`, `10=XLA`, `12=XPU`, `13=MPS`,
@@ -29,11 +27,9 @@ trace_processor query --remote SESSION "
 
 Load `org.pytorch.tensors` (mirrors the **Tensors** tab):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.tensors;
-  SELECT * FROM org_pytorch_tensor_input_fields LIMIT 200;
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.tensors;
+SELECT * FROM org_pytorch_tensor_input_fields LIMIT 200;
 ```
 
 - Rows are keyed by `(span_id, id, name, key, value)` where `id` is the `cpu_op`

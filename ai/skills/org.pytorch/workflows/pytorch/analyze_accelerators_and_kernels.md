@@ -14,22 +14,20 @@ to identify the target `span_id`.
 Load `org.pytorch.accelerators` (mirrors the **How well was this workload
 accelerated?** summary card and the per-device cards on the **Accelerator** tab):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.accelerators;
-  SELECT
-    d.*,
-    u.utilization_pct,
-    u.memory_utilization_pct,
-    u.hbm_bytes,
-    u.llc_bytes,
-    u.llc_read_hit_rate_pct,
-    u.peak_memory_bytes
-  FROM org_pytorch_accelerator_devices AS d
-  LEFT JOIN org_pytorch_accelerator_utilization AS u
-    ON u.span_id = d.span_id AND u.ugpu = d.id
-  ORDER BY d.span_id, d.device_index, d.id;
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.accelerators;
+SELECT
+  d.*,
+  u.utilization_pct,
+  u.memory_utilization_pct,
+  u.hbm_bytes,
+  u.llc_bytes,
+  u.llc_read_hit_rate_pct,
+  u.peak_memory_bytes
+FROM org_pytorch_accelerator_devices AS d
+LEFT JOIN org_pytorch_accelerator_utilization AS u
+  ON u.span_id = d.span_id AND u.ugpu = d.id
+ORDER BY d.span_id, d.device_index, d.id;
 ```
 
 Key metrics and polarities:
@@ -54,26 +52,24 @@ Load `org.pytorch.kernels` to inspect aggregated kernel statistics (`count`,
 (mirrors expanding **Device kernels** and **Execution & Timing** on the
 Accelerator tab):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.kernels;
-  SELECT
-    span_id,
-    ugpu,
-    name,
-    count,
-    total,
-    total / max(1, count) AS mean_duration,
-    min_duration,
-    p50_duration,
-    p90_duration,
-    p95_duration,
-    p99_duration,
-    max_duration
-  FROM org_pytorch_kernels
-  ORDER BY span_id, ugpu, total DESC, name
-  LIMIT 30;
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.kernels;
+SELECT
+  span_id,
+  ugpu,
+  name,
+  count,
+  total,
+  total / max(1, count) AS mean_duration,
+  min_duration,
+  p50_duration,
+  p90_duration,
+  p95_duration,
+  p99_duration,
+  max_duration
+FROM org_pytorch_kernels
+ORDER BY span_id, ugpu, total DESC, name
+LIMIT 30;
 ```
 
 ## 3. Drill into individual kernel launch instances and per-launch metrics
@@ -86,12 +82,10 @@ instance's **Occupancy**, **Launch Statistics** (`grid_size`, `workgroup_size`,
 `org_pytorch_kernel_instance_metrics(slice_id)` (mirrors expanding **Launch
 instances** and clicking a launch row `#k` in the UI):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.kernels;
-  SELECT * FROM org_pytorch_kernel_instances ORDER BY dur DESC, ts LIMIT 50;
-  SELECT * FROM org_pytorch_kernel_instance_metrics((SELECT id FROM org_pytorch_kernel_instances ORDER BY dur DESC LIMIT 1));
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.kernels;
+SELECT * FROM org_pytorch_kernel_instances ORDER BY dur DESC, ts LIMIT 50;
+SELECT * FROM org_pytorch_kernel_instance_metrics((SELECT id FROM org_pytorch_kernel_instances ORDER BY dur DESC LIMIT 1));
 ```
 
 ## 4. Inspect CUDA or HIP graph replays
@@ -100,10 +94,8 @@ When graph launches (`cudaGraphLaunch` or `hipGraphLaunch`) are present in
 `org.pytorch.kernels` (mirrors the **CUDA graphs** / **HIP graphs** section on
 the Accelerator tab):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.kernels;
-  SELECT * FROM org_pytorch_cuda_graph_kernels ORDER BY span_id, ugpu, graph_id, ts LIMIT 100;
-  SELECT * FROM org_pytorch_cuda_graph_edges LIMIT 100;
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.kernels;
+SELECT * FROM org_pytorch_cuda_graph_kernels ORDER BY span_id, ugpu, graph_id, ts LIMIT 100;
+SELECT * FROM org_pytorch_cuda_graph_edges LIMIT 100;
 ```

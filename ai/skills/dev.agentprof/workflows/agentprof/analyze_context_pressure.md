@@ -4,7 +4,7 @@ requires: [query]
 # Analyze AgentProf context pressure
 
 Use for context growth, model-window pressure, composition changes and compaction.
-First start the warm session and inspect capture scope using
+First check the capture scope with
 [investigate an agent run]($SKILL_ROOT/workflows/agentprof/investigate_agent_run.md).
 Filter with `WHERE capture_id IN (...)` when narrowing to specific captures.
 
@@ -13,11 +13,9 @@ Filter with `WHERE capture_id IN (...)` when narrowing to specific captures.
 Load `dev.agentprof.context` and query `dev_agentprof_context_summary` (mirrors
 **Summary — What filled the context?** and the **Context** tab):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.context;
-  SELECT * FROM dev_agentprof_context_summary LIMIT 100;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.context;
+SELECT * FROM dev_agentprof_context_summary LIMIT 100;
 ```
 
 One row per capture reports its recorded peak/window/share, its baseline
@@ -41,52 +39,50 @@ windows.
 Query the largest item-level context deltas in `dev_agentprof_context_changes` and
 compaction spans in `dev_agentprof_compactions`:
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.context;
-  SELECT
-    snapshot_id,
-    event_id,
-    capture_id,
-    ts,
-    stage,
-    basis,
-    baseline,
-    category,
-    change,
-    tokens,
-    delta_tokens,
-    previous_estimated_tokens,
-    estimated_tokens,
-    source_kind,
-    tool
-  FROM dev_agentprof_context_changes
-  ORDER BY ABS(delta_tokens) DESC, ts, event_id
-  LIMIT 50;
-  SELECT
-    event_id,
-    capture_id,
-    ts,
-    incomplete,
-    duration_ms,
-    before_tokens,
-    after_tokens,
-    reclaimed_tokens,
-    summary_chars
-  FROM dev_agentprof_compactions
-  ORDER BY ts, event_id
-  LIMIT 100;
-  SELECT
-    event_id,
-    capture_id,
-    ts,
-    skill,
-    source,
-    estimated_tokens
-  FROM dev_agentprof_skills
-  ORDER BY estimated_tokens DESC, ts, event_id
-  LIMIT 50;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.context;
+SELECT
+  snapshot_id,
+  event_id,
+  capture_id,
+  ts,
+  stage,
+  basis,
+  baseline,
+  category,
+  change,
+  tokens,
+  delta_tokens,
+  previous_estimated_tokens,
+  estimated_tokens,
+  source_kind,
+  tool
+FROM dev_agentprof_context_changes
+ORDER BY ABS(delta_tokens) DESC, ts, event_id
+LIMIT 50;
+SELECT
+  event_id,
+  capture_id,
+  ts,
+  incomplete,
+  duration_ms,
+  before_tokens,
+  after_tokens,
+  reclaimed_tokens,
+  summary_chars
+FROM dev_agentprof_compactions
+ORDER BY ts, event_id
+LIMIT 100;
+SELECT
+  event_id,
+  capture_id,
+  ts,
+  skill,
+  source,
+  estimated_tokens
+FROM dev_agentprof_skills
+ORDER BY estimated_tokens DESC, ts, event_id
+LIMIT 50;
 ```
 
 The top 50 retained changes report signed deltas, category/change type, basis,

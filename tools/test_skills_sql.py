@@ -26,10 +26,7 @@ BINARY = os.environ.get("PERFETTO_TRACE_PROCESSOR")
 PACKAGE_ARG = f"{STDLIB_PKG_DIR}@dev.agentprof"
 PYTORCH_PACKAGE_ARG = f"{PYTORCH_STDLIB_PKG_DIR}@org.pytorch"
 
-_QUERY_BLOCK_RE = re.compile(
-    r'trace_processor\s+query\s+--remote\s+SESSION\s+"([^"]+)"',
-    re.MULTILINE,
-)
+_QUERY_BLOCK_RE = re.compile(r"^```sql\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 
 
 def extract_workflow_queries(directory=WORKFLOWS_DIR):
@@ -367,6 +364,14 @@ class SkillsSqlTest(unittest.TestCase):
 
 
 class ModuleStructureTest(unittest.TestCase):
+    def test_each_workflow_has_sql_for_the_host_to_run(self):
+        for directory in (WORKFLOWS_DIR, PYTORCH_WORKFLOWS_DIR):
+            for page in sorted(directory.glob("*.md")):
+                with self.subTest(page=page.name):
+                    text = page.read_text()
+                    self.assertNotRegex(text, r"trace_processor\s+(?:query|server)\b")
+                    self.assertRegex(text, _QUERY_BLOCK_RE)
+
     def test_turns_module_preserves_index_hints(self):
         turns_sql = (STDLIB_PKG_DIR / "turns.sql").read_text()
         hints = re.findall(r"\bINDEXED BY (\w+)", turns_sql)

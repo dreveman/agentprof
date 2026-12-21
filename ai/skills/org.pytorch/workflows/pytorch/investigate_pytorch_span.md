@@ -7,20 +7,7 @@ Use this workflow as the entry point for analyzing any PyTorch Profiler
 (`kineto`) or `PyTorch Workload` (`workload.pftrace`) trace, optionally merged
 with a device hardware counter trace (`gpu_counters.pftrace`).
 
-If the trace is not already loaded, follow
-[querying.md]($SKILL_ROOT/infra-references/querying.md) first and start the warm
-session with the `org.pytorch` PerfettoSQL package registered:
-
-```bash
-trace_processor server unix --name SESSION --daemonize \
-  --add-sql-package $SKILL_ROOT/workflows/pytorch/stdlib/org/pytorch@org.pytorch \
-  TRACE_FILE
-```
-
-*(If your `trace_processor` build already embeds `org.pytorch.*`, omit
-`--add-sql-package`; to test local module edits on an embedded binary, pass
-`--dev --override-sql-package`.)* Use the trace session identifier in place of
-`SESSION` below.
+These queries use the `org.pytorch` PerfettoSQL package.
 
 ## 1. Inventory captured profiler spans and summary statistics
 
@@ -29,16 +16,14 @@ recording spans, rank counts, slice/kernel totals, collection coverage counts,
 and `ProfilerStep#N` markers (mirrors the **Summary — What happened in this
 recording?** card and **Steps** tab in the PyTorch Profiler view):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.spans;
-  INCLUDE PERFETTO MODULE org.pytorch.steps;
-  SELECT s.*, st.*
-  FROM org_pytorch_spans AS s
-  JOIN org_pytorch_span_stats AS st USING (span_id)
-  ORDER BY s.ts, s.span_id;
-  SELECT * FROM org_pytorch_step_markers ORDER BY span_id, ts, id;
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.spans;
+INCLUDE PERFETTO MODULE org.pytorch.steps;
+SELECT s.*, st.*
+FROM org_pytorch_spans AS s
+JOIN org_pytorch_span_stats AS st USING (span_id)
+ORDER BY s.ts, s.span_id;
+SELECT * FROM org_pytorch_step_markers ORDER BY span_id, ts, id;
 ```
 
 Inspect each row:
@@ -60,13 +45,11 @@ Inspect each row:
 To inspect multi-file trace archive members (`.tar`/`.zip` bundles), per-span
 processes, and recorded `distributedInfo` metadata payloads:
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.spans;
-  SELECT * FROM org_pytorch_trace_files;
-  SELECT * FROM org_pytorch_span_processes ORDER BY span_id, upid;
-  SELECT * FROM org_pytorch_distributed_info;
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.spans;
+SELECT * FROM org_pytorch_trace_files;
+SELECT * FROM org_pytorch_span_processes ORDER BY span_id, upid;
+SELECT * FROM org_pytorch_distributed_info;
 ```
 
 If no rows are returned from `org_pytorch_spans`, the trace contains no
@@ -79,11 +62,9 @@ Load `org.pytorch.workload` to query `org_pytorch_workload_metrics` matched from
 the `PyTorch Workload -> Spans -> PyTorch Workload` track (mirrors the
 **Workload** tab):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.workload;
-  SELECT * FROM org_pytorch_workload_metrics ORDER BY span_id;
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.workload;
+SELECT * FROM org_pytorch_workload_metrics ORDER BY span_id;
 ```
 
 Polarity rules for interpreting changes across spans:
