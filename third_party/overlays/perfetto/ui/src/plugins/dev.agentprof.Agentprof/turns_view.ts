@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import m from "mithril";
+import {spanAcceleratorPresentation} from "../org.pytorch.PyTorchProfiler";
 import {disclosureRow, disclosureToggle, keepDisclosureKeysLocal} from "../../core/embedder/agentprof_disclosure";
 import {Button, ButtonVariant} from "../../widgets/button";
 import type {Trace} from "../../public/trace";
@@ -115,6 +116,17 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       const expandable = model && event.inference_steps != null;
       const steps = number(event.inference_steps);
       const badge = `SGLang · ${steps} ${steps === 1 ? "step" : "steps"}`;
+      const hardware = expandable ? spanAcceleratorPresentation({
+        acceleratorLabels: JSON.parse(text(event.inference_devices) || "[]"),
+      }) : undefined;
+      const prefill = number(event.inference_prefill);
+      const decode = number(event.inference_decode);
+      const other = steps - prefill - decode;
+      const captured = [
+        prefill > 0 && `${prefill} prefill`,
+        decode > 0 && `${decode} decode`,
+        other > 0 && `${other} other`,
+      ].filter(Boolean).join(" · ");
       const open = expandable && this.expandedResponses.has(responseId);
       const toggle = () => {
         if (open) this.expandedResponses.delete(responseId);
@@ -171,7 +183,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       return m.fragment({key: responseId}, [
         m(
           ".ap-turn-event",
-          expandable ? disclosureRow(open, toggle) : {},
+          expandable ? {...disclosureRow(open, toggle), className: "ap-turn-event--inference"} : {},
           m(
             ".ap-turn-event-label",
             {
@@ -209,6 +221,14 @@ export class TurnsView implements m.ClassComponent<Attrs> {
                 {title: description},
                 description.replace(/\s+/g, " ").slice(0, 240),
               ),
+            expandable && m(".ap-response-inference",
+              hardware?.hardwareText && m("span.ap-response-device", hardware.icons, hardware.hardwareText),
+              captured && m("span", {title: "Captured inference steps"}, captured),
+              event.inference_prompt_tokens != null &&
+                m("span", `${number(event.inference_prompt_tokens).toLocaleString()} server prompt tokens`),
+              event.inference_completion_tokens != null &&
+                m("span", `${number(event.inference_completion_tokens).toLocaleString()} server completion tokens`),
+            ),
             number(event.is_error) !== 0 && m("span.ap-turn-badge", "Error"),
             text(event.child_session).length > 0 &&
               m(

@@ -1440,6 +1440,13 @@ try {
   assert.equal(await page.locator('.ap-turn-event[data-row-action]').count(), 1);
   assert.equal(await model.getAttribute('aria-expanded'), 'false');
   const responseRow = page.locator('.ap-turn-event[data-row-action]');
+  const inferencePreview = responseRow.locator('.ap-response-inference');
+  await inferencePreview.locator('[data-vendor="nvidia"] svg').waitFor();
+  await inferencePreview.getByText('NVIDIA GeForce RTX 4070', {exact: true}).waitFor();
+  await inferencePreview.getByText('1 prefill · 3 decode', {exact: true}).waitFor();
+  await inferencePreview.getByText('744 server prompt tokens', {exact: true}).waitFor();
+  await inferencePreview.getByText('3 server completion tokens', {exact: true}).waitFor();
+  assert.equal(await page.locator('.ap-response-inference').count(), 1);
   await checkDisclosure(responseRow);
   await page.getByText('SGLang · 4 steps', {exact: true}).click();
   await page.getByRole('button', {name: 'Model response, SGLang · 4 steps', expanded: true}).waitFor();

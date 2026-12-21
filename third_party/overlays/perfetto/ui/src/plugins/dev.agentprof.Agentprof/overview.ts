@@ -583,10 +583,19 @@ export class Overview implements m.ClassComponent<Attrs> {
           if (!number(events[0]?.has_inference)) return events;
           // Keep turn navigation available even if optional server data fails.
           const matches = await this.readRows(turnInferenceQuery(id)).catch(() => []);
-          const steps = new Map(matches.map(row => [number(row.message_id), row.recorded_steps]));
+          const byResponse = new Map(matches.map(row => [number(row.message_id), row]));
           for (const event of events) {
-            const count = steps.get(number(event.id));
-            if (count !== undefined) event.inference_steps = count;
+            const match = byResponse.get(number(event.id));
+            if (!match) continue;
+            event.inference_steps = match.recorded_steps ?? null;
+            event.inference_prefill = match.prefill_steps ?? null;
+            event.inference_decode = match.decode_steps ?? null;
+            event.inference_prompt_tokens = match.prompt_tokens ?? null;
+            event.inference_completion_tokens = match.completion_tokens ?? null;
+            const ids = new Set(value(match.span_ids).split(',').map(Number));
+            const labels = this.linkedSpans.filter(({span}) => ids.has(span.id))
+              .flatMap(({span}) => span.acceleratorLabels ?? []);
+            event.inference_devices = JSON.stringify([...new Set(labels)]);
           }
           return events;
         },

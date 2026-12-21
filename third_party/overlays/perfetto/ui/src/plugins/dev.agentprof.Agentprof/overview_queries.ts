@@ -92,12 +92,18 @@ export function turnEventsQuery(promptId: number): string {
 export function turnInferenceQuery(promptId: number): string {
   validId(promptId);
   return `INCLUDE PERFETTO MODULE dev.agentprof.inference;
-    SELECT c.message_id, count(s.forward_id) AS recorded_steps
+    INCLUDE PERFETTO MODULE org.pytorch.spans;
+    SELECT c.message_id, count(DISTINCT s.forward_id) AS recorded_steps,
+      count(DISTINCT CASE WHEN s.stage = 'EXTEND' THEN s.forward_id END) AS prefill_steps,
+      count(DISTINCT CASE WHEN s.stage = 'DECODE' THEN s.forward_id END) AS decode_steps,
+      r.prompt_tokens, r.completion_tokens, group_concat(DISTINCT cpu.span_id) AS span_ids
     FROM dev_agentprof_turn_events e
     JOIN dev_agentprof_inference_calls c ON c.message_id = e.id
+    LEFT JOIN dev_agentprof_inference_requests r USING (file_id, rid)
     LEFT JOIN dev_agentprof_inference_steps s USING (file_id, rid)
+    LEFT JOIN _org_pytorch_cpu_slices cpu ON cpu.id = s.step_id
     WHERE e.prompt_id = ${promptId} AND c.rid IS NOT NULL
-    GROUP BY c.message_id`;
+    GROUP BY c.message_id, r.prompt_tokens, r.completion_tokens`;
 }
 
 // A PyTorch span belongs to an agent profile only through an identified

@@ -139,6 +139,28 @@
     align-items: center;
     min-width: 0;
   }
+  .ap-turn-event--inference {
+    padding-block: 8px;
+    border-radius: 4px;
+    border-bottom: 1px solid var(--pf-color-border);
+  }
+  .ap-response-inference {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 6px;
+    color: var(--pf-color-text-muted);
+    font-size: var(--pf-font-size-s);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .ap-response-device {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--pf-color-text);
+  }
   .ap-inference {
     cursor: auto;
     grid-column: 1 / -1;
