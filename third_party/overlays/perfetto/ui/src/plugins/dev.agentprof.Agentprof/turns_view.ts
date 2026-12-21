@@ -196,7 +196,9 @@ export class TurnsView implements m.ClassComponent<Attrs> {
               disclosureToggle(open, `${label}, ${badge}`, toggle, {
                 label, className: "ap-turn-event-link",
               }),
-              m("span.ap-response-engine", badge),
+              m("span.ap-response-engine", {title: hardware?.hardwareText},
+                hardware?.icons, m("span", badge),
+              ),
               m(Button, {
                 icon: "open_in_new",
                 compact: true,
@@ -215,19 +217,18 @@ export class TurnsView implements m.ClassComponent<Attrs> {
               title: `Open ${label} in timeline`,
               onclick: () => this.select(trace, responseId),
             }),
-            description &&
-              m(
-                "span.ap-turn-description",
-                {title: description},
-                description.replace(/\s+/g, " ").slice(0, 240),
-              ),
-            expandable && m(".ap-response-inference",
-              hardware?.hardwareText && m("span.ap-response-device", hardware.icons, hardware.hardwareText),
+            expandable ? m(".ap-response-inference",
+              description && m("span", {title: "Reported by the agent harness"}, description),
               captured && m("span", {title: "Captured inference steps"}, captured),
-              event.inference_prompt_tokens != null &&
-                m("span", `${number(event.inference_prompt_tokens).toLocaleString()} server prompt tokens`),
-              event.inference_completion_tokens != null &&
-                m("span", `${number(event.inference_completion_tokens).toLocaleString()} server completion tokens`),
+              (event.inference_prompt_tokens != null || event.inference_completion_tokens != null) &&
+                m("span", {title: "Server-reported prompt and completion tokens"},
+                  `Server: ${event.inference_prompt_tokens == null ? "—" : number(event.inference_prompt_tokens).toLocaleString()} in / ` +
+                  `${event.inference_completion_tokens == null ? "—" : number(event.inference_completion_tokens).toLocaleString()} out`,
+                ),
+            ) : description && m(
+              "span.ap-turn-description",
+              {title: description},
+              description.replace(/\s+/g, " ").slice(0, 240),
             ),
             number(event.is_error) !== 0 && m("span.ap-turn-badge", "Error"),
             text(event.child_session).length > 0 &&
