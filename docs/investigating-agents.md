@@ -18,7 +18,7 @@ each measured interval once. It excludes unfinished tools and missing message
 durations. Uncovered time is not classified as waiting. Combined timing and
 concurrency are unavailable when clock conversion errors are reported. Token
 sums include reported values only; usage coverage counts expose missing values.
-Response summaries group by provider and model. Singular model wording appears
+The **Summary** tab groups model responses by provider and model. Singular model wording appears
 only for one captured session with one known model; model changes and unknown
 metadata use neutral headings. Aggregate charts state their session scope.
 
@@ -75,7 +75,7 @@ in it. If several windows are linked, use **Profiling window** to switch
 between them. A recording loaded alongside an agent with no matching request
 does not contribute tabs to that agent.
 
-In **Turns → Recorded turns**, expand a turn. A chevron and an **SGLang** badge
+In **Turns**, expand a turn. A chevron and an **SGLang** badge
 show which **Model response** rows have an unambiguous server match and how
 many steps were captured. Expand a marked row to see server token counts,
 the match method and recorded steps. Unmatched responses link to the timeline.

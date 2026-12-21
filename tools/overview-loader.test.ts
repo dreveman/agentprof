@@ -219,7 +219,8 @@ test('failed setup can retry once and remains reusable across Overview remounts'
   expect(starts).toBe(2);
   expect(loader.data.turns?.rows).toEqual(['turns']);
   expect(loader.data.turn_unassigned?.rows).toEqual(['turn_unassigned']);
-  expect(requested.filter(key => key === 'models')).toHaveLength(1);
+  expect(requested).not.toContain('models');
+  expect(requested.filter(key => key === 'responses')).toHaveLength(1);
   loader.dispose();
   const remounted = new OverviewLoader(query, () => {});
   remounted.open('Turns'); await turn();

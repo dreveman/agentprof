@@ -332,7 +332,7 @@ try {
   for (const width of [390, 1201, 1440]) {
     await page.setViewportSize({width, height: 1000});
     for (const [tab, heading] of [
-      ['Turns', 'Recorded turns'],
+      ['Turns', 'Turns'],
       ['Tools', 'Tool summary'],
       ['Sessions', 'Captured sessions'],
     ]) {
@@ -699,7 +699,9 @@ try {
   assert.equal(await incompleteFact.locator('.ap-session-fact__value').textContent(), '2');
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Turns', {exact: true}).click();
-  await page.getByRole('heading', {name: 'Recorded turns', exact: true}).waitFor();
+  await page.locator('.ap-content > .ap-turns > .ap-turn').first().waitFor();
+  assert.equal(await page.locator('.ap-content .ap-card').count(), 0,
+    'Turn list renders directly in the tab without additional summary cards');
   await page.getByRole('button', {name: /^Expand turn /}).first().click();
   await page.locator('.ap-turn-event-link').first().click();
   await page.getByText('pi-example 1001', {exact: true}).waitFor();

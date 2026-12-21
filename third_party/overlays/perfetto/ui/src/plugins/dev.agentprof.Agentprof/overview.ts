@@ -1377,7 +1377,9 @@ export class Overview implements m.ClassComponent<Attrs> {
     const profilerActive = !customTab && PROFILER_TABS.some(([tab]) => tab === this.tab);
     const builtinContent = profilerActive ? undefined : m('.ap-content',
         m('h1', this.tab === 'Summary' ? 'What your trace says about agent activity' : this.tab),
-        m('p.ap-intro', 'Explore the recorded work, then follow an operation into the timeline.'),
+        this.tab === 'Turns'
+          ? (this.data.turns?.rows?.length ?? 0) > 0 && m('p.ap-intro', 'Expand a turn to inspect model responses and tool calls.')
+          : m('p.ap-intro', 'Explore the recorded work, then follow an operation into the timeline.'),
         this.profilesError && m('.ap-error', {role: 'alert'}, `Could not list profiles: ${this.profilesError}`),
         this.tab === 'Summary' ? [
           inference && m('.ap-inference-banner',
@@ -1503,7 +1505,7 @@ export class Overview implements m.ClassComponent<Attrs> {
           this.card('What filled the context?', 'Combined composition from each session’s latest recorded breakdown.',
             this.section('context_latest', rows => contextSummary(
               rows, comparingProfile ? baselineData?.context_latest?.rows : undefined, this.deltaMode), true), 'Context'),
-          this.card(singleModel ? 'How responsive was the model?' : 'How responsive were model responses?', `Responses grouped by provider and model across ${scope}. First content is measured from message start and may include thinking or tool-call content.`, models(), 'Turns'),
+          this.card(singleModel ? 'How responsive was the model?' : 'How responsive were model responses?', `Responses grouped by provider and model across ${scope}. Token totals include reported usage only. First content is measured from message start and may include thinking or tool calls; it is not provider-measured time to first token.`, models(), 'Turns'),
           this.card('Which tools took the most time?', `Completed tool work across ${scope}. Work can overlap; its sum is not elapsed wall time.`, tools(), 'Tools'),
           this.card('Was work happening in parallel?', `Concurrency of completed tools across ${scope}, over their measured active time.`,
             this.section('activity', ([a]) => !a ? null : !aligned ? answer('Combined concurrency is unavailable because clock conversion errors were reported.') : [
@@ -1563,18 +1565,16 @@ export class Overview implements m.ClassComponent<Attrs> {
             m('p.ap-muted', 'Approval waits, queue delays, retries, and full child execution are not yet summarized. Absence of capture counters does not establish a clean capture.'),
           ]),
         ] : this.tab === 'Turns' ? [
-          this.card('Recorded turns', 'One user interaction with its model responses and tool work. Expand a turn for a simplified timeline. Unattributed time is not assumed waiting.',
-            this.section('turns', rows => {
-              const systemByPrompt = hasSystemData && this.data.system_turns?.rows
-                ? new Map(this.data.system_turns.rows.map(r => [number(r.prompt_id), r]))
-                : undefined;
-              return rows.length > 0 && this.loader ?
-                m(TurnsView, {trace, rows, read: (sql: string) => this.readRows(sql), loader: this.loader, clockAligned: aligned, systemByPrompt}) :
-                m('p.ap-muted', 'No prompt-level interaction boundaries were retained. Recorded model responses and the full timeline remain available.');
-            }, true)),
+          this.section('turns', rows => {
+            if (!rows.length || !this.loader) return undefined;
+            const systemByPrompt = hasSystemData && this.data.system_turns?.rows
+              ? new Map(this.data.system_turns.rows.map(r => [number(r.prompt_id), r]))
+              : undefined;
+            return m(TurnsView, {trace, rows, read: (sql: string) => this.readRows(sql),
+              loader: this.loader, clockAligned: aligned, systemByPrompt});
+          }, true),
           this.section('turn_unassigned', ([row]) => row && number(row.events) > 0 &&
             m('p.ap-muted', `${value(row.events)} operations could not be attributed unambiguously to a turn. Inspect them in the full timeline.`)),
-          this.card('Model responses by provider and model', `Responses across ${scope}. Token sums cover reported values only. Coverage counts show responses with usage. First content is measured from message start and may include thinking or tool-call content; it is not provider-measured time to first token.`, models()),
           this.data.turns?.rows?.length === 0 && this.card('Recorded model responses', 'First 200 responses; no user-turn boundaries are available in this recording.',
             m('.ap-recorded-responses', this.section('responses', rows => this.table(rows,
               [['session', 'Session'], ['model', 'Model'], ['first_content_ms', 'First content'],

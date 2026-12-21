@@ -66,7 +66,7 @@ the grid, block dimensions, and register use.
 
 ### More examples of performance evidence
 
-**What happened after the prompt?** Expand a turn in **Recorded turns** to see
+**What happened after the prompt?** Expand a turn in **Turns** to see
 how model responses and tool calls fit together on a simplified timeline.
 
 ![Expanded Claude Code turn showing model responses and tool calls on a timeline](docs/images/recorded-turns.png)
