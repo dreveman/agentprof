@@ -45,15 +45,23 @@ matches an eager inference recording with one prefill step and three decode step
 
 In **Turns**, expand the turn, select **Inference** under the first response,
 then open **Stage breakdown** under **Prefill (EXTEND) #9**. Expand
-**Attention → radix_attention → Layer 0** to inspect the six GPU kernel
-launches behind that layer. Select a kernel to explore its launch instances.
+**Dense FFN → gate_up_proj → Layer 0**. The two Marlin kernels in this
+layer account for 2.933 ms of summed GPU work. The longer launch took 2.733 ms.
 
-![Gemma prefill expanded from attention through radix_attention and layer 0 to GPU kernels](docs/images/pi-gemma-inference.png)
+![Gemma prefill expanded through Dense FFN, gate_up_proj and layer 0 to two Marlin kernels](docs/images/pi-gemma-inference.png)
 
-Compare that with **DECODE #10**. Attention accounts for 24.91 ms of summed
-GPU work during prefill and 0.86 ms in this decode step. These are sums of
-kernel durations, not elapsed time. Expand **Unattributed** to see which
-kernels the trace could not link to a specific stage.
+**Where should we investigate first?** Across all 48 layers, `gate_up_proj`
+accounts for 141.4 ms, or 45.3% of the prefill step’s summed GPU work.
+That makes it worth investigating, but kernel durations can overlap. Check
+the timeline before translating that share into potential latency savings.
+
+**Verify the same launch in the full recording.** Stay in this agent profile
+and select **Accelerator**. Expand **Device kernels**, the top Marlin kernel,
+and **Launch instances**. The 2.733 ms execution from layer 0 is launch **#3**
+in this kernel’s list. Expand it and open **Launch Statistics** to inspect
+the grid, block dimensions, and register use.
+
+![NVIDIA GeForce RTX 4070 accelerator card showing Marlin launch #3 and its expanded Launch Statistics](docs/images/sglang-kernels.png)
 
 ### More examples of performance evidence
 
@@ -76,18 +84,8 @@ call, check whether it delays the next batch or runs alongside GPU work.
 
 ![Expanded recording timeline showing SGLang scheduler calls and CUDA graph replays alongside GPU activity](docs/images/pytorch-overview.png)
 
-**Which kernel is worth investigating first?** On this RTX 4070, one Marlin
-kernel accounts for 71.2% of total kernel time across 768 launches. The mean
-of 65.85 µs hides a wide range: launch #2 took 19.42 µs and #3 took 140.1 µs.
-Follow each launch into the timeline to see what work it was doing.
-
-![NVIDIA GeForce RTX 4070 accelerator overview with the Marlin kernel, launch #3, and its Launch Statistics expanded](docs/images/sglang-kernels.png)
-
-To follow along in the [UI](https://ui.agentprof.dev/), choose **More options →
-Open inference serving example**. In **Summary**, select **Show 8 functions**.
-In **Accelerator**, expand **Device kernels**, the top Marlin kernel, and
-**Launch instances**. Expand launch **#3** and open **Launch Statistics** to
-see its grid dimensions, block size, and register use.
+To explore this separate CUDA graph recording, choose **More options →
+Open inference serving example** and select **Show 8 functions** in **Summary**.
 
 ## Explore a recording
 

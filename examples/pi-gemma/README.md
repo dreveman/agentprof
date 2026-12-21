@@ -5,20 +5,19 @@ Choose **More options → Open end-to-end inference example**, or open
 
 1. Expand the recorded turn. Pi makes two model calls with a tool call in
    between. Only the first response has matching server data.
-2. Select **Inference** below the first response. SGLang reports 743 prompt
-   tokens and three completion tokens. The capture contains a prefill step
+2. Select **Inference** below the first response. SGLang reports 744 prompt
+   tokens and three completion tokens. The capture contains one prefill step
    (forward 9, recorded as `EXTEND`) and three decode steps (10–12).
-3. In **Prefill (EXTEND) #9**, expand **Stage breakdown → Attention →
-   radix_attention → Layer 0**. Six launches across four kernel types are
-   linked to that layer. Expand a kernel to inspect individual launches.
-4. Compare **DECODE #10** with prefill. The same attention operation has
-   five launches in layer 0 during decode. Compare summed GPU work separately
-   from CPU annotation time; neither is end-to-end request latency.
-5. Expand **Unattributed → No enclosing stage or operation** to see kernels
-   launched outside recorded SGLang scopes.
-   This includes substantial Marlin work. Do not treat labeled rows as the
-   full cost of attention or feed-forward computation. **Accelerator** shows
-   the entire linked profiling window, including work outside these steps.
+3. In **Prefill (EXTEND) #9**, expand **Stage breakdown → Dense FFN →
+   gate_up_proj → Layer 0**. The two Marlin launches took 2.733 ms and
+   199.4 µs. Compare with **DECODE #10**, where this layer has one launch.
+4. Open **Accelerator** in the same profile, expand the top device kernel,
+   and inspect launch **#3**. This is the longer layer 0 launch, shown in
+   the context of all 192 launches of that kernel in the profiling window.
+5. Expand **Unattributed → No enclosing stage or operation** in the step
+   breakdown to see the remaining gaps. Across the four steps, 3,329 of
+   3,437 linked kernels have stage labels, covering 99.96% of their summed
+   GPU work. This percentage is not the share of end-to-end request latency.
 
 The [step-level SQL](../../ai/skills/dev.agentprof/workflows/agentprof/investigate_agent_run.md#inspect-one-sglang-step)
 uses the original stage values. This example has no CUDA graph replays.

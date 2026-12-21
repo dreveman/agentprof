@@ -161,11 +161,14 @@ export class StageTable implements m.ClassComponent<Attrs> {
     const replay = sum(measured.filter(r => Number(r.replay) === 1), 'kernels');
     const total = sum(measured, 'gpu_ns') ?? 0n;
     const attributed = sum(measured.filter(r => r.stage !== 'Unattributed'), 'gpu_ns') ?? 0n;
+    const coverage = total > 0n ? 100 * Number(attributed) / Number(total) : 0;
+    // A small unlabelled tail should not round up to complete attribution.
+    const coverageLabel = attributed < total && coverage >= 99.95 ? '>99.9' : coverage.toFixed(1);
     groups.delete('');
     return [
       m('.ap-stage-section', m('strong', 'Measured batch work'),
         m('p.ap-muted',
-          total > 0n && `Stage labels cover ${(100 * Number(attributed) / Number(total)).toFixed(1)}% of summed GPU work. `,
+          total > 0n && `Stage labels cover ${coverageLabel}% of summed GPU work. `,
           'GPU durations may overlap. CPU annotations count nested work once.'),
         replay !== undefined && replay > 0n && m('p.ap-muted', `${replay} of ${sum(measured, 'kernels')} linked kernels ran in graph replays. `,
           'The trace records their durations but does not link CUDA node IDs to stage labels. Expand Unattributed to inspect them.'),

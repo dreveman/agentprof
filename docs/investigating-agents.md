@@ -89,8 +89,8 @@ see recorded operations and layers where available.
   does not discard a known stage. Coverage is the fraction of summed GPU
   work with a stage, not the fraction of the whole request observed.
   In the [Pi/Gemma example](../examples/pi-gemma/README.md), expand the
-  first response, then **Prefill (EXTEND) #9 → Stage breakdown → Attention →
-  radix_attention → Layer 0** to see six launches across four kernel types.
+  first response, then **Prefill (EXTEND) #9 → Stage breakdown → Dense FFN →
+  gate_up_proj → Layer 0** to see two Marlin kernel launches.
 - **Graph definition** appears for graph replays with a recorded map. It
   counts labeled kernel nodes once per graph definition, not once per replay.
   Its bars show shares of nodes, **not time**. When capture indices cannot
@@ -103,7 +103,7 @@ the longest linked kernel in that step. **Launch** and **Kernel** select the
 corresponding CPU and GPU events in the timeline.
 
 For programmatic analysis or **More options → Query (SQL)**, use the [coverage query](../ai/skills/dev.agentprof/workflows/agentprof/investigate_agent_run.md#follow-a-model-call-into-sglang)
-to find a matched assistant message. Then replace `16360` below with its `message_id`:
+to find a matched assistant message. Then replace `18101` below with its `message_id`:
 
 ```sql
 INCLUDE PERFETTO MODULE dev.agentprof.inference;
@@ -112,7 +112,7 @@ SELECT s.forward_id, s.stage, s.batch_size, s.step_id, s.graph_key,
 FROM dev_agentprof_inference_calls c
 JOIN dev_agentprof_inference_steps s USING (file_id, rid)
 LEFT JOIN dev_agentprof_inference_kernels k USING (step_id)
-WHERE c.message_id = 16360
+WHERE c.message_id = 18101
 ORDER BY s.forward_id, k.ts LIMIT 100;
 ```
 

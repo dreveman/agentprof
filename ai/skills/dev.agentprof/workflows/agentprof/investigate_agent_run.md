@@ -185,7 +185,7 @@ trace_processor query --remote SESSION "
   WHERE s.forward_id = 9 AND EXISTS (
     SELECT 1 FROM dev_agentprof_inference_calls c
     JOIN dev_agentprof_inference_steps m USING (file_id, rid)
-    WHERE c.message_id = 16360 AND m.step_id = s.step_id
+    WHERE c.message_id = 18101 AND m.step_id = s.step_id
   ) ORDER BY b.summed_gpu_ns DESC;"
 ```
 

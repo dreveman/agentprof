@@ -1400,25 +1400,25 @@ try {
   const measured = step.locator('.ap-stage-section').first();
   await measured.getByText('Measured batch work', {exact: true}).waitFor();
   assert.equal(await step.locator('.ap-stage-graph').count(), 0);
-  for (const [label, count] of [['Attention', 336], ['Dense FFN', 96], ['LM head', 8], ['Unattributed', 606]]) {
+  for (const [label, count] of [['Attention', 624], ['Dense FFN', 384], ['LM head', 8], ['Unattributed', 30]]) {
     const row = measured.locator('.ap-stage-line').filter({has: page.getByText(label, {exact: true})});
     await row.getByText(String(count), {exact: true}).waitFor();
   }
-  await measured.getByText(/Stage labels cover 9\.3% of summed GPU work/).waitFor();
+  await measured.getByText(/Stage labels cover >99\.9% of summed GPU work/).waitFor();
   await measured.getByText('Unattributed', {exact: true}).click();
   await measured.getByText('No enclosing stage or operation', {exact: true}).click();
   await measured.locator('.pf-pytorch-kernel-row').first().waitFor();
   await measured.getByText('Unattributed', {exact: true}).click();
-  for (const label of ['Attention', 'radix_attention', 'Layer 0']) {
+  for (const label of ['Dense FFN', 'gate_up_proj', 'Layer 0']) {
     await measured.getByText(label, {exact: true}).click();
   }
   const groups = measured.locator('.pf-pytorch-kernel-row');
   await groups.first().waitFor();
-  assert.equal(await groups.count(), 4);
+  assert.equal(await groups.count(), 2);
   await groups.first().click();
   await measured.getByText('Show 1 launch', {exact: false}).first().click();
   await measured.getByText('Showing 1 of 1 recorded launch.', {exact: true}).waitFor();
-  await measured.getByText('Attention', {exact: true}).click();
+  await measured.getByText('Dense FFN', {exact: true}).click();
   const decode = page.locator('.ap-inference-step').nth(1);
   await decode.getByText('DECODE #10', {exact: true}).waitFor();
   await decode.getByRole('button', {name: 'Stage breakdown'}).click();

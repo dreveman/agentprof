@@ -112,10 +112,13 @@ class SkillsSqlTest(unittest.TestCase):
 
     def test_inference_launch_flows_on_real_sglang_trace(self):
         out = self.query("""
-          INCLUDE PERFETTO MODULE dev.agentprof.inference;
-          INCLUDE PERFETTO MODULE dev.agentprof.inference;
+          INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+          INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
           SELECT CASE WHEN (SELECT count(*) FROM dev_agentprof_inference_calls
                             WHERE match_status = 'unmatched') = 1
+            AND (SELECT count(stage) FROM dev_agentprof_stage_kernels) = 3329
+            AND (SELECT count(DISTINCT layer_id) FROM dev_agentprof_stage_kernels
+                 WHERE stage = 'dense_ffn' AND op = 'gate_up_proj') = 48
             AND count(DISTINCT message_id) = 1
             AND min(forward_id) = 9 AND max(forward_id) = 12
             AND count(DISTINCT step_id) = 4 AND count(*) = 3437
