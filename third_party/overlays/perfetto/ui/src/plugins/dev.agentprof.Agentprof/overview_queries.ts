@@ -87,6 +87,19 @@ export function turnEventsQuery(promptId: number): string {
     FROM dev_agentprof_turn_waterfall(${promptId}, ${TURN_EVENT_LIMIT})`;
 }
 
+// A trace-level metadata flag is only a cheap prefilter. Do not advertise a
+// drill-down unless this particular message has an unambiguous server match.
+export function turnInferenceQuery(promptId: number): string {
+  validId(promptId);
+  return `INCLUDE PERFETTO MODULE dev.agentprof.inference;
+    SELECT c.message_id, count(s.forward_id) AS recorded_steps
+    FROM dev_agentprof_turn_events e
+    JOIN dev_agentprof_inference_calls c ON c.message_id = e.id
+    LEFT JOIN dev_agentprof_inference_steps s USING (file_id, rid)
+    WHERE e.prompt_id = ${promptId} AND c.rid IS NOT NULL
+    GROUP BY c.message_id`;
+}
+
 // A PyTorch span belongs to an agent profile only through an identified
 // request and a unique step slice. Co-resident traces and time overlap alone
 // are not evidence. Roll child captures up to their selected root profile.

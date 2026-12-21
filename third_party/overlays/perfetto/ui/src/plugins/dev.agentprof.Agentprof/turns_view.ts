@@ -111,7 +111,9 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       const kind = text(event.kind);
       const model = kind === "assistant-message";
       const responseId = number(event.id);
-      const expandable = model && number(event.has_inference) > 0;
+      const expandable = model && event.inference_steps != null;
+      const steps = number(event.inference_steps);
+      const badge = `SGLang · ${steps} ${steps === 1 ? "step" : "steps"}`;
       const open = expandable && this.expandedResponses.has(responseId);
       const toggle = () => {
         if (open) this.expandedResponses.delete(responseId);
@@ -185,13 +187,15 @@ export class TurnsView implements m.ClassComponent<Attrs> {
           expandable ? m(".ap-response-actions",
             m(Button, {
               label,
-              "aria-label": label,
+              "aria-label": `${label}, ${badge}`,
+              title: open ? "Collapse model details" : "Expand model details",
               "aria-expanded": String(open),
               className: "ap-turn-event-link",
               icon: open ? "expand_less" : "expand_more",
               variant: ButtonVariant.Minimal,
               onclick: toggle,
             }),
+            m("span.ap-response-engine", badge),
             m(Button, {
               icon: "open_in_new",
               compact: true,

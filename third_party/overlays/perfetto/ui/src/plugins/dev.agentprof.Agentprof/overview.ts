@@ -27,6 +27,7 @@ import {
   PROFILES_QUERY,
   overviewQueryFor,
   turnEventsQuery,
+  turnInferenceQuery,
   LINKED_SPANS_QUERY,
   turnsPageQuery,
 } from './overview_queries';
@@ -571,7 +572,19 @@ export class Overview implements m.ClassComponent<Attrs> {
         if (key === 'turns' || key === 'turn_unassigned' || key === 'system_turns') await ensureTurns();
         return this.readRows(overviewQueryFor(key, profileId));
       }, () => m.redraw(), data, {
-        details: async id => {await ensureTurns(); return this.readRows(turnEventsQuery(id));},
+        details: async id => {
+          await ensureTurns();
+          const events = await this.readRows(turnEventsQuery(id));
+          if (!number(events[0]?.has_inference)) return events;
+          // Keep turn navigation available even if optional server data fails.
+          const matches = await this.readRows(turnInferenceQuery(id)).catch(() => []);
+          const steps = new Map(matches.map(row => [number(row.message_id), row.recorded_steps]));
+          for (const event of events) {
+            const count = steps.get(number(event.id));
+            if (count !== undefined) event.inference_steps = count;
+          }
+          return events;
+        },
         page: async offset => {await ensureTurns(); return this.readRows(turnsPageQuery(offset, profileId));},
       });
       entry = {loader, data};

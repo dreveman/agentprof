@@ -71,14 +71,10 @@ export class InferenceView implements m.ClassComponent<Attrs> {
       return 'Multiple possible request matches. No inference work attributed.';
     }
     return [
-      m('.ap-inference-summary',
-        m('strong', 'SGLang inference'),
-        m('span.ap-muted', `Matched by ${first.match_status === 'request_id' ? 'request' : 'response'} ID`),
-      ),
       m('.ap-inference-metrics',
         metric('Server prompt tokens', first.prompt_tokens),
         metric('Server completion tokens', first.completion_tokens),
-        metric('Recorded steps', first.total),
+        metric('Matched by', first.match_status === 'request_id' ? 'Request ID' : 'Response ID'),
       ),
       m('p.ap-muted', 'Only captured steps are shown. Kernel work belongs to the whole batch, not exclusively to this request.'),
       rows.filter(row => row.forward_id != null).map(row => {
@@ -113,7 +109,7 @@ export class InferenceView implements m.ClassComponent<Attrs> {
 
   view({attrs}: m.CVnode<Attrs>): m.Children {
     const total = Number(this.rows?.[0]?.total ?? 0);
-    return m('.ap-inference.ap-inference-body',
+    return m('.ap-inference', {className: 'stageStepId' in attrs.target ? 'ap-inference-body' : ''},
         this.failed ? m('span', {role: 'alert'}, 'Could not read inference data. ',
           m(Button, {label: 'Retry', onclick: () => void this.load(attrs, this.offset)}))
           : !this.rows ? m('span', {role: 'status'}, 'Reading inference data…')

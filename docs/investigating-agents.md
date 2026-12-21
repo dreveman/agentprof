@@ -70,9 +70,10 @@ in it. If several windows are linked, use **Profiling window** to switch
 between them. A recording loaded alongside an agent with no matching request
 does not contribute tabs to that agent.
 
-In **Turns → Recorded turns**, expand a turn, then expand **Model response**.
-When the trace contains SGLang request metadata, the row reveals the matching
-server token counts and recorded steps, or explains why no match was made.
+In **Turns → Recorded turns**, expand a turn. A chevron and an **SGLang** badge
+show which **Model response** rows have an unambiguous server match and how
+many steps were captured. Expand a marked row to see server token counts,
+the match method and recorded steps. Unmatched responses link to the timeline.
 The capture may cover only part of the request. Expand a **Prefill** or
 **Decode** row to see the breakdown directly. The timeline icon next to the
 response and the **CPU step** link select their respective trace events.

@@ -194,6 +194,15 @@
     gap: 4px 12px;
   }
   .ap-response-actions {gap: 4px;}
+  .ap-response-engine {
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--ap-turn-model) 10%, transparent);
+    color: var(--ap-turn-model);
+    font-size: var(--pf-font-size-s);
+    font-weight: 500;
+    white-space: nowrap;
+  }
   .ap-turn-event--expandable,
   .ap-inference-step > .ap-inference-summary:has(button) {
     cursor: pointer;
