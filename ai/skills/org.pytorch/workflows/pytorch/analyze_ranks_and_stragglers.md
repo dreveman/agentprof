@@ -13,25 +13,23 @@ compute vs. collective communication time across ranks. Start with
 Load `org.pytorch.ranks` and `org.pytorch.spans` (mirrors the **Is any of the
 ranks a straggler?** card on the Summary tab):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.spans;
-  INCLUDE PERFETTO MODULE org.pytorch.ranks;
-  SELECT
-    p.span_id,
-    p.upid,
-    p.pid,
-    p.process_label,
-    c.operator_calls,
-    c.step_count,
-    c.step_time,
-    c.cpu_start,
-    c.cpu_end
-  FROM org_pytorch_span_processes AS p
-  LEFT JOIN org_pytorch_rank_cpu_stats AS c
-    ON c.span_id = p.span_id AND c.upid = p.upid
-  ORDER BY p.span_id, p.upid;
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.spans;
+INCLUDE PERFETTO MODULE org.pytorch.ranks;
+SELECT
+  p.span_id,
+  p.upid,
+  p.pid,
+  p.process_label,
+  c.operator_calls,
+  c.step_count,
+  c.step_time,
+  c.cpu_start,
+  c.cpu_end
+FROM org_pytorch_span_processes AS p
+LEFT JOIN org_pytorch_rank_cpu_stats AS c
+  ON c.span_id = p.span_id AND c.upid = p.upid
+ORDER BY p.span_id, p.upid;
 ```
 
 - `process_label` is the rank that Kineto recorded for the process
@@ -51,37 +49,35 @@ trace_processor query --remote SESSION "
 Load `org.pytorch.accelerators` and `org.pytorch.kernels` to split the kernel
 time of each rank's device:
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.accelerators;
-  INCLUDE PERFETTO MODULE org.pytorch.kernels;
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.accelerators;
+INCLUDE PERFETTO MODULE org.pytorch.kernels;
+SELECT
+  span_id,
+  device_index,
+  sum(iif(is_collective, total, 0)) AS collective_kernel_time,
+  sum(iif(is_collective, 0, total)) AS compute_kernel_time
+FROM (
   SELECT
-    span_id,
-    device_index,
-    sum(iif(is_collective, total, 0)) AS collective_kernel_time,
-    sum(iif(is_collective, 0, total)) AS compute_kernel_time
-  FROM (
-    SELECT
-      d.span_id,
-      d.device_index,
-      k.total,
-      lower(replace(k.name, '_', '')) GLOB '*nccl*'
-      OR lower(replace(k.name, '_', '')) GLOB '*rccl*'
-      OR lower(replace(k.name, '_', '')) GLOB '*crossdevicereduce*'
-      OR lower(replace(k.name, '_', '')) GLOB '*allreduce*'
-      OR lower(replace(k.name, '_', '')) GLOB '*allgather*'
-      OR lower(replace(k.name, '_', '')) GLOB '*reducescatter*'
-      OR lower(replace(k.name, '_', '')) GLOB '*broadcast*'
-      OR lower(replace(k.name, '_', '')) GLOB '*alltoall*'
-      OR lower(replace(k.name, '_', '')) GLOB '*epdispatch*'
-      OR lower(replace(k.name, '_', '')) GLOB '*epcombine*' AS is_collective
-    FROM org_pytorch_accelerator_devices AS d
-    JOIN org_pytorch_kernels AS k
-      ON k.span_id = d.span_id AND k.ugpu = d.id
-  )
-  GROUP BY span_id, device_index
-  ORDER BY span_id, device_index;
-"
+    d.span_id,
+    d.device_index,
+    k.total,
+    lower(replace(k.name, '_', '')) GLOB '*nccl*'
+    OR lower(replace(k.name, '_', '')) GLOB '*rccl*'
+    OR lower(replace(k.name, '_', '')) GLOB '*crossdevicereduce*'
+    OR lower(replace(k.name, '_', '')) GLOB '*allreduce*'
+    OR lower(replace(k.name, '_', '')) GLOB '*allgather*'
+    OR lower(replace(k.name, '_', '')) GLOB '*reducescatter*'
+    OR lower(replace(k.name, '_', '')) GLOB '*broadcast*'
+    OR lower(replace(k.name, '_', '')) GLOB '*alltoall*'
+    OR lower(replace(k.name, '_', '')) GLOB '*epdispatch*'
+    OR lower(replace(k.name, '_', '')) GLOB '*epcombine*' AS is_collective
+  FROM org_pytorch_accelerator_devices AS d
+  JOIN org_pytorch_kernels AS k
+    ON k.span_id = d.span_id AND k.ugpu = d.id
+)
+GROUP BY span_id, device_index
+ORDER BY span_id, device_index;
 ```
 
 ## 2. Inspect per-rank step/phase intervals and 48-bin device activity
@@ -90,10 +86,8 @@ To inspect per-rank step and phase (`## forward ##`, `## backward ##`,
 `## optimizer ##`) intervals or 48-bin device activity windows (`busy_permille /
 10.0` % busy per bin):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.ranks;
-  SELECT * FROM org_pytorch_rank_step_spans ORDER BY span_id, upid, ts LIMIT 100;
-  SELECT * FROM org_pytorch_rank_activity_bins ORDER BY span_id, ugpu, bin LIMIT 200;
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.ranks;
+SELECT * FROM org_pytorch_rank_step_spans ORDER BY span_id, upid, ts LIMIT 100;
+SELECT * FROM org_pytorch_rank_activity_bins ORDER BY span_id, ugpu, bin LIMIT 200;
 ```

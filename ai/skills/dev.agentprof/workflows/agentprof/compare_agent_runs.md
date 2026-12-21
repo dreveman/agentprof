@@ -5,10 +5,10 @@ requires: [query]
 
 Use for before/after changes and comparisons across harnesses, models or workers
 (matching the neutral baseline-comparison rules of **Set as baseline** in the
-Agent Profiler UI). Start one warm session per trace (or pack multiple traces
-into a `.tar` bundle) using
+Agent Profiler UI). Compare captures in the same trace or archive. For separate
+traces, load each one and keep them loaded. Start with
 [investigate an agent run]($SKILL_ROOT/workflows/agentprof/investigate_agent_run.md).
-Capture IDs are local to each trace session.
+Capture IDs are local to each loaded trace.
 
 ## 1. Define an honest cohort
 
@@ -27,27 +27,25 @@ When comparing root sessions that spawned workers, keep per-capture metrics
 
 ## 2. Collect identical scorecards
 
-Query the inventory, occupancy, and model-cohort scorecards for each session:
+Run these queries on each loaded trace:
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.captures;
-  INCLUDE PERFETTO MODULE dev.agentprof.activity;
-  INCLUDE PERFETTO MODULE dev.agentprof.models;
-  INCLUDE PERFETTO MODULE dev.agentprof.context;
-  SELECT * FROM dev_agentprof_inventory LIMIT 100;
-  SELECT * FROM dev_agentprof_capture_occupancy LIMIT 100;
-  SELECT * FROM dev_agentprof_model_cohorts LIMIT 100;
-  SELECT
-    capture_id,
-    baseline_tokens,
-    baseline_categories,
-    peak_context,
-    context_window_tokens,
-    context_share
-  FROM dev_agentprof_context_summary
-  LIMIT 100;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.captures;
+INCLUDE PERFETTO MODULE dev.agentprof.activity;
+INCLUDE PERFETTO MODULE dev.agentprof.models;
+INCLUDE PERFETTO MODULE dev.agentprof.context;
+SELECT * FROM dev_agentprof_inventory LIMIT 100;
+SELECT * FROM dev_agentprof_capture_occupancy LIMIT 100;
+SELECT * FROM dev_agentprof_model_cohorts LIMIT 100;
+SELECT
+  capture_id,
+  baseline_tokens,
+  baseline_categories,
+  peak_context,
+  context_window_tokens,
+  context_share
+FROM dev_agentprof_context_summary
+LIMIT 100;
 ```
 
 Compare observed extent, prompt/response/tool counts, measured occupancy and

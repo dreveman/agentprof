@@ -10,7 +10,7 @@ import {isTarArchive, unpackTar} from './tar.ts';
 export function privacyFindings(text: string): string[] {
   const findings = new Set<string>();
   for (const match of text.matchAll(/[\w.+%-]+@([\w.-]+\.[a-zA-Z]{2,})/g)) {
-    if (!/^(?:example\.(?:com|org|net)|users\.noreply\.github\.com)$/.test(match[1]!)) {
+    if (!/^(?:example\.(?:com|org|net)|users\.noreply\.github\.com|dev\.agentprof|org\.pytorch)$/.test(match[1]!)) {
       findings.add('email address');
     }
   }

@@ -4,7 +4,7 @@ requires: [query]
 # Analyze AgentProf tools and delegation
 
 Use for slow tools, scripted calls, parallel work and child-agent relationships.
-First start the warm session and inspect capture scope using
+First check the capture scope with
 [investigate an agent run]($SKILL_ROOT/workflows/agentprof/investigate_agent_run.md).
 Filter with `WHERE capture_id IN (...)` when narrowing to specific captures.
 
@@ -14,30 +14,28 @@ Load `dev.agentprof.tools` to inspect aggregated operation work and the slowest 
 incomplete calls (mirrors the **Tools** tab and **Summary — Which tools took the
 most time?**):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.tools;
-  SELECT * FROM dev_agentprof_tool_summary LIMIT 100;
-  SELECT
-    s.id,
-    s.capture_id,
-    s.ts,
-    s.kind,
-    s.name,
-    CASE WHEN NOT s.incomplete AND s.dur >= 0 THEN s.dur / 1e6 END AS duration_ms,
-    s.incomplete,
-    s.is_error,
-    s.timing,
-    s.parent_call_id,
-    (
-      SELECT COUNT(DISTINCT c.id)
-      FROM dev_agentprof_script_children AS c
-      WHERE c.script_id = s.id
-    ) AS script_descendants
-  FROM dev_agentprof_tool_calls AS s
-  ORDER BY s.incomplete DESC, s.dur DESC, s.id
-  LIMIT 50;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.tools;
+SELECT * FROM dev_agentprof_tool_summary LIMIT 100;
+SELECT
+  s.id,
+  s.capture_id,
+  s.ts,
+  s.kind,
+  s.name,
+  CASE WHEN NOT s.incomplete AND s.dur >= 0 THEN s.dur / 1e6 END AS duration_ms,
+  s.incomplete,
+  s.is_error,
+  s.timing,
+  s.parent_call_id,
+  (
+    SELECT COUNT(DISTINCT c.id)
+    FROM dev_agentprof_script_children AS c
+    WHERE c.script_id = s.id
+  ) AS script_descendants
+FROM dev_agentprof_tool_calls AS s
+ORDER BY s.incomplete DESC, s.dur DESC, s.id
+LIMIT 50;
 ```
 
 `dev_agentprof_tool_summary` groups capture, operation kind/name and timing
@@ -67,23 +65,21 @@ still recorded observations.
 Load `dev.agentprof.sessions` to inspect resolved parent/subagent hierarchy
 bounds and recorded child-agent launch spans (mirrors the **Sessions** tab):
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE dev.agentprof.sessions;
-  SELECT * FROM dev_agentprof_delegation LIMIT 100;
-  SELECT * FROM dev_agentprof_delegation_flows LIMIT 100;
-  SELECT
-    id,
-    capture_id,
-    ts,
-    name,
-    incomplete,
-    launch_lifecycle_ms,
-    child_session,
-    child_role
-  FROM dev_agentprof_child_launches
-  LIMIT 100;
-"
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+SELECT * FROM dev_agentprof_delegation LIMIT 100;
+SELECT * FROM dev_agentprof_delegation_flows LIMIT 100;
+SELECT
+  id,
+  capture_id,
+  ts,
+  name,
+  incomplete,
+  launch_lifecycle_ms,
+  child_session,
+  child_role
+FROM dev_agentprof_child_launches
+LIMIT 100;
 ```
 
 `dev_agentprof_delegation` returns capture/root/parent IDs, subagent status,

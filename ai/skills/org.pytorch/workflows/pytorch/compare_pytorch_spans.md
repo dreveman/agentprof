@@ -11,30 +11,28 @@ same polarity rules as the PyTorch Profiler view's **Set as baseline** feature.
 
 Load `org.pytorch.spans`, `org.pytorch.workload`, and `org.pytorch.accelerators`:
 
-```bash
-trace_processor query --remote SESSION "
-  INCLUDE PERFETTO MODULE org.pytorch.spans;
-  INCLUDE PERFETTO MODULE org.pytorch.workload;
-  INCLUDE PERFETTO MODULE org.pytorch.accelerators;
-  SELECT
-    s.span_id,
-    s.name,
-    s.dur,
-    st.operator_calls,
-    st.kernel_count,
-    st.kernel_time,
-    w.duration_s,
-    w.output_token_throughput,
-    w.total_token_throughput,
-    w.request_throughput,
-    w.mean_ttft_ms,
-    w.mean_ttit_ms,
-    w.mean_e2e_latency_ms
-  FROM org_pytorch_spans AS s
-  JOIN org_pytorch_span_stats AS st USING (span_id)
-  LEFT JOIN org_pytorch_workload_metrics AS w USING (span_id)
-  ORDER BY s.ts, s.span_id;
-"
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.spans;
+INCLUDE PERFETTO MODULE org.pytorch.workload;
+INCLUDE PERFETTO MODULE org.pytorch.accelerators;
+SELECT
+  s.span_id,
+  s.name,
+  s.dur,
+  st.operator_calls,
+  st.kernel_count,
+  st.kernel_time,
+  w.duration_s,
+  w.output_token_throughput,
+  w.total_token_throughput,
+  w.request_throughput,
+  w.mean_ttft_ms,
+  w.mean_ttit_ms,
+  w.mean_e2e_latency_ms
+FROM org_pytorch_spans AS s
+JOIN org_pytorch_span_stats AS st USING (span_id)
+LEFT JOIN org_pytorch_workload_metrics AS w USING (span_id)
+ORDER BY s.ts, s.span_id;
 ```
 
 Polarity rules when computing deltas against a baseline span, rank, or kernel:
