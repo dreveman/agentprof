@@ -14,6 +14,7 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {actionRow, disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {Duration, Time} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import {Button, ButtonVariant} from '../../widgets/button';
@@ -467,9 +468,7 @@ export class MemoryTable implements m.ClassComponent<{
                 'tr.pf-pytorch-session-row',
                 {
                   key: pt.id,
-                  onclick: () => {
-                    this.selectedPointId = pt.id;
-                  },
+                  ...actionRow('select', () => {this.selectedPointId = pt.id;}),
                 },
                 m(
                   'td.pf-pytorch-session-name',
@@ -601,7 +600,6 @@ export class MemoryTable implements m.ClassComponent<{
       ['events', 'Allocation events'],
       ['allocated', 'Peak allocated'],
       ['reserved', 'Peak reserved'],
-      ['expand', ''],
     ];
 
     return m(
@@ -615,9 +613,6 @@ export class MemoryTable implements m.ClassComponent<{
           m(
             'tr',
             columns.map(([key, label]) => {
-              if (key === 'expand') {
-                return m('th', {'aria-label': 'Expand memory device'});
-              }
               const col = key as MemorySortColumn;
               const active = this.sortColumn === col;
               return m(
@@ -668,12 +663,13 @@ export class MemoryTable implements m.ClassComponent<{
                   className: isExpanded
                     ? 'pf-pytorch-session-row--expanded'
                     : undefined,
-                  onclick: toggle,
+                  ...disclosureRow(isExpanded, toggle),
                 },
                 m(
                   'td.pf-pytorch-session-name',
                   {'data-label': 'Tensor device'},
-                  label,
+                  disclosureToggle(isExpanded, (isExpanded ? 'Hide' : 'Show') + ' details for ' + label,
+                    toggle, {label}),
                 ),
                 m(
                   'td',
@@ -691,22 +687,6 @@ export class MemoryTable implements m.ClassComponent<{
                   memory.deviceType === 0
                     ? 'Not applicable'
                     : formatBytes(memory.peakReserved),
-                ),
-                m(
-                  'td',
-                  {'data-label': ''},
-                  m(Button, {
-                    'icon': isExpanded ? 'expand_less' : 'expand_more',
-                    'aria-label':
-                      (isExpanded ? 'Hide' : 'Show') + ' details for ' + label,
-                    'aria-expanded': String(isExpanded),
-                    'compact': true,
-                    'variant': ButtonVariant.Minimal,
-                    'onclick': (e: MouseEvent) => {
-                      e.stopPropagation();
-                      toggle();
-                    },
-                  }),
                 ),
               ),
               ...(isExpanded

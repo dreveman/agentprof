@@ -14,7 +14,7 @@
 // limitations under the License.
 
 import m from 'mithril';
-import {disclosureHeader} from '../../core/embedder/agentprof_disclosure';
+import {disclosureHeader, disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {Duration} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import {Button, ButtonVariant} from '../../widgets/button';
@@ -496,28 +496,15 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
         m('span', files[0] ?? trace.traceInfo.traceTitle),
       );
     }
+    const toggle = () => {this.bannerFilesExpanded = !this.bannerFilesExpanded;};
     return m(
       '.pf-pytorch-overview__banner.pf-pytorch-overview__banner--multi',
-      {
-        'role': 'button',
-        'tabindex': 0,
-        'aria-expanded': String(this.bannerFilesExpanded),
-        'aria-label': this.bannerFilesExpanded
-          ? 'Collapse trace files list'
-          : `Show all ${files.length} trace files`,
-        'onclick': () => {
-          this.bannerFilesExpanded = !this.bannerFilesExpanded;
-        },
-        'onkeydown': (e: KeyboardEvent) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            this.bannerFilesExpanded = !this.bannerFilesExpanded;
-          }
-        },
-      },
       m(
         '.pf-pytorch-overview__banner-row',
-        m(Icon, {icon: 'description'}),
+        disclosureRow(this.bannerFilesExpanded, toggle),
+        disclosureToggle(this.bannerFilesExpanded,
+          this.bannerFilesExpanded ? 'Collapse trace files list' : `Show all ${files.length} trace files`,
+          toggle),
         m('span.pf-pytorch-overview__banner-primary', files[0]),
         m(
           'span.pf-pytorch-overview__banner-count',
@@ -525,10 +512,6 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             ? `${files.length} files`
             : `+${files.length - 1} more`,
         ),
-        m(Icon, {
-          icon: this.bannerFilesExpanded ? 'expand_less' : 'expand_more',
-          className: 'pf-pytorch-overview__banner-chevron',
-        }),
       ),
       this.bannerFilesExpanded &&
         m(

@@ -1049,8 +1049,9 @@ try {
   await page.locator('.ap-script-expanded .ap-tool-description').first().waitFor();
   assert.deepEqual(await page.locator('.ap-script-expanded .ap-tool-description').allTextContents(),
     ['src/index.ts · offset 10 · limit 20', 'pi.on in src']);
-  await page.getByRole('button', {name: 'Expand script', exact: true}).last().click();
-  await page.getByText('No nested calls were recorded.', {exact: true}).waitFor();
+  const emptyScript = page.locator('.ap-script-row').last();
+  assert.equal(await emptyScript.locator('[aria-expanded]').count(), 0);
+  assert.equal(await emptyScript.getAttribute('data-row-action'), null);
   await page.locator('input.trace_file').setInputFiles(resolve('artifacts/examples/codex.pftrace'));
   await page.locator('.ap-banner').filter({hasText: 'codex.pftrace'}).waitFor({timeout: 60000});
   await waitForImportRoute();
@@ -1398,7 +1399,7 @@ try {
   const model = page.getByRole('button', {name: 'Model response, SGLang · 4 steps', exact: true});
   await model.waitFor();
   assert.equal(await page.locator('.ap-response-engine').count(), 1);
-  assert.equal(await page.locator('.ap-turn-event--expandable').count(), 1);
+  assert.equal(await page.locator('.ap-turn-event[data-row-action]').count(), 1);
   assert.equal(await model.getAttribute('aria-expanded'), 'false');
   await page.getByText('SGLang · 4 steps', {exact: true}).click();
   await page.getByRole('button', {name: 'Model response, SGLang · 4 steps', expanded: true}).waitFor();

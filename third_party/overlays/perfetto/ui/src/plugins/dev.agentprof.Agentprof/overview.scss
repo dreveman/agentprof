@@ -328,7 +328,7 @@
   .ap-session-summary .ap-window-cell {min-width: 0;}
   .ap-session-summary .ap-spark {width: 100%;}
   .ap-session-table {table-layout: fixed;}
-  .ap-session-table > thead > tr > th:nth-child(1) {width: 5%;}
+  .ap-session-table > thead > tr > th:nth-child(1) {width: 9%;}
   .ap-session-table > thead > tr > th:nth-child(2) {width: 13%;}
   .ap-session-table > thead > tr > th:nth-child(3) {width: 23%;}
   .ap-session-table > thead > tr > th:nth-child(4) {width: 12%;}
@@ -336,26 +336,17 @@
   .ap-session-table > thead > tr > th:nth-child(6) {width: 15%;}
   .ap-session-table > thead > tr > th:nth-child(7) {width: 5%;}
   .ap-session-table > thead > tr > th:nth-child(8) {width: 7%;}
-  .ap-session-table > thead > tr > th:nth-child(9), .ap-session-table > thead > tr > th:nth-child(10) {width: 4%;}
-  .ap-session-table--subagents > thead > tr > th:nth-child(1) {width: 5%;}
+  .ap-session-table > thead > tr > th:nth-child(9) {width: 4%;}
+  .ap-session-table--subagents > thead > tr > th:nth-child(1) {width: 13%;}
   .ap-session-table--subagents > thead > tr > th:nth-child(2) {width: 15%;}
   .ap-session-table--subagents > thead > tr > th:nth-child(3) {width: 32%;}
   .ap-session-table--subagents > thead > tr > th:nth-child(4) {width: 15%;}
   .ap-session-table--subagents > thead > tr > th:nth-child(5) {width: 18%;}
   .ap-session-table--subagents > thead > tr > th:nth-child(6) {width: 7%;}
-  .ap-session-table--subagents > thead > tr > th:nth-child(7) {width: 8%;}
   .ap-session-table > thead > tr > th:nth-child(2), .ap-session-table > tbody > .ap-session-row > td:nth-child(2),
   .ap-session-table > thead > tr > th:nth-child(3), .ap-session-table > tbody > .ap-session-row > td:nth-child(3),
   .ap-session-table--subagents > thead > tr > th:nth-child(4), .ap-session-table--subagents > tbody > .ap-session-row > td:nth-child(4) {text-align: left;}
-  .ap-session-table > tbody > .ap-session-row {cursor: pointer;}
-  .ap-session-table > tbody > .ap-session-row:hover {background: var(--pf-color-background-secondary);}
-  .ap-session-table > tbody > .ap-session-row--expanded {background: var(--pf-color-background-secondary);}
   .ap-session-table > tbody > .ap-session-expanded > td {padding: 12px 16px 18px; background: var(--pf-color-background-secondary); text-align: left;}
-  .ap-session-table > tbody > .ap-session-row--expanded:hover,
-  .ap-session-table--subagents > tbody > .ap-session-row:hover,
-  .ap-session-table--subagents > tbody > .ap-session-row--expanded,
-  .ap-session-table--subagents > tbody > .ap-session-expanded > td {background: color-mix(in srgb, var(--pf-color-background-secondary), var(--pf-color-text) 6%);}
-  .ap-session-table--subagents > tbody > .ap-session-row--expanded:hover {background: color-mix(in srgb, var(--pf-color-background-secondary), var(--pf-color-text) 12%);}
   .ap-session-table .ap-prompt-fallback {color: var(--pf-color-text);}
   .ap-session-table .ap-cellbar--stacked, .ap-session-table .ap-rate {margin-left: 0; width: 100%; min-width: 0; max-width: 140px;}
   .ap-session-table .ap-window-cell {min-width: 0;}
@@ -407,7 +398,6 @@
   .ap-model-provider {font-size: var(--pf-font-size-xs); color: var(--pf-color-text-muted);}
   .ap-session-labels {display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: var(--pf-font-size-xs); color: var(--pf-color-text-muted);}
   .ap-session-label {overflow-wrap: anywhere;}
-  .ap-script-row {cursor: pointer;}
   .ap-script-table {table-layout: fixed;}
   .ap-script-table > thead > tr > th:first-child {width: 32px;}
   .ap-script-table > thead > tr > th:nth-child(2) {width: 14%;}
@@ -415,7 +405,6 @@
   .ap-script-table > thead > tr > th:nth-child(6) {width: 10%;}
   .ap-script-table > thead > tr > th:nth-child(2), .ap-script-row > td:nth-child(2),
   .ap-script-table > thead > tr > th:nth-child(3), .ap-script-row > td:nth-child(3) {text-align: left;}
-  .ap-script-row:hover {background: var(--pf-color-background-secondary);}
   .ap-script-expanded > td {text-align: left;}
   .ap-invocation-table > thead > tr > th:first-child {width: 18%;}
   .ap-invocation-table > thead > tr > th:nth-child(2) {width: 46%;}
@@ -499,7 +488,8 @@
     .ap-session-table > tbody > .ap-session-row--expanded {border-bottom: 0; border-radius: 6px 6px 0 0;}
     .ap-session-table > tbody > .ap-session-row > td {display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; text-align: right;}
     .ap-session-table > tbody > .ap-session-row > td::before {content: attr(data-label); flex: 0 0 35%; color: var(--pf-color-text-muted); text-align: left; font-weight: 500;}
-    .ap-session-table > tbody > .ap-session-row > td:last-child::before {display: none;}
+    .ap-session-table > tbody > .ap-session-row > td:is(:first-child, [data-label=""])::before {display: none;}
+    .ap-session-table > tbody > .ap-session-row > td:first-child {justify-content: flex-start;}
     .ap-session-table > tbody > .ap-session-expanded {display: block; margin: -8px 0 8px;}
     .ap-session-table > tbody > .ap-session-expanded > td {display: block; width: 100%; min-width: 0; border: 1px solid var(--pf-color-border); border-top: 0; border-radius: 0 0 6px 6px;}
     .ap-session-table > tbody > .ap-session-row .ap-prompt-link {min-width: 0;}
@@ -578,9 +568,9 @@
   }
   .ap-context-table { width: 100%; table-layout: fixed; }
   .ap-context-table th:first-child { width: 40%; }
-  .ap-context-table td { overflow-wrap: anywhere; cursor: pointer; }
+  .ap-context-table td { overflow-wrap: anywhere; }
   .ap-context-table .pf-button { max-width: 100%; }
-  .ap-context-row--expanded, .ap-context-detail { background: color-mix(in srgb, currentColor 5%, transparent); }
+  .ap-context-detail { background: color-mix(in srgb, currentColor 5%, transparent); }
   .ap-context-row--expanded td { border-bottom: 0; }
   .ap-context-detail td { padding: 12px; cursor: default; }
 }

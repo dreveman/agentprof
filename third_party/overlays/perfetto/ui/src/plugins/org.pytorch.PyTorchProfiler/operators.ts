@@ -14,9 +14,10 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {actionRow, disclosureRow} from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
 import type {Trace} from '../../public/trace';
-import {Button, ButtonVariant} from '../../widgets/button';
+import {Button} from '../../widgets/button';
 import {KernelTable} from './kernels';
 import {navigate} from './navigation';
 import type {OperatorSummary} from './overview_data';
@@ -184,7 +185,6 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
       ...(hasKernels
         ? ([['kernels', 'Kernels']] as Array<[string, string]>)
         : []),
-      ['expand', ''],
     ];
     const sorted = this.sortOperators(operators);
     const focusedOutsideDefault =
@@ -211,13 +211,6 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
           m(
             'tr',
             columns.map(([key, label]) => {
-              if (key === 'expand') {
-                return m('th', {
-                  'aria-label': onInspect
-                    ? 'Inspect operator'
-                    : 'Expand operator',
-                });
-              }
               const col = key as OperatorSortColumn;
               const active = this.sortColumn === col;
               return m(
@@ -300,15 +293,21 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                   ]
                     .filter(Boolean)
                     .join(' '),
-                  'onclick': onInspect || canExpand ? activateRow : undefined,
+                  ...(canExpand ? disclosureRow(isExpanded, activateRow)
+                    : actionRow('navigate', openOperatorDetail)),
                 },
                 m(
                   'td.pf-pytorch-session-name.pf-pytorch-operator-row__name',
                   {'data-label': 'Operator'},
                   renderAggregateNameButton({
                     name: op.name,
-                    detailTitle: 'Inspect operator details: ' + op.name,
-                    onOpenDetail: openOperatorDetail,
+                    detailTitle: canExpand
+                      ? (isExpanded ? 'Hide' : 'Show') + ' details for ' + op.name
+                      : 'Inspect ' + op.name + ' in Operators',
+                    expanded: canExpand ? isExpanded : undefined,
+                    onOpenDetail: canExpand ? activateRow : openOperatorDetail,
+                    inspect: nested && canExpand ? openOperatorDetail : undefined,
+                    inspectTitle: 'Inspect ' + op.name + ' in Operators',
                   }),
                 ),
                 m(
@@ -354,37 +353,6 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                       ),
                     ]
                   : []),
-                m(
-                  'td',
-                  {'data-label': ''},
-                  (onInspect || canExpand) &&
-                    m(Button, {
-                      'icon': onInspect
-                        ? 'arrow_forward'
-                        : isExpanded
-                          ? 'expand_less'
-                          : 'expand_more',
-                      'aria-label': onInspect
-                        ? 'Inspect ' + op.name
-                        : (isExpanded ? 'Hide' : 'Show') +
-                          ' details for ' +
-                          op.name,
-                      'aria-expanded': onInspect
-                        ? undefined
-                        : String(isExpanded),
-                      'title': onInspect
-                        ? 'Inspect ' + op.name + ' in Operators'
-                        : (isExpanded ? 'Hide' : 'Show') +
-                          ' details for ' +
-                          op.name,
-                      'compact': true,
-                      'variant': ButtonVariant.Minimal,
-                      'onclick': (event: MouseEvent) => {
-                        event.stopPropagation();
-                        activateRow();
-                      },
-                    }),
-                ),
               ),
               ...(isExpanded
                 ? [

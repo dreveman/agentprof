@@ -14,6 +14,7 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {disclosureRow} from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import {Button, ButtonVariant} from '../../widgets/button';
@@ -288,7 +289,6 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
               name: displayName,
               icon: isStepMarker ? 'format_list_numbered' : 'segment',
               detailTitle: `${displayName}: ${Duration.humanise(step.duration)}`,
-              onOpenDetail: () => {},
               sampleId: step.id,
               sampleTs: step.ts,
               sampleDuration: step.duration,
@@ -352,7 +352,6 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
       ['collectiveTime', 'Collective kernels'],
       ['busy', 'Device busy'],
       ['window', 'Activity window'],
-      ['expand', ''],
     ];
 
     return m(
@@ -381,9 +380,6 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
           m(
             'tr',
             columns.map(([key, label]) => {
-              if (key === 'expand') {
-                return m('th', {'aria-label': 'Expand rank'});
-              }
               const col = key as RankSortColumn;
               const active = this.sortColumn === col;
               return m(
@@ -462,7 +458,7 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
                   ]
                     .filter(Boolean)
                     .join(' '),
-                  onclick: toggle,
+                  ...disclosureRow(isExpanded, toggle),
                 },
                 m(
                   'td.pf-pytorch-session-name.pf-pytorch-rank-row__name',
@@ -473,6 +469,7 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
                       trace,
                       name: `Rank ${r.rank}`,
                       detailTitle: `Inspect Rank ${r.rank} details`,
+                      expanded: isExpanded,
                       onOpenDetail: toggle,
                       sampleId: r.spanId,
                       sampleTs: r.activeStart,
@@ -564,22 +561,6 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
                   'td',
                   {'data-label': 'Activity window'},
                   renderActivityWindow(r.activeDuration, r.activityBins),
-                ),
-                m(
-                  'td',
-                  {'data-label': ''},
-                  m(Button, {
-                    'icon': isExpanded ? 'expand_less' : 'expand_more',
-                    'aria-label': `${isExpanded ? 'Hide' : 'Show'} details for Rank ${r.rank}`,
-                    'aria-expanded': String(isExpanded),
-                    'title': `${isExpanded ? 'Hide' : 'Show'} details for Rank ${r.rank}`,
-                    'compact': true,
-                    'variant': ButtonVariant.Minimal,
-                    'onclick': (e: MouseEvent) => {
-                      e.stopPropagation();
-                      toggle();
-                    },
-                  }),
                 ),
               ),
               ...(isExpanded

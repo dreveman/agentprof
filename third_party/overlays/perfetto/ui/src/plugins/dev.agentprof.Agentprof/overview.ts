@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import m from 'mithril';
+import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {Button, ButtonVariant} from '../../widgets/button';
 import PyTorchProfilerPlugin, {PyTorchOverview, type ProfilerSpan} from '../org.pytorch.PyTorchProfiler';
 import {Tabs} from '../../widgets/tabs';
@@ -344,7 +345,7 @@ function toolOutput(row: Row): m.Children {
   return [m('.ap-tool-description.ap-tool-description--arguments', {title: summary.title}, summary.text),
     truncated && m('span.ap-tool-output-cut', 'Truncated')];
 }
-function sessionName(row: Row, trace: Trace): m.Children {
+function sessionName(row: Row, trace: Trace, inDisclosure = false): m.Children {
   const name = sessionExcerpt(row.prompt_text, row.session);
   const labels = sessionLabels(row);
   const subtitle = labels.length > 0 && m('span.ap-session-labels',
@@ -352,8 +353,9 @@ function sessionName(row: Row, trace: Trace): m.Children {
   if (row.prompt_id === null || row.prompt_id === undefined) {
     return m('.ap-session-name', m('span.ap-prompt-fallback', name), subtitle);
   }
-  return m('.ap-session-name', m(Button, {
-    label: name, rightIcon: 'open_in_new', compact: true, shrink: true,
+  const timelineLink = m(Button, {
+    ...(inDisclosure ? {icon: 'open_in_new'} : {label: name, rightIcon: 'open_in_new', shrink: true}),
+    compact: true,
     variant: ButtonVariant.Minimal, className: 'ap-prompt-link',
     title: `Session ${value(row.session)} · Open the full recorded prompt in the timeline`,
     'aria-label': `Open prompt: ${name}`,
@@ -362,7 +364,10 @@ function sessionName(row: Row, trace: Trace): m.Children {
       navigate(trace, '/viewer');
       trace.selection.selectSqlEvent('slice', number(row.prompt_id), {scrollToSelection: true});
     },
-  }), subtitle);
+  });
+  return m('.ap-session-name', inDisclosure
+    ? m('.ap-disclosure-label', m('span.ap-prompt-fallback', name), timelineLink)
+    : timelineLink, subtitle);
 }
 function activitySeries(rows: Row[]): Map<number, (number | null)[]> {
   const byCapture = new Map<number, (number | null)[]>();
@@ -902,23 +907,23 @@ export class Overview implements m.ClassComponent<Attrs> {
         const id = number(row.id);
         const expanded = this.expandedScripts.has(id);
         const toggle = () => expanded ? this.expandedScripts.delete(id) : this.expandedScripts.add(id);
-        return [m('tr.ap-script-row', {onclick: toggle},
-          m('td', m(Button, {icon: expanded ? 'expand_more' : 'chevron_right',
-            'aria-label': `${expanded ? 'Collapse' : 'Expand'} script`, 'aria-expanded': expanded,
-            variant: ButtonVariant.Minimal, compact: true})),
-          m('td', {'data-label': 'Script'}, m(Button, {label: value(row.script), rightIcon: 'open_in_new', compact: true,
-            shrink: true, className: 'ap-table-link',
+        const canExpand = number(row.calls) > 0;
+        return [m('tr.ap-script-row', canExpand ? disclosureRow(expanded, toggle) : {},
+          m('td', canExpand && disclosureToggle(expanded, `${expanded ? 'Collapse' : 'Expand'} script`, toggle)),
+          m('td', {'data-label': 'Script'}, m('.ap-disclosure-label',
+            m('span.ap-disclosure-text', value(row.script)),
+            m(Button, {icon: 'open_in_new', compact: true, className: 'ap-table-link',
+            'aria-label': 'Open script in timeline',
             variant: ButtonVariant.Minimal, onclick: (event: MouseEvent) => {
               event.stopPropagation(); navigate(trace, '/viewer');
               trace.selection.selectSqlEvent('slice', id, {scrollToSelection: true});
-            }})),
+            }}))),
           m('td.ap-description-cell', {'data-label': 'Description'}, invocationDescription(row)),
           m('td', {'data-label': 'Wall time'}, duration(row.duration_ms)),
           m('td', {'data-label': 'Nested calls'}, value(row.calls)),
           m('td', {'data-label': 'Status'}, number(row.incomplete) ? 'Incomplete' :
             row.is_error === null ? 'Not recorded' : number(row.is_error) ? 'Error' : 'Complete')),
-          expanded && m('tr.ap-script-expanded', m('td', {colspan: 6}, number(row.calls) === 0 ?
-            m('p.ap-muted', 'No nested calls were recorded.') :
+          canExpand && expanded && m('tr.ap-script-expanded', m('td', {colspan: 6},
             this.table(children.filter(child => number(child.script_id) === id), [
               ['tool', 'Call'], ['description', 'Description'], ['duration_ms', 'Observed duration'], ['is_error', 'Error'],
               ['incomplete', 'Incomplete'],
@@ -1091,17 +1096,15 @@ export class Overview implements m.ClassComponent<Attrs> {
     const columns: [string, string][] = nested ? [
       ['harness', 'Agent'], ['model', 'Model'], ['prompt_text', 'Session'],
       ['role', 'Role'], ['duration_ms', 'Recorded window'], ['turns', 'Turns'],
-      ['expand', ''],
     ] : [
       ['harness', 'Agent'], ['model', 'Model'], ['prompt_text', 'Session'],
       ['tokens_per_s', 'Tokens/s'], ['context_share', 'Context usage'],
       ['duration_ms', 'Recorded window'], ['turns', 'Turns'],
-      ['subagents', 'Subagents'], ['baseline', ''], ['expand', ''],
+      ['subagents', 'Subagents'], ['baseline', ''],
     ];
     const ordered = this.sortedTableRows(rows, nested ? 'sessions-subagents' : 'sessions');
     return m('table.ap-session-table', {className: nested ? 'ap-session-table--subagents' : undefined},
       m('thead', m('tr', columns.map(([key, label]) =>
-        key === 'expand' ? m('th', {'aria-label': 'Expand session'}, label) :
         key === 'baseline' ? m('th', {'aria-label': 'Baseline'}, label) :
           this.sortableHeader(nested ? 'sessions-subagents' : 'sessions', key, label, ordered)))),
       m('tbody', ordered.flatMap(row => {
@@ -1115,9 +1118,13 @@ export class Overview implements m.ClassComponent<Attrs> {
           number(child.root_capture_id) === id && number(child.capture_id) !== id);
         const isBaseline = !nested && this.isBaseline(row);
         const cells = columns.map(([key, label]) => m('td', {'data-label': label},
-          [key === 'harness' ? harnessIcons(row.harness) :
+          [key === 'harness' ? m('.ap-disclosure-label',
+            disclosureToggle(expanded,
+              `${expanded ? 'Hide' : 'Show'} details for session ${value(row.session)}`,
+              toggle, {controls: `ap-session-details-${id}`}),
+            harnessIcons(row.harness)) :
           key === 'model' ? [modelIdentity(row), this.differsBadge(row, baselineRow)] :
-          key === 'prompt_text' ? [sessionName(row, trace),
+          key === 'prompt_text' ? [sessionName(row, trace, true),
             isBaseline && m('span.ap-baseline-badge', 'Baseline')] :
           key === 'baseline' ? m(Button, {
             icon: isBaseline ? 'bookmark' : 'bookmark_border',
@@ -1148,20 +1155,9 @@ export class Overview implements m.ClassComponent<Attrs> {
           key === 'duration_ms' ? recordedWindow(row.duration_ms,
             seriesByCapture.get(id), clockAligned) :
           key === 'subagents' ? String(children.length) :
-          key === 'expand' ? m(Button, {
-            icon: expanded ? 'expand_less' : 'expand_more',
-            'aria-label': `${expanded ? 'Hide' : 'Show'} details for session ${value(row.session)}`,
-            'aria-expanded': expanded ? 'true' : 'false',
-            'aria-controls': `ap-session-details-${id}`,
-            title: expanded ? 'Hide session details' : 'Show session details',
-            compact: true, variant: ButtonVariant.Minimal,
-            onclick: (event: MouseEvent) => {
-              event.stopPropagation();
-              toggle();
-            },
-          }) : value(row[key]),
-          key === 'baseline' || key === 'expand' ? undefined : this.deltaSpan(row, key, baselineRow)]));
-        return [m('tr.ap-session-row', {onclick: toggle,
+          value(row[key]),
+          key === 'baseline' ? undefined : this.deltaSpan(row, key, baselineRow)]));
+        return [m('tr.ap-session-row', {...disclosureRow(expanded, toggle),
           className: [expanded ? 'ap-session-row--expanded' : undefined,
             isBaseline ? 'ap-session-row--baseline' : undefined].filter(Boolean).join(' ') || undefined}, cells),
           expanded && m('tr.ap-session-expanded',

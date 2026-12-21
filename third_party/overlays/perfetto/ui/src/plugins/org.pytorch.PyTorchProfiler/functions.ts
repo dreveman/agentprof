@@ -14,11 +14,11 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {actionRow, disclosureRow} from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
 import type {Trace} from '../../public/trace';
-import {Button, ButtonVariant} from '../../widgets/button';
+import {Button} from '../../widgets/button';
 import {KernelTable} from './kernels';
-import {navigate} from './navigation';
 import {OperatorTable} from './operators';
 import type {FunctionSummary} from './overview_data';
 import {
@@ -179,7 +179,6 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
       ...(hasKernels
         ? ([['kernels', 'Kernels']] as Array<[string, string]>)
         : []),
-      ['expand', ''],
     ];
     const sorted = this.sortFunctions(functions);
     const focusedOutsideDefault =
@@ -202,13 +201,6 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
           m(
             'tr',
             columns.map(([key, label]) => {
-              if (key === 'expand') {
-                return m('th', {
-                  'aria-label': onInspect
-                    ? 'Inspect function'
-                    : 'Expand function',
-                });
-              }
               const col = key as FunctionSortColumn;
               const active = this.sortColumn === col;
               return m(
@@ -272,16 +264,6 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                 expandedSet.add(fn.name);
               }
             };
-            const openFunctionDetail = () => {
-              if (onInspect) {
-                onInspect(fn.name);
-              } else if (onFocusFunction) {
-                onFocusFunction(fn.name);
-              } else {
-                expandedSet.add(fn.name);
-                navigate(trace, '/pytorch/functions');
-              }
-            };
             return [
               m(
                 'tr.pf-pytorch-session-row.pf-pytorch-function-row',
@@ -294,15 +276,17 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                   ]
                     .filter(Boolean)
                     .join(' '),
-                  'onclick': activateRow,
+                  ...(onInspect ? actionRow('navigate', activateRow) : disclosureRow(isExpanded, activateRow)),
                 },
                 m(
                   'td.pf-pytorch-session-name.pf-pytorch-function-row__name',
                   {'data-label': 'Function'},
                   renderAggregateNameButton({
                     name: fn.name,
-                    detailTitle: 'Inspect function details: ' + fn.name,
-                    onOpenDetail: openFunctionDetail,
+                    detailTitle: onInspect ? 'Inspect ' + fn.name + ' in Functions'
+                      : (isExpanded ? 'Hide' : 'Show') + ' details for ' + fn.name,
+                    expanded: onInspect ? undefined : isExpanded,
+                    onOpenDetail: activateRow,
                   }),
                 ),
                 m(
@@ -341,34 +325,6 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                       ),
                     ]
                   : []),
-                m(
-                  'td',
-                  {'data-label': ''},
-                  m(Button, {
-                    'icon': onInspect
-                      ? 'arrow_forward'
-                      : isExpanded
-                        ? 'expand_less'
-                        : 'expand_more',
-                    'aria-label': onInspect
-                      ? 'Inspect ' + fn.name
-                      : (isExpanded ? 'Hide' : 'Show') +
-                        ' details for ' +
-                        fn.name,
-                    'aria-expanded': onInspect ? undefined : String(isExpanded),
-                    'title': onInspect
-                      ? 'Inspect ' + fn.name + ' in Functions'
-                      : (isExpanded ? 'Hide' : 'Show') +
-                        ' details for ' +
-                        fn.name,
-                    'compact': true,
-                    'variant': ButtonVariant.Minimal,
-                    'onclick': (event: MouseEvent) => {
-                      event.stopPropagation();
-                      activateRow();
-                    },
-                  }),
-                ),
               ),
               ...(isExpanded
                 ? [

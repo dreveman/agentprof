@@ -616,7 +616,7 @@ test('recorded functions and operators expand to show their sample call timeline
   expect(root.textContent).toContain('sm80_wgrad_kernel');
   root
     .querySelector<HTMLButtonElement>(
-      '.pf-pytorch-function-expanded .pf-pytorch-operator-row__name .pf-pytorch-prompt-link',
+      '.pf-pytorch-function-expanded .pf-pytorch-operator-row__name [title$="in Operators"]',
     )
     ?.click();
   expect(trace.navigate).toHaveBeenLastCalledWith('#!/pytorch/operators');
@@ -1690,7 +1690,7 @@ test('multi-file trace banner prioritizes primary trace files over sidecars and 
     root.querySelector('.pf-pytorch-summary-accelerators')?.textContent,
   ).toContain('Peak device memory275.3 GB');
 
-  banner?.click();
+  banner?.querySelector('button')?.click();
   drawMulti();
   expect(banner?.textContent).toContain('4 files');
   const items = [

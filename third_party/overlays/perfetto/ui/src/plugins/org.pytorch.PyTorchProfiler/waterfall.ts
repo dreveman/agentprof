@@ -141,7 +141,7 @@ interface NameActions {
   readonly name: string;
   readonly icon?: string;
   readonly detailTitle: string;
-  readonly onOpenDetail: () => void;
+  readonly onOpenDetail?: () => void;
   readonly expanded?: boolean;
   readonly inspect?: () => void;
   readonly inspectTitle?: string;
@@ -149,10 +149,11 @@ interface NameActions {
 
 function nameActions(opts: NameActions) {
   const {name, icon, detailTitle, onOpenDetail, expanded, inspect, inspectTitle} = opts;
+  if (!onOpenDetail) return m('span', {title: detailTitle}, name);
   return [
     expanded === undefined
       ? m(Button, {
-          label: name, icon, compact: true, shrink: true,
+          label: name, icon, rightIcon: 'arrow_forward', compact: true, shrink: true,
           variant: ButtonVariant.Minimal, className: 'pf-pytorch-prompt-link',
           title: detailTitle,
           onclick: (event: MouseEvent) => {
