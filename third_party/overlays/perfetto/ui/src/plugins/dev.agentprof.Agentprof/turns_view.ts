@@ -63,6 +63,7 @@ function renderTurnSystemSummary(sys: Row | undefined): m.Children {
 
 export class TurnsView implements m.ClassComponent<Attrs> {
   private readonly expanded = new Set<number>();
+  private readonly expandedResponses = new Set<number>();
 
   private select(trace: Trace, id: number) {
     navigate(trace, "/viewer");
@@ -109,6 +110,15 @@ export class TurnsView implements m.ClassComponent<Attrs> {
     const eventRows = state.rows.map((event) => {
       const kind = text(event.kind);
       const model = kind === "assistant-message";
+      const responseId = number(event.id);
+      const expandable = model && event.inference_steps != null;
+      const steps = number(event.inference_steps);
+      const badge = `SGLang · ${steps} ${steps === 1 ? "step" : "steps"}`;
+      const open = expandable && this.expandedResponses.has(responseId);
+      const toggle = () => {
+        if (open) this.expandedResponses.delete(responseId);
+        else this.expandedResponses.add(responseId);
+      };
       const tool = kind === "tool-execution";
       const duration = nanoseconds(event.measured_ns);
       const label = model
@@ -159,7 +169,13 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       const color = model ? "model" : tool ? "tool" : "other";
       return m(
         ".ap-turn-event",
-        {key: number(event.id)},
+        {
+          key: responseId,
+          className: expandable ? "ap-turn-event--expandable" : undefined,
+          onclick: expandable ? (e: MouseEvent) => {
+            if (!(e.target as Element).closest("button, .ap-inference")) toggle();
+          } : undefined,
+        },
         m(
           ".ap-turn-event-label",
           {
@@ -168,7 +184,27 @@ export class TurnsView implements m.ClassComponent<Attrs> {
                 ? "ap-turn-event-label--nested"
                 : undefined,
           },
-          m(Button, {
+          expandable ? m(".ap-response-actions",
+            m(Button, {
+              label,
+              "aria-label": `${label}, ${badge}`,
+              title: open ? "Collapse model details" : "Expand model details",
+              "aria-expanded": String(open),
+              className: "ap-turn-event-link",
+              icon: open ? "expand_less" : "expand_more",
+              variant: ButtonVariant.Minimal,
+              onclick: toggle,
+            }),
+            m("span.ap-response-engine", badge),
+            m(Button, {
+              icon: "open_in_new",
+              compact: true,
+              "aria-label": "Open model response in timeline",
+              title: "Open model response in timeline",
+              variant: ButtonVariant.Minimal,
+              onclick: () => this.select(trace, responseId),
+            }),
+          ) : m(Button, {
             label,
             className: "ap-turn-event-link",
             variant: ButtonVariant.Minimal,
@@ -210,8 +246,8 @@ export class TurnsView implements m.ClassComponent<Attrs> {
           "span.ap-turn-event-duration",
           missing ? "Incomplete / unknown" : turnDuration(duration),
         ),
-        model && number(event.has_inference) > 0 && m(InferenceView, {
-          target: {messageId: number(event.id)}, read,
+        open && m(InferenceView, {
+          target: {messageId: number(event.id)}, read, trace,
           select: (sliceId: number) => this.select(trace, sliceId),
         }),
       );

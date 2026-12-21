@@ -111,7 +111,7 @@ function buildGpuKernelPacket(
   );
 }
 
-export function buildSyntheticPyTorchTrace(): Uint8Array {
+export function buildSyntheticPyTorchTrace(sglang = false): Uint8Array {
   const seqId = 42;
   const pid = 2001;
   const tid = 2001;
@@ -219,6 +219,24 @@ export function buildSyntheticPyTorchTrace(): Uint8Array {
     50_000_000n,
   );
 
+  if (sglang) {
+    // A shared eager step with a nested op, an op carrying its own stage,
+    // and an unannotated launch. The SQL test supplies metadata and flows.
+    emitSlice(threadUuid, 'user_annotation', 'sglang.step', 11_000_000n, 28_000_000n,
+      {forward_id: 1, mode: 'PREFILL'});
+    emitSlice(threadUuid, 'user_annotation', 'sglang.stage', 12_000_000n, 17_000_000n,
+      {stage: 'attention', layer_id: 7});
+    emitSlice(threadUuid, 'user_annotation', 'sglang.op', 13_000_000n, 16_000_000n,
+      {op: 'qkv'});
+    emitSlice(threadUuid, 'user_annotation', 'sglang.op', 18_000_000n, 21_000_000n,
+      {stage: 'lm_head', op: 'logits'});
+    for (const [i, ts] of [14_000_000n, 19_000_000n, 24_000_000n].entries()) {
+      emitSlice(threadUuid, 'cuda_runtime', 'cudaLaunchKernel', ts, ts + 100_000n);
+      push(buildGpuKernelPacket(ts + 20_000_000n, 1_000_000n, seqId, 'gemm_bf16', i + 1));
+    }
+    return toU8(concat(...packets));
+  }
+
   // Step 1
   emitSlice(
     threadUuid,
@@ -290,5 +308,6 @@ if (import.meta.main) {
   await mkdir(outDir, {recursive: true});
   const outPath = resolve(outDir, 'pytorch-synthetic.pftrace');
   await writeFile(outPath, buildSyntheticPyTorchTrace());
+  await writeFile(resolve(outDir, 'sglang-eager-synthetic.pftrace'), buildSyntheticPyTorchTrace(true));
   console.log(outPath);
 }

@@ -70,17 +70,39 @@ in it. If several windows are linked, use **Profiling window** to switch
 between them. A recording loaded alongside an agent with no matching request
 does not contribute tabs to that agent.
 
-In **Turns → Recorded turns**,
-expand a turn, then choose **Inference** below a model response. This control
-appears only when the trace contains SGLang request metadata. A matched request
-shows server token counts and recorded steps. The capture may cover only part
-of the request. **CPU step** selects the host slice. Expand **linked kernels**
-to compare individual GPU durations, longest first. The bars are relative to
-the longest linked kernel in that step. **Launch** and **Kernel** select the
-corresponding CPU and GPU events in the timeline.
+In **Turns → Recorded turns**, expand a turn. A chevron and an **SGLang** badge
+show which **Model response** rows have an unambiguous server match and how
+many steps were captured. Expand a marked row to see server token counts,
+the match method and recorded steps. Unmatched responses link to the timeline.
+The capture may cover only part of the request. Expand a **Prefill** or
+**Decode** row to see the breakdown directly. The timeline icon next to the
+response and the **CPU step** link select their respective trace events.
+
+- **Measured batch work** separates CPU annotation time from summed GPU
+  work. Nested CPU scopes count once. GPU durations can overlap. A dash is
+  missing evidence, not a measured zero. Expand a stage, then its operations
+  and layers when present, to reach the same kernel table as **Accelerator**.
+  Launch instances here are scoped to this branch of the selected step.
+  **Unattributed** groups linked kernels by reason. Expand a reason to see
+  its kernel table. Missing scopes indicate that the runtime launch was not
+  enclosed by a recorded stage or operation. A missing operation label alone
+  does not discard a known stage. Coverage is the fraction of summed GPU
+  work with a stage, not the fraction of the whole request observed.
+  In the [Pi/Gemma example](../examples/pi-gemma/README.md), expand the
+  first response, then **Prefill (EXTEND) #9 → Dense FFN →
+  gate_up_proj → Layer 0** to see two Marlin kernel launches.
+- **Graph definition** appears for graph replays with a recorded map. It
+  counts labeled kernel nodes once per graph definition, not once per replay.
+  Its bars show shares of nodes, **not time**. When capture indices cannot
+  be matched to CUDA node IDs, inspect timed kernels separately under
+  **Unattributed → Unresolved graph node mapping**.
+
+Expand a kernel and its **Launch instances**. The timeline icon next to a
+launch number selects the GPU event. Expand the instance and choose
+**Open CPU launch in timeline** to inspect its host submission.
 
 For programmatic analysis or **More options → Query (SQL)**, use the [coverage query](../ai/skills/dev.agentprof/workflows/agentprof/investigate_agent_run.md#follow-a-model-call-into-sglang)
-to find a matched assistant message. Then replace `19` below with its `message_id`:
+to find a matched assistant message. Then replace `18101` below with its `message_id`:
 
 ```sql
 INCLUDE PERFETTO MODULE dev.agentprof.inference;
@@ -89,7 +111,7 @@ SELECT s.forward_id, s.stage, s.batch_size, s.step_id, s.graph_key,
 FROM dev_agentprof_inference_calls c
 JOIN dev_agentprof_inference_steps s USING (file_id, rid)
 LEFT JOIN dev_agentprof_inference_kernels k USING (step_id)
-WHERE c.message_id = 19
+WHERE c.message_id = 18101
 ORDER BY s.forward_id, k.ts LIMIT 100;
 ```
 

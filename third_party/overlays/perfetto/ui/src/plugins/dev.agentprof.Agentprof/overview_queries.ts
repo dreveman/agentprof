@@ -87,6 +87,19 @@ export function turnEventsQuery(promptId: number): string {
     FROM dev_agentprof_turn_waterfall(${promptId}, ${TURN_EVENT_LIMIT})`;
 }
 
+// A trace-level metadata flag is only a cheap prefilter. Do not advertise a
+// drill-down unless this particular message has an unambiguous server match.
+export function turnInferenceQuery(promptId: number): string {
+  validId(promptId);
+  return `INCLUDE PERFETTO MODULE dev.agentprof.inference;
+    SELECT c.message_id, count(s.forward_id) AS recorded_steps
+    FROM dev_agentprof_turn_events e
+    JOIN dev_agentprof_inference_calls c ON c.message_id = e.id
+    LEFT JOIN dev_agentprof_inference_steps s USING (file_id, rid)
+    WHERE e.prompt_id = ${promptId} AND c.rid IS NOT NULL
+    GROUP BY c.message_id`;
+}
+
 // A PyTorch span belongs to an agent profile only through an identified
 // request and a unique step slice. Co-resident traces and time overlap alone
 // are not evidence. Roll child captures up to their selected root profile.
@@ -94,18 +107,26 @@ export const LINKED_SPANS_QUERY = `
   INCLUDE PERFETTO MODULE dev.agentprof.sessions;
   INCLUDE PERFETTO MODULE dev.agentprof.inference;
   INCLUDE PERFETTO MODULE org.pytorch.spans;
-  WITH linked AS (
-    SELECT DISTINCT h.root_capture_id, cpu.span_id
+  WITH matches AS (
+    SELECT h.root_capture_id, cpu.span_id, c.message_id, s.step_id
     FROM dev_agentprof_inference_calls c
     JOIN dev_agentprof_capture_hierarchy h USING (capture_id)
     JOIN dev_agentprof_inference_steps s USING (file_id, rid)
     JOIN _org_pytorch_cpu_slices cpu ON cpu.id = s.step_id
+  ), linked AS (
+    SELECT DISTINCT root_capture_id, span_id FROM matches
+  ), totals AS (
+    SELECT root_capture_id, count(DISTINCT message_id) AS matched_responses,
+      count(DISTINCT step_id) AS recorded_steps
+    FROM matches GROUP BY root_capture_id
   )
-  SELECT l.root_capture_id, l.span_id, stats.operator_calls AS operators,
+  SELECT l.root_capture_id, l.span_id, totals.matched_responses, totals.recorded_steps,
+    stats.operator_calls AS operators,
     stats.input_calls AS tensors, stats.device_work AS accelerator,
     EXISTS(SELECT 1 FROM _org_pytorch_cpu_slices a WHERE a.span_id = l.span_id
       AND a.category = 'user_annotation' AND a.name NOT GLOB 'ProfilerStep#*') AS functions
-  FROM linked l JOIN org_pytorch_span_stats stats USING (span_id)
+  FROM linked l JOIN totals USING (root_capture_id)
+  JOIN org_pytorch_span_stats stats USING (span_id)
   ORDER BY l.root_capture_id, l.span_id`;
 
 export const INFERENCE_PAGE_SIZE = 10;
@@ -116,8 +137,7 @@ export function inferenceStepsQuery(messageId: number, offset: number): string {
   return `INCLUDE PERFETTO MODULE dev.agentprof.inference;
     SELECT c.match_status, r.prompt_tokens, r.completion_tokens,
       s.forward_id, s.stage, s.batch_size, s.query_tokens, s.kv_tokens, s.step_id,
-      count(s.forward_id) OVER () AS total,
-      (SELECT count(*) FROM dev_agentprof_inference_kernels k WHERE k.step_id = s.step_id) AS kernels
+      count(s.forward_id) OVER () AS total
     FROM dev_agentprof_inference_calls c
     LEFT JOIN dev_agentprof_inference_requests r USING (file_id, rid)
     LEFT JOIN dev_agentprof_inference_steps s USING (file_id, rid)
@@ -125,14 +145,43 @@ export function inferenceStepsQuery(messageId: number, offset: number): string {
     ORDER BY s.forward_id LIMIT ${INFERENCE_PAGE_SIZE} OFFSET ${offset}`;
 }
 
-export function inferenceKernelsQuery(stepId: number, offset: number): string {
+export function inferenceStagesQuery(stepId: number): string {
   validId(stepId);
-  validId(offset);
-  return `INCLUDE PERFETTO MODULE dev.agentprof.inference;
-    SELECT kernel_id, kernel_name, launch_id, dur, max(dur) OVER () AS longest,
-      count(*) OVER () AS total
-    FROM dev_agentprof_inference_kernels WHERE step_id = ${stepId}
-    ORDER BY dur DESC, kernel_id LIMIT ${INFERENCE_PAGE_SIZE} OFFSET ${offset}`;
+  // Both sources have their own grain. Never join CPU intervals to individual
+  // kernels, or multiply the graph definition by the number of replays.
+  return `INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+    SELECT NULL AS graph_key, coalesce(stage, 'Unattributed') AS stage, op, layer_id,
+      sum(cpu_self_ns) AS cpu_ns, NULL AS gpu_ns, 0 AS kernels, NULL AS kernel_id, NULL AS launch_id,
+      NULL AS kernel_name, NULL AS ts, name = 'sglang.graph_replay' AS replay,
+      CASE WHEN name = 'sglang.graph_replay' THEN 'unresolved_graph_node'
+        WHEN stage IS NULL THEN 'missing_stage_label' END AS gap,
+      NULL AS segment, NULL AS idx, NULL AS gpu_idx
+    FROM dev_agentprof_stage_scopes WHERE step_id = ${stepId}
+    GROUP BY stage, op, layer_id, replay, gap
+    UNION ALL
+    SELECT NULL, coalesce(k.stage, 'Unattributed'), k.op, k.layer_id, NULL,
+      CASE WHEN k.dur >= 0 THEN k.dur END, 1, k.kernel_id, k.launch_id, i.kernel_name, k.ts,
+      coalesce(a.name = 'sglang.graph_replay', 0),
+      CASE WHEN k.stage IS NULL THEN k.attribution_gap END, NULL, NULL, NULL
+    FROM dev_agentprof_stage_kernels k
+    JOIN dev_agentprof_inference_kernels i USING (step_id, kernel_id)
+    LEFT JOIN dev_agentprof_stage_scopes a ON a.id = k.scope_id
+    WHERE k.step_id = ${stepId}
+    UNION ALL
+    SELECT NULL, 'Unattributed', NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, 0,
+      NULL, NULL, NULL, NULL
+    WHERE NOT EXISTS (SELECT 1 FROM dev_agentprof_stage_work
+      WHERE step_id = ${stepId} AND stage IS NULL AND (kernels > 0 OR cpu_self_ns IS NOT NULL))
+    UNION ALL
+    SELECT n.graph_key, coalesce(n.stage, 'Unattributed'), n.op, n.layer_id,
+      NULL, NULL, 1, NULL, NULL, NULL, NULL, 0, NULL, n.segment, n.idx, n.gpu_idx
+    FROM dev_agentprof_graph_nodes n
+    WHERE n.node_type = 'kernel' AND EXISTS (
+      SELECT 1 FROM dev_agentprof_stage_replays r
+      JOIN dev_agentprof_stage_steps s USING (step_id)
+      WHERE r.step_id = ${stepId} AND r.file_id = n.file_id
+        AND r.graph_key = n.graph_key AND (s.graph_key IS NULL OR s.graph_key = r.graph_key)
+    )`;
 }
 
 export const DETECT_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.captures;

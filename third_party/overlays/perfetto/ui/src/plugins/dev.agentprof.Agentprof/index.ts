@@ -79,8 +79,7 @@ export default class implements PerfettoPlugin {
       splitSetting.set(true);
     }
     const overviewRoute = (id: string) =>
-      id === EXAMPLES.inference.routeId ? '/pytorch' :
-        id === EXAMPLES.endToEnd.routeId ? '/agentprof/turns' : '/agentprof';
+      id === EXAMPLES.inference.routeId ? '/pytorch' : '/agentprof';
     const openExample = async (id: string, title: string, base64: string) => {
       const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
       const trace = await app.openTraceFromBuffer({

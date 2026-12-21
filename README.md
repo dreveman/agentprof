@@ -40,21 +40,29 @@ context, improve cache reuse, or optimize a kernel.
 
 In the [UI](https://ui.agentprof.dev/), choose **More options → Open end-to-end
 inference example**. In this [Pi session running Gemma on SGLang](examples/pi-gemma/README.md),
-Pi makes two model calls with a tool call in between. Only the second response
-has a matching inference recording.
+Pi makes two model calls with a tool call in between. The first response
+matches an eager inference recording with one prefill step and three decode steps.
 
-In **Turns**, expand the recorded turn and select **Inference** below the
-second response. The server reports 22 completion tokens, but the recording
-covers only four decode steps. Expand **798 linked kernels** under a step, then
-select **Launch** or **Kernel** to check when the CPU submitted the work and
-when the GPU executed it.
+On **Summary**, choose **Explore in Turns** next to **SGLang inference**.
+Expand the turn and look for the **SGLang · 4 steps** badge
+on the first **Model response**. Expand that response, then
+**Prefill (EXTEND) #9 → Dense FFN → gate_up_proj → Layer 0**. The two Marlin kernels in this
+layer account for 2.933 ms of summed GPU work. The longer launch took 2.733 ms.
 
-![A Pi model response expanded to show SGLang decode steps and linked GPU kernel launches](docs/images/pi-gemma-inference.png)
+![Gemma prefill expanded through Dense FFN, gate_up_proj and layer 0 to two Marlin kernels](docs/images/pi-gemma-inference.png)
 
-Stay in the same agent profile and select **Accelerator** to see the whole
-linked profiling window. Of its 3,240 kernels, 3,192 link to those four steps.
-The remaining 48 are visible in the window, but the trace doesn’t establish
-that they belong to this request.
+**Where should we investigate first?** Across all 48 layers, `gate_up_proj`
+accounts for 141.4 ms, or 45.3% of the prefill step’s summed GPU work.
+That makes it worth investigating, but kernel durations can overlap. Check
+the timeline before translating that share into potential latency savings.
+
+**Verify the same launch in the full recording.** Stay in this agent profile
+and select **Accelerator**. Expand **Device kernels**, the top Marlin kernel,
+and **Launch instances**. The 2.733 ms execution from layer 0 is launch **#3**
+in this kernel’s list. Expand it and open **Launch Statistics** to inspect
+the grid, block dimensions, and register use.
+
+![NVIDIA GeForce RTX 4070 accelerator card showing Marlin launch #3 and its expanded Launch Statistics](docs/images/sglang-kernels.png)
 
 ### More examples of performance evidence
 
@@ -77,18 +85,8 @@ call, check whether it delays the next batch or runs alongside GPU work.
 
 ![Expanded recording timeline showing SGLang scheduler calls and CUDA graph replays alongside GPU activity](docs/images/pytorch-overview.png)
 
-**Which kernel is worth investigating first?** On this RTX 4070, one Marlin
-kernel accounts for 71.2% of total kernel time across 768 launches. The mean
-of 65.85 µs hides a wide range: launch #2 took 19.42 µs and #3 took 140.1 µs.
-Follow each launch into the timeline to see what work it was doing.
-
-![NVIDIA GeForce RTX 4070 accelerator overview with the Marlin kernel, launch #3, and its Launch Statistics expanded](docs/images/sglang-kernels.png)
-
-To follow along in the [UI](https://ui.agentprof.dev/), choose **More options →
-Open inference serving example**. In **Summary**, select **Show 8 functions**.
-In **Accelerator**, expand **Device kernels**, the top Marlin kernel, and
-**Launch instances**. Expand launch **#3** and open **Launch Statistics** to
-see its grid dimensions, block size, and register use.
+To explore this separate CUDA graph recording, choose **More options →
+Open inference serving example** and select **Show 8 functions** in **Summary**.
 
 ## Explore a recording
 

@@ -31,7 +31,7 @@ for (const [name, sql] of Object.entries({...COMMAND_QUERIES, ...OVERVIEW_MODULE
 // occurs in the Kineto metadata should gain PyTorch tabs.
 const mixed = resolve('artifacts/examples/mixed-profiles.tar');
 await writeFile(mixed, packTar([
-  ...unpackTar(await readFile('examples/pi-gemma/pi-gemma-combined.tar')),
+  ...unpackTar(await readFile('examples/pi-gemma/pi-gemma-eager-prefill.tar')),
   {name: 'unrelated.pftrace', bytes: await readFile(path)},
 ]));
 const coverage = query(LINKED_SPANS_QUERY, mixed,

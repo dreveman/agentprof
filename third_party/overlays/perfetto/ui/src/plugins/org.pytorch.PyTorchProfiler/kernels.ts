@@ -551,6 +551,8 @@ class KernelInstanceDetails implements m.ClassComponent<{
 }
 
 export interface KernelTableAttrs {
+  // When embedded in a step, never fetch same-name launches from the entire profile.
+  readonly instancesByName?: ReadonlyMap<string, ReadonlyArray<CallInstanceRow>>;
   readonly trace: Trace;
   readonly kernels: ReadonlyArray<KernelSummary>;
   readonly totalKernelTime?: duration;
@@ -670,6 +672,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
     attrs: {
       trace,
       kernels,
+      instancesByName,
       totalKernelTime,
       limit,
       defaultLimit,
@@ -814,7 +817,9 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
               }
             };
             const openKernelDetail = () => {
-              if (onFocusKernel) {
+              if (instancesByName) {
+                toggle();
+              } else if (onFocusKernel) {
                 onFocusKernel(kernel.name);
               } else {
                 expandedSet.add(kernel.name);
@@ -974,6 +979,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                         m(CallInstancesSection, {
                           trace,
                           kind: 'kernel',
+                          instances: instancesByName?.get(kernel.name),
                           spanId: kernel.spanId,
                           name: kernel.name,
                           totalCount: kernel.count,

@@ -512,6 +512,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                   'tr.pf-pytorch-session-row',
                   {
                     key: `${inst.index}:${inst.id}`,
+                    'data-slice-id': inst.id,
                     className: isInstExpanded
                       ? 'pf-pytorch-session-row--expanded'
                       : undefined,
@@ -634,6 +635,17 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                               ),
                             ),
                           ),
+                          inst.launchId !== undefined && m(Button, {
+                            label: 'Open CPU launch in timeline',
+                            variant: ButtonVariant.Minimal,
+                            icon: 'open_in_new',
+                            'aria-label': 'Open CPU launch in timeline',
+                            onclick: () => {
+                              if (inst.launchId === undefined) return;
+                              trace.selection.selectSqlEvent('slice', inst.launchId, {scrollToSelection: true});
+                              navigate(trace, '/viewer');
+                            },
+                          }),
                           renderInstanceDetails?.(inst),
                         ),
                       ),

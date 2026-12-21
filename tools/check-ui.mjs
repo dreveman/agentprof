@@ -357,6 +357,13 @@ try {
   await more();
   await page.getByRole('button', {name: 'Open workflow example'}).click();
   const overview = () => page.getByRole('heading', {name: 'What your trace says about agent activity'});
+  // The overview can render in the split pane before the imported trace's
+  // initial route replaces the previous URL. A tab click then gets reset.
+  const waitForImportRoute = () => page.waitForFunction(() => {
+    const {trace, isLoadingTrace} = window.app;
+    const key = new URLSearchParams(location.hash.split('?')[1] ?? '').get('local_cache_key');
+    return !isLoadingTrace && trace && key === trace.traceInfo.uuid;
+  }, undefined, {timeout: 60000});
   await overview().waitFor({timeout: 60000});
   await page.waitForURL(/agentprof_example=1/);
   assert.equal(await nav().getByRole('button', {name: 'Overview', exact: true}).getAttribute('aria-pressed'), 'true');
@@ -917,11 +924,7 @@ try {
   await page.locator('input.trace_file').setInputFiles(resolve('artifacts/examples/import-error.pftrace'));
   await page.locator('.ap-banner').filter({hasText: 'import-error.pftrace'}).waitFor({timeout: 60000});
   await page.locator('.pf-topbar__error-box button').waitFor({timeout: 60000});
-  // The URL's cache key must match the loaded trace before navigating, or
-  // Perfetto treats the click as a request to load a different trace.
-  await page.waitForFunction(
-    () => new URLSearchParams(location.hash.split('?')[1] ?? '').get('local_cache_key') === window.app.trace.traceInfo.uuid,
-    undefined, {timeout: 60000});
+  await waitForImportRoute();
   assert.ok(await page.evaluate(() => window.app.trace.traceInfo.importErrors > 0));
   await page.locator('.pf-topbar__error-box button').click();
   await page.waitForURL(/#!\/info/);
@@ -1035,6 +1038,7 @@ try {
   await page.waitForFunction(() => window.app.trace.selection.selection.kind === 'track_event');
   await page.locator('input.trace_file').setInputFiles(resolve('artifacts/examples/codemode/scripts.pftrace'));
   await page.locator('.ap-banner').filter({hasText: 'scripts.pftrace'}).waitFor({timeout: 60000});
+  await waitForImportRoute();
   await overview().waitFor({timeout: 60000});
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Tools', {exact: true}).click();
   await page.locator('.ap-script-row').first().waitFor();
@@ -1049,6 +1053,7 @@ try {
   await page.getByText('No nested calls were recorded.', {exact: true}).waitFor();
   await page.locator('input.trace_file').setInputFiles(resolve('artifacts/examples/codex.pftrace'));
   await page.locator('.ap-banner').filter({hasText: 'codex.pftrace'}).waitFor({timeout: 60000});
+  await waitForImportRoute();
   await overview().waitFor({timeout: 60000});
   await page.waitForURL(/#!\/agentprof/);
   const codexCard = page.locator('.ap-card').filter({has: page.getByRole('heading', {name: 'What happened in this profile?', exact: true})});
@@ -1360,12 +1365,18 @@ try {
   await page.locator('.pf-pytorch-overview__actions').getByRole('button', {name: 'Close timeline'}).click();
   await page.waitForURL(/#!\/pytorch/);
 
-  // The combined example captures inference for only the second response.
+  // The eager example captures prefill and decode for only the first response.
   await more();
   await page.getByRole('button', {name: 'Open end-to-end inference example'}).click();
-  await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=pi-gemma/);
+  await page.waitForURL(/#!\/agentprof\?.*agentprof_example=pi-gemma/);
+  await overview().waitFor();
   await page.reload();
   await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
+  await page.waitForURL(/#!\/agentprof\?.*agentprof_example=pi-gemma/);
+  await overview().waitFor();
+  const inferenceBanner = page.locator('.ap-inference-banner');
+  await inferenceBanner.getByText('1 matched model response · 4 recorded steps').waitFor();
+  await inferenceBanner.getByRole('button', {name: 'Explore SGLang inference in Turns'}).click();
   await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=pi-gemma/);
   const hybridTabs = page.locator('.ap-tabs .pf-tab-strip__tab-title');
   for (const label of ['Functions', 'Operators', 'Tensors', 'Accelerator']) {
@@ -1384,18 +1395,55 @@ try {
   await hybridTabs.getByText('Turns', {exact: true}).click();
   await page.waitForURL(/#!\/agentprof\/turns/);
   await page.getByRole('button', {name: /^Expand turn /}).first().click();
-  const inference = page.getByRole('button', {name: 'Inference', exact: true});
-  await inference.first().click();
-  await page.getByText(/No matching SGLang request/).waitFor();
-  await inference.nth(1).click();
-  await page.locator('.ap-inference-metric').filter({hasText: 'Recorded steps'}).getByText('4', {exact: true}).waitFor();
+  const model = page.getByRole('button', {name: 'Model response, SGLang · 4 steps', exact: true});
+  await model.waitFor();
+  assert.equal(await page.locator('.ap-response-engine').count(), 1);
+  assert.equal(await page.locator('.ap-turn-event--expandable').count(), 1);
+  assert.equal(await model.getAttribute('aria-expanded'), 'false');
+  await page.getByText('SGLang · 4 steps', {exact: true}).click();
+  await page.getByRole('button', {name: 'Model response, SGLang · 4 steps', expanded: true}).waitFor();
+  assert.equal(await page.getByRole('button', {name: 'Inference', exact: true}).count(), 0);
+  await page.locator('.ap-inference-metric').filter({hasText: 'Matched by'}).getByText('Request ID', {exact: true}).waitFor();
+  assert.equal(await page.locator('.ap-inference-step').count(), 4);
   const step = page.locator('.ap-inference-step').first();
-  await step.getByRole('button', {name: '798 linked kernels'}).click();
-  await step.getByRole('button', {name: 'Next', exact: true}).click();
-  await step.getByText('11–20 of 798', {exact: true}).waitFor();
-  const kernel = step.locator('.ap-inference-kernel').first();
-  const kernelId = Number((await kernel.locator('.ap-muted').innerText()).slice(1));
-  await kernel.getByRole('button', {name: 'Kernel', exact: true}).click();
+  const prefill = step.getByRole('button', {name: 'Prefill (EXTEND) #9', exact: true});
+  await prefill.click();
+  await step.getByRole('button', {name: 'Prefill (EXTEND) #9', expanded: true}).waitFor();
+  assert.equal(await step.getByRole('button', {name: /Stage breakdown|linked kernels/}).count(), 0);
+  const measured = step.locator('.ap-stage-section').first();
+  await measured.getByText('Measured batch work', {exact: true}).waitFor();
+  assert.equal(await step.locator('.ap-stage-graph').count(), 0);
+  for (const [label, count] of [['Attention', 624], ['Dense FFN', 384], ['LM head', 8], ['Unattributed', 30]]) {
+    const row = measured.locator('.ap-stage-line').filter({has: page.getByText(label, {exact: true})});
+    await row.getByText(String(count), {exact: true}).waitFor();
+  }
+  await measured.getByText(/Stage labels cover >99\.9% of summed GPU work/).waitFor();
+  await measured.getByText('Unattributed', {exact: true}).click();
+  await measured.getByText('No enclosing stage or operation', {exact: true}).click();
+  await measured.locator('.pf-pytorch-kernel-row').first().waitFor();
+  await measured.getByText('Unattributed', {exact: true}).click();
+  for (const label of ['Dense FFN', 'gate_up_proj', 'Layer 0']) {
+    await measured.getByText(label, {exact: true}).click();
+  }
+  const groups = measured.locator('.pf-pytorch-kernel-row');
+  await groups.first().waitFor();
+  assert.equal(await groups.count(), 2);
+  await groups.first().click();
+  await measured.getByText('Show 1 launch', {exact: false}).first().click();
+  await measured.getByText('Showing 1 of 1 recorded launch.', {exact: true}).waitFor();
+  const instance = measured.locator('.pf-pytorch-call-instances .pf-pytorch-session-row').first();
+  await instance.locator('td').nth(2).click();
+  await measured.getByRole('button', {name: 'Open CPU launch in timeline'}).waitFor();
+  const decode = page.locator('.ap-inference-step').nth(1);
+  const decodeButton = decode.getByRole('button', {name: 'DECODE #10', exact: true});
+  await decodeButton.click();
+  await decode.getByText('Attention', {exact: true}).click();
+  await decode.getByText('radix_attention', {exact: true}).click();
+  await decode.getByText('Layer 47', {exact: true}).waitFor();
+  await decodeButton.click();
+  await decode.getByRole('button', {name: 'DECODE #10', expanded: false}).waitFor();
+  const kernelId = Number(await instance.getAttribute('data-slice-id'));
+  await instance.locator('.pf-pytorch-timeline-link').click();
   await page.waitForFunction(id => window.app.trace.selection.selection.kind === 'track_event' &&
     window.app.trace.selection.selection.eventId === id, kernelId);
 
