@@ -5,10 +5,10 @@ Choose **More options → Open end-to-end inference example**, or open
 
 1. Expand the recorded turn. Pi makes two model calls with a tool call in
    between. Only the first response has matching server data.
-2. Select **Inference** below the first response. SGLang reports 744 prompt
+2. Expand the first **Model response**. SGLang reports 744 prompt
    tokens and three completion tokens. The capture contains one prefill step
    (forward 9, recorded as `EXTEND`) and three decode steps (10–12).
-3. In **Prefill (EXTEND) #9**, expand **Stage breakdown → Dense FFN →
+3. Expand **Prefill (EXTEND) #9 → Dense FFN →
    gate_up_proj → Layer 0**. The two Marlin launches took 2.733 ms and
    199.4 µs. Compare with **DECODE #10**, where this layer has one launch.
 4. Open **Accelerator** in the same profile, expand the top device kernel,

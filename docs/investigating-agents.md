@@ -70,13 +70,12 @@ in it. If several windows are linked, use **Profiling window** to switch
 between them. A recording loaded alongside an agent with no matching request
 does not contribute tabs to that agent.
 
-In **Turns → Recorded turns**,
-expand a turn, then choose **Inference** below a model response. This control
-appears only when the trace contains SGLang request metadata. A matched request
-shows server token counts and recorded steps. The capture may cover only part
-of the request. **CPU step** selects the host slice. Expand **Stage breakdown**
-to inspect batch work before looking at individual kernels. Expand a stage to
-see recorded operations and layers where available.
+In **Turns → Recorded turns**, expand a turn, then expand **Model response**.
+When the trace contains SGLang request metadata, the row reveals the matching
+server token counts and recorded steps, or explains why no match was made.
+The capture may cover only part of the request. Expand a **Prefill** or
+**Decode** row to see the breakdown directly. The timeline icon next to the
+response and the **CPU step** link select their respective trace events.
 
 - **Measured batch work** separates CPU annotation time from summed GPU
   work. Nested CPU scopes count once. GPU durations can overlap. A dash is
@@ -89,7 +88,7 @@ see recorded operations and layers where available.
   does not discard a known stage. Coverage is the fraction of summed GPU
   work with a stage, not the fraction of the whole request observed.
   In the [Pi/Gemma example](../examples/pi-gemma/README.md), expand the
-  first response, then **Prefill (EXTEND) #9 → Stage breakdown → Dense FFN →
+  first response, then **Prefill (EXTEND) #9 → Dense FFN →
   gate_up_proj → Layer 0** to see two Marlin kernel launches.
 - **Graph definition** appears for graph replays with a recorded map. It
   counts labeled kernel nodes once per graph definition, not once per replay.
@@ -97,10 +96,9 @@ see recorded operations and layers where available.
   be matched to CUDA node IDs, inspect timed kernels separately under
   **Unattributed → Unresolved graph node mapping**.
 
-Expand **linked kernels** to compare individual GPU durations, longest first.
-The bars are relative to
-the longest linked kernel in that step. **Launch** and **Kernel** select the
-corresponding CPU and GPU events in the timeline.
+Expand a kernel and its **Launch instances**. The timeline icon next to a
+launch number selects the GPU event. Expand the instance and choose
+**Open CPU launch in timeline** to inspect its host submission.
 
 For programmatic analysis or **More options → Query (SQL)**, use the [coverage query](../ai/skills/dev.agentprof/workflows/agentprof/investigate_agent_run.md#follow-a-model-call-into-sglang)
 to find a matched assistant message. Then replace `18101` below with its `message_id`:

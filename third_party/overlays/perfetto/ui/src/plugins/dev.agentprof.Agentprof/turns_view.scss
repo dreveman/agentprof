@@ -144,6 +144,7 @@
     min-width: 0;
   }
   .ap-inference {
+    cursor: auto;
     grid-column: 1 / -1;
     min-width: 0;
   }
@@ -185,41 +186,26 @@
     max-height: 480px;
     overflow: auto;
   }
-  .ap-inference-step > .ap-inference-summary > strong {
-    color: var(--ap-turn-model);
-  }
-  .ap-inference-kernel .ap-muted {
-    min-width: 5ch;
-  }
-  .ap-inference-step,
-  .ap-inference-kernel {
-    padding: 6px 0;
-    border-top: 1px solid var(--pf-color-border);
-  }
-  .ap-inference-summary,
-  .ap-inference-kernel {
+  .ap-response-actions,
+  .ap-inference-summary {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 4px 12px;
   }
-  .ap-inference-meter {
-    width: 12%;
-    height: 5px;
-    background: var(--pf-color-border);
-    border-radius: 3px;
-    overflow: hidden;
-    > div {
-      height: 100%;
-      background: var(--ap-turn-model);
-    }
+  .ap-response-actions {gap: 4px;}
+  .ap-turn-event--expandable,
+  .ap-inference-step > .ap-inference-summary:has(button) {
+    cursor: pointer;
   }
-  .ap-inference-name {
-    flex: 1 1 220px;
-    min-width: 0;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    overflow: hidden;
+  .ap-inference-step {
+    padding: 6px 0;
+    border-top: 1px solid var(--pf-color-border);
+  }
+  .ap-inference-step > .ap-inference-summary > button:first-child {
+    color: var(--ap-turn-model);
+    font-weight: 600;
+    padding-left: 0;
   }
   .ap-turn-event-label {
     min-width: 0;

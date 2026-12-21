@@ -47,7 +47,7 @@ class StepKernels implements m.ClassComponent<Attrs> {
     const timed = attrs.rows.filter(row => row.kernel_id != null && row.gpu_ns != null);
     for (const [name, rows] of group(timed, 'kernel_name')) {
       const instances = rows.sort((a, b) => Number(BigInt(String(a.ts)) - BigInt(String(b.ts))))
-        .map((row, i) => ({index: i + 1, id: Number(row.kernel_id),
+        .map((row, i) => ({index: i + 1, id: Number(row.kernel_id), launchId: Number(row.launch_id),
           ts: Time.fromRaw(BigInt(String(row.ts))), duration: BigInt(String(row.gpu_ns))}));
       const first = instances[0];
       if (!first) continue;

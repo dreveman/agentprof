@@ -116,8 +116,7 @@ export function inferenceStepsQuery(messageId: number, offset: number): string {
   return `INCLUDE PERFETTO MODULE dev.agentprof.inference;
     SELECT c.match_status, r.prompt_tokens, r.completion_tokens,
       s.forward_id, s.stage, s.batch_size, s.query_tokens, s.kv_tokens, s.step_id,
-      count(s.forward_id) OVER () AS total,
-      (SELECT count(*) FROM dev_agentprof_inference_kernels k WHERE k.step_id = s.step_id) AS kernels
+      count(s.forward_id) OVER () AS total
     FROM dev_agentprof_inference_calls c
     LEFT JOIN dev_agentprof_inference_requests r USING (file_id, rid)
     LEFT JOIN dev_agentprof_inference_steps s USING (file_id, rid)
@@ -131,7 +130,7 @@ export function inferenceStagesQuery(stepId: number): string {
   // kernels, or multiply the graph definition by the number of replays.
   return `INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
     SELECT NULL AS graph_key, coalesce(stage, 'Unattributed') AS stage, op, layer_id,
-      sum(cpu_self_ns) AS cpu_ns, NULL AS gpu_ns, 0 AS kernels, NULL AS kernel_id,
+      sum(cpu_self_ns) AS cpu_ns, NULL AS gpu_ns, 0 AS kernels, NULL AS kernel_id, NULL AS launch_id,
       NULL AS kernel_name, NULL AS ts, name = 'sglang.graph_replay' AS replay,
       CASE WHEN name = 'sglang.graph_replay' THEN 'unresolved_graph_node'
         WHEN stage IS NULL THEN 'missing_stage_label' END AS gap,
@@ -140,7 +139,7 @@ export function inferenceStagesQuery(stepId: number): string {
     GROUP BY stage, op, layer_id, replay, gap
     UNION ALL
     SELECT NULL, coalesce(k.stage, 'Unattributed'), k.op, k.layer_id, NULL,
-      CASE WHEN k.dur >= 0 THEN k.dur END, 1, k.kernel_id, i.kernel_name, k.ts,
+      CASE WHEN k.dur >= 0 THEN k.dur END, 1, k.kernel_id, k.launch_id, i.kernel_name, k.ts,
       coalesce(a.name = 'sglang.graph_replay', 0),
       CASE WHEN k.stage IS NULL THEN k.attribution_gap END, NULL, NULL, NULL
     FROM dev_agentprof_stage_kernels k
@@ -148,13 +147,13 @@ export function inferenceStagesQuery(stepId: number): string {
     LEFT JOIN dev_agentprof_stage_scopes a ON a.id = k.scope_id
     WHERE k.step_id = ${stepId}
     UNION ALL
-    SELECT NULL, 'Unattributed', NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, 0,
+    SELECT NULL, 'Unattributed', NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, 0,
       NULL, NULL, NULL, NULL
     WHERE NOT EXISTS (SELECT 1 FROM dev_agentprof_stage_work
       WHERE step_id = ${stepId} AND stage IS NULL AND (kernels > 0 OR cpu_self_ns IS NOT NULL))
     UNION ALL
     SELECT n.graph_key, coalesce(n.stage, 'Unattributed'), n.op, n.layer_id,
-      NULL, NULL, 1, NULL, NULL, NULL, 0, NULL, n.segment, n.idx, n.gpu_idx
+      NULL, NULL, 1, NULL, NULL, NULL, NULL, 0, NULL, n.segment, n.idx, n.gpu_idx
     FROM dev_agentprof_graph_nodes n
     WHERE n.node_type = 'kernel' AND EXISTS (
       SELECT 1 FROM dev_agentprof_stage_replays r
@@ -162,16 +161,6 @@ export function inferenceStagesQuery(stepId: number): string {
       WHERE r.step_id = ${stepId} AND r.file_id = n.file_id
         AND r.graph_key = n.graph_key AND (s.graph_key IS NULL OR s.graph_key = r.graph_key)
     )`;
-}
-
-export function inferenceKernelsQuery(stepId: number, offset: number): string {
-  validId(stepId);
-  validId(offset);
-  return `INCLUDE PERFETTO MODULE dev.agentprof.inference;
-    SELECT kernel_id, kernel_name, launch_id, dur, max(dur) OVER () AS longest,
-      count(*) OVER () AS total
-    FROM dev_agentprof_inference_kernels WHERE step_id = ${stepId}
-    ORDER BY dur DESC, kernel_id LIMIT ${INFERENCE_PAGE_SIZE} OFFSET ${offset}`;
 }
 
 export const DETECT_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.captures;
