@@ -199,7 +199,18 @@ export default class implements PerfettoPlugin {
       }, icon: 'dashboard', sortOrder: 0});
     trace.initialPage.suggest('/agentprof', 100);
 
-    const workspace = trace.workspaces.createEmptyWorkspace('Agent Profiler');
+    // Keep the native tracks in Default so timeline links can reveal both
+    // agent events and inference work on the same timeline.
+    const workspace = trace.defaultWorkspace;
+    const nativeNodes = new Map(workspace.flatTracks.flatMap(node =>
+      node.uri ? [[node.uri, node] as const] : []));
+    const reusedNode = (uri: string, name: string, sortOrder?: number) => {
+      const node = nativeNodes.get(uri) ?? new TrackNode({uri, name});
+      node.name = name;
+      if (sortOrder !== undefined) node.sortOrder = sortOrder;
+      return node;
+    };
+    const replacedTracks = new Set<number>();
     const tracks = await trace.engine.query(WORKSPACE_TRACKS_QUERY);
     const processTracks = trace.plugins.getPlugin(ProcessThreadGroupsPlugin);
     const processes = new Map<number, TrackNode>();
@@ -240,14 +251,13 @@ export default class implements PerfettoPlugin {
       if (processGroup === undefined && row.upid !== null) {
         const nativeProcess = processTracks.getGroupForProcess(row.upid);
         if (nativeProcess !== undefined) {
-          processGroup = nativeProcess.clone();
+          processGroup = nativeProcess;
           if (row.all_subagents) processGroup.collapse();
           else processGroup.expand();
           // A process label cannot identify an individual agent when that
           // process hosts several sessions (or a session spans processes).
           if (!row.single_agent) processGroup.subtitle = undefined;
           processes.set(row.upid, processGroup);
-          workspace.addChildLast(processGroup);
         }
       }
       let group = captures.get(row.capture_id);
@@ -292,7 +302,7 @@ export default class implements PerfettoPlugin {
           t.tags.trackIds?.includes(row.track_id));
         if (nativeTrack !== undefined) {
           if (!mergedSliceTracks.has(nativeTrack.uri)) {
-            parent.addChildInOrder(new TrackNode({uri: nativeTrack.uri, name, sortOrder: order[name]}));
+            parent.addChildInOrder(reusedNode(nativeTrack.uri, name, order[name]));
             mergedSliceTracks.add(nativeTrack.uri);
           }
           continue;
@@ -304,11 +314,18 @@ export default class implements PerfettoPlugin {
         if (threadTracks.has(row.utid)) continue;
         const nativeTrack = trace.tracks.findTrack(t => t.tags?.trackIds?.includes(row.track_id));
         if (nativeTrack !== undefined) {
-          parent.addChildFirst(new TrackNode({uri: nativeTrack.uri, name}));
+          const node = reusedNode(nativeTrack.uri, name);
+          // Leave native thread slices next to their scheduling state.
+          const wrapper = node.parent;
+          if (!wrapper || (wrapper.headless && wrapper.children.length === 1)) {
+            parent.addChildFirst(node);
+            if (wrapper && wrapper.children.length === 0) wrapper.remove();
+          }
           threadTracks.add(row.utid);
           continue;
         }
       }
+      replacedTracks.add(row.track_id);
       const isResponsesTrack = row.utid === null && name === 'Responses';
       const uri = `${devId()}/track/${row.track_id}`;
       const dataset = isResponsesTrack
@@ -357,124 +374,25 @@ export default class implements PerfettoPlugin {
       let group = captures.get(row.capture_id);
       if (track !== undefined && group !== undefined) {
         if (row.group_name !== null) group = collapsedGroup(group, row.group_name);
-        group.addChildInOrder(new TrackNode({uri: track.uri, name: row.name, sortOrder: order[row.name]}));
+        group.addChildInOrder(reusedNode(track.uri, row.name, order[row.name]));
       }
     }
-    // Surface companion system-trace tracks using Perfetto's familiar Timeline
-    // layout when system data is present, without modifying agent-only traces.
-    try {
-      const sysCheck = await trace.engine.query(`
-        INCLUDE PERFETTO MODULE dev.agentprof.system;
-        SELECT COALESCE(MAX(has_system_data), 0) AS has_sys FROM dev_agentprof_system_coverage;
-      `);
-      if (sysCheck.firstRow({has_sys: NUM}).has_sys === 1) {
-        // Never collapse headless TrackNodes (such as ProcessThreadGroups'
-        // /thread_<utid> wrappers): collapsing a headless node hides its
-        // ThreadStateTrack children with no UI toggle to expand them.
-        const cloneDeep = (node: TrackNode, collapseGroup = false): TrackNode => {
-          const copy = node.clone();
-          if (node.headless) copy.expand();
-          else if (collapseGroup) copy.collapse();
-          for (const child of node.children) {
-            copy.addChildLast(cloneDeep(child, child.collapsed));
-          }
-          return copy;
-        };
-
-        // 1. Place familiar host-level Perfetto groups (CPU Scheduling,
-        // Scheduler, CPU Frequency, Memory, System) at the top of the Timeline
-        // just like a standard Perfetto trace.
-        const allProcessGroupIds = new Set<string>();
-        const allUpidsRes = await trace.engine.query('SELECT upid FROM process');
-        for (const it = allUpidsRes.iter({upid: NUM}); it.valid(); it.next()) {
-          const g = processTracks.getGroupForProcess(it.upid);
-          if (g) allProcessGroupIds.add(g.id);
-        }
-        const hostTopGroups: TrackNode[] = [];
-        for (const child of trace.defaultWorkspace.children) {
-          if (allProcessGroupIds.has(child.id)) continue;
-          const lower = child.name.toLowerCase();
-          if (lower.includes('cpu') || lower.includes('sched') || lower.includes('mem') ||
-              lower.includes('stat') || lower.includes('system') || lower.includes('freq') ||
-              lower.includes('perf')) {
-            // Keep CPU Scheduling expanded at the top (matching Perfetto's default),
-            // and keep secondary host counter groups collapsed.
-            const expand = lower === 'cpu scheduling' || lower === 'cpus';
-            const cloned = cloneDeep(child, !expand);
-            if (expand) cloned.expand();
-            hostTopGroups.push(cloned);
-          }
-        }
-        for (const group of hostTopGroups.reverse()) {
-          workspace.addChildFirst(group);
-        }
-
-        // 2. Attach each harness process's native OS thread-state, memory, and
-        // perf tracks directly inside its process group (skipping raw
-        // agentprof.capture track_event subtrees already organized above).
-        // When a headless /thread_<utid> group also contains a thread slice
-        // track already added to processGroup, replace the standalone track
-        // with the complete /thread_<utid> group so ThreadStateTrack sits
-        // directly above the thread's slices (and any perf callstacks).
-        for (const [upid, processGroup] of processes) {
-          const nativeProc = processTracks.getGroupForProcess(upid);
-          if (!nativeProc || nativeProc.children.length === 0) continue;
-          const existingByUri = new Map<string, TrackNode>();
-          for (const node of processGroup.flatTracks) {
-            if (node.uri) existingByUri.set(node.uri, node);
-          }
-          for (const child of nativeProc.children) {
-            if (child.name === 'agentprof.capture') continue;
-            if (child.uri && existingByUri.has(child.uri)) continue;
-            const cloned = cloneDeep(child, !child.headless);
-            if (child.headless) {
-              cloned.sortOrder = 28;
-              for (const sub of cloned.children) {
-                const dup = sub.uri ? existingByUri.get(sub.uri) : undefined;
-                if (dup && dup.parent === processGroup) {
-                  processGroup.removeChild(dup);
-                  existingByUri.delete(sub.uri!);
-                }
-              }
-              processGroup.addChildInOrder(cloned);
-            } else {
-              // Group process_memory counters neatly under Runtime.
-              const target = child.name.startsWith('mem.')
-                ? collapsedGroup(processGroup, 'Runtime')
-                : processGroup;
-              target.addChildInOrder(cloned);
-            }
-          }
-        }
-
-        // 3. Add spawned tool child/descendant processes as standard Perfetto
-        // process rows (collapsed by default; expanding any child immediately
-        // reveals its ThreadStateTrack running/runnable/D-state bars + memory).
-        const childRes = await trace.engine.query(`
-          INCLUDE PERFETTO MODULE dev.agentprof.system;
-          SELECT DISTINCT upid FROM dev_agentprof_capture_process_tree
-          WHERE depth >= 1 ORDER BY depth, pid LIMIT 64;
-        `);
-        const childNodes: TrackNode[] = [];
-        for (const it = childRes.iter({upid: NUM}); it.valid(); it.next()) {
-          if (processes.has(it.upid)) continue;
-          const nativeChild = processTracks.getGroupForProcess(it.upid);
-          if (nativeChild) childNodes.push(cloneDeep(nativeChild, true));
-        }
-        if (childNodes.length > 0) {
-          const toolChildrenGroup = new TrackNode({
-            name: 'Tool child processes',
-            isSummary: true,
-            collapsed: false,
-          });
-          for (const node of childNodes) toolChildrenGroup.addChildLast(node);
-          workspace.addChildLast(toolChildrenGroup);
-        }
+    // Remove raw leaf rows fully covered by an agent renderer. Never hide a
+    // mixed track that still contains native events without a replacement.
+    for (const [uri, node] of nativeNodes) {
+      const ids = trace.tracks.getTrack(uri)?.tags?.trackIds;
+      if (node.children.length === 0 && ids?.length && ids.every(id => replacedTracks.has(id))) {
+        const parent = node.parent;
+        node.remove();
+        if (parent?.name === 'agentprof.capture' && parent.children.length === 0) parent.remove();
       }
-    } catch {
-      // System module or companion tables unavailable; leave agent workspace untouched.
     }
-    trace.workspaces.switchWorkspace(workspace);
+    for (const node of nativeNodes.values()) {
+      if (node.parent && node.name === 'agentprof.capture') {
+        node.name = 'Raw agent tracks';
+        node.collapse();
+      }
+    }
     for (const [title, query] of Object.entries(COMMAND_QUERIES)) {
       const commandId = `${devId()}.${title.replaceAll(' ', '')}`;
       trace.commands.registerCommand({

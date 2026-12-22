@@ -4,8 +4,8 @@ Load a supported agent recording to open **Overview**. The Summary tab shows rec
 model responsiveness, tool work, concurrency, and capture health. **Turns** groups
 recorded user interactions; expand a turn for a simplified model/tool timeline.
 **Tools** and **Sessions** provide detail tables. Select an operation to reveal it
-in the timeline; **Open timeline** opens the Agent Profiler
-workspace. The command palette (`Ctrl+Shift+P`) provides the `Agent Profiler:` SQL
+in the timeline; **Open timeline** opens the default workspace, where grouped
+agent tracks appear alongside native inference, GPU, and system tracks. The command palette (`Ctrl+Shift+P`) provides the `Agent Profiler:` SQL
 queries for additional investigation; **More options → Query (SQL)** supports custom queries.
 
 A right-pointing chevron marks a collapsed row. Click the label, metrics, or
@@ -43,11 +43,10 @@ via **Open recordings** (or pack them into one TAR) to unlock:
   CPU/memory/page-fault metrics.
 - **Tools → Spawned tool processes**: descendant OS processes launched during the
   capture window.
-- **Timeline workspace**: top-level **CPU Scheduling**, **CPU Frequency**,
-  **Memory**, **System**, and **Scheduler** groups, inline OS thread-state
-  (`Running` / `Runnable` / `D`-state) tracks inside each harness process,
-  process memory counters under **Runtime**, and a **Tool child processes**
-  group listing spawned descendant processes alongside the agent tracks.
+- **Timeline**: Perfetto’s host tracks (including scheduling, frequency, and
+  memory where recorded) and native process groups. Expand a process to see
+  its OS thread-state tracks and memory counters. Use the Tools tab to
+  identify which descendant processes were spawned by tool calls.
 
 Agent-only recordings leave the **System** tab and system track groups hidden.
 

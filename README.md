@@ -274,8 +274,9 @@ The **Context** tab breaks down observed context and its largest additions by
 session. Estimates and unavailable categories are identified explicitly; see
 [context measurements](docs/context-data.md). The bundled examples include
 context breakdowns for each harness.
-Use the overview tabs for details or **Open timeline** to explore
-the **Agent Profiler** workspace. Use **More options → Query (SQL)** for custom analysis or use the
+Use the overview tabs for details or **Open timeline** to see agent, inference,
+and native Perfetto tracks together in the default workspace. Use
+**More options → Query (SQL)** for custom analysis or use the
 command palette (`Ctrl+Shift+P`) to run the built-in `Agent Profiler:` queries.
 
 Choose **More options → Open workflow example** to explore a real delegated
