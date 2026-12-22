@@ -114,23 +114,21 @@ export const LINKED_SPANS_QUERY = `
   INCLUDE PERFETTO MODULE dev.agentprof.inference;
   INCLUDE PERFETTO MODULE org.pytorch.spans;
   WITH matches AS (
-    SELECT h.root_capture_id, cpu.span_id, c.message_id, s.step_id
+    SELECT h.root_capture_id, cpu.span_id, c.message_id, c.model, s.step_id
     FROM dev_agentprof_inference_calls c
     JOIN dev_agentprof_capture_hierarchy h USING (capture_id)
     JOIN dev_agentprof_inference_steps s USING (file_id, rid)
     JOIN _org_pytorch_cpu_slices cpu ON cpu.id = s.step_id
   ), linked AS (
-    SELECT DISTINCT root_capture_id, span_id FROM matches
+    SELECT root_capture_id, span_id, group_concat(DISTINCT model) AS models
+    FROM matches GROUP BY root_capture_id, span_id
   ), totals AS (
     SELECT root_capture_id, count(DISTINCT message_id) AS matched_responses,
       count(DISTINCT step_id) AS recorded_steps
     FROM matches GROUP BY root_capture_id
   )
-  SELECT l.root_capture_id, l.span_id, totals.matched_responses, totals.recorded_steps,
-    stats.operator_calls AS operators,
-    stats.input_calls AS tensors, stats.device_work AS accelerator,
-    EXISTS(SELECT 1 FROM _org_pytorch_cpu_slices a WHERE a.span_id = l.span_id
-      AND a.category = 'user_annotation' AND a.name NOT GLOB 'ProfilerStep#*') AS functions
+  SELECT l.root_capture_id, l.span_id, l.models, totals.matched_responses,
+    totals.recorded_steps, stats.device_work AS accelerator
   FROM linked l JOIN totals USING (root_capture_id)
   JOIN org_pytorch_span_stats stats USING (span_id)
   ORDER BY l.root_capture_id, l.span_id`;
@@ -149,6 +147,31 @@ export function inferenceStepsQuery(messageId: number, offset: number): string {
     LEFT JOIN dev_agentprof_inference_steps s USING (file_id, rid)
     WHERE c.message_id = ${messageId}
     ORDER BY s.forward_id LIMIT ${INFERENCE_PAGE_SIZE} OFFSET ${offset}`;
+}
+
+// Collapse memberships before joining stage totals: a step shared by multiple
+// requests must not contribute its kernel durations more than once.
+export function inferenceWindowQuery(profileId: number, spanId: number): string {
+  validCaptureId(profileId);
+  validId(spanId);
+  return `INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+    INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+    INCLUDE PERFETTO MODULE org.pytorch.spans;
+    WITH linked AS (
+      SELECT s.step_id, s.forward_id, s.stage, s.batch_size, cpu.ts,
+        group_concat(DISTINCT c.message_id) AS message_ids,
+        CASE WHEN count(DISTINCT s.rid) = 1 THEN max(s.query_tokens) END AS query_tokens,
+        CASE WHEN count(DISTINCT s.rid) = 1 THEN max(s.kv_tokens) END AS kv_tokens
+      FROM dev_agentprof_inference_calls c
+      JOIN dev_agentprof_capture_hierarchy h USING (capture_id)
+      JOIN dev_agentprof_inference_steps s USING (file_id, rid)
+      JOIN _org_pytorch_cpu_slices cpu ON cpu.id = s.step_id
+      WHERE h.root_capture_id = ${profileId} AND cpu.span_id = ${spanId}
+      GROUP BY s.step_id, s.forward_id, s.stage, s.batch_size, cpu.ts
+    )
+    SELECT l.*, b.stage AS component, b.summed_gpu_ns
+    FROM linked l LEFT JOIN dev_agentprof_step_stages b USING (step_id)
+    ORDER BY l.ts, l.step_id, b.summed_gpu_ns DESC`;
 }
 
 export function inferenceStagesQuery(stepId: number): string {

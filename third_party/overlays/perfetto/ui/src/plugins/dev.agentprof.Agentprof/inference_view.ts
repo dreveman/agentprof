@@ -13,6 +13,7 @@ interface Attrs {
   read: (sql: string) => Promise<Row[]>;
   select: (id: number) => void;
   target: {messageId: number} | {stageStepId: number};
+  explore?: () => void;
 }
 
 function metric(label: string, value: SqlValue | undefined) {
@@ -25,6 +26,30 @@ function link(label: string, id: SqlValue | undefined, select: Attrs['select']) 
     label, 'aria-label': label, icon: 'open_in_new', variant: ButtonVariant.Minimal,
     onclick: () => select(Number(id)),
   });
+}
+
+export function stepMode(mode: SqlValue | undefined) {
+  return mode === 'EXTEND' ? 'Prefill (EXTEND)' : String(mode ?? 'Step');
+}
+
+export function inferenceStep(row: Row, expandedSteps: Set<number>, {trace, read, select}: Omit<Attrs, 'target'>) {
+  const label = `${stepMode(row.stage)} #${row.forward_id}`;
+  const id = Number(row.step_id);
+  const open = row.step_id != null && expandedSteps.has(id);
+  const toggle = () => {
+    if (open) expandedSteps.delete(id);
+    else expandedSteps.add(id);
+  };
+  return m('.ap-inference-step', {key: `${row.forward_id}:${row.step_id}`},
+    m('.ap-inference-summary', row.step_id == null ? {} : disclosureRow(open, toggle),
+      row.step_id == null ? m('strong', label) : disclosureToggle(open, label, toggle, {label}),
+      m('span', `Batch size ${row.batch_size ?? '—'}`),
+      m('span', `Query tokens ${row.query_tokens ?? '—'}`),
+      m('span', `KV tokens ${row.kv_tokens ?? '—'}`),
+      link('CPU step', row.step_id, select) ?? 'Step slice unavailable',
+    ),
+    open && m(InferenceView, {trace, read, select, target: {stageStepId: id}}),
+  );
 }
 
 // Each disclosure belongs to one message or step. Only read the visible page,
@@ -63,7 +88,7 @@ export class InferenceView implements m.ClassComponent<Attrs> {
     if (!this.disposed) m.redraw();
   }
 
-  private steps(rows: Row[], {trace, read, select}: Attrs) {
+  private steps(rows: Row[], attrs: Attrs) {
     const first = rows[0];
     if (!first || first.match_status === 'unmatched') {
       return 'No matching SGLang request was recorded for this response.';
@@ -78,24 +103,10 @@ export class InferenceView implements m.ClassComponent<Attrs> {
         metric('Matched by', first.match_status === 'request_id' ? 'Request ID' : 'Response ID'),
       ),
       m('p.ap-muted', 'Only captured steps are shown. Kernel work belongs to the whole batch, not exclusively to this request.'),
-      rows.filter(row => row.forward_id != null).map(row => {
-        const label = `${row.stage === 'EXTEND' ? 'Prefill (EXTEND)' : row.stage ?? 'Step'} #${row.forward_id}`;
-        const id = Number(row.step_id);
-        const open = row.step_id != null && this.expandedSteps.has(id);
-        const toggle = () => {
-          if (open) this.expandedSteps.delete(id);
-          else this.expandedSteps.add(id);
-        };
-        return m('.ap-inference-step', {key: `${row.forward_id}:${row.step_id}`},
-          m('.ap-inference-summary', row.step_id == null ? {} : disclosureRow(open, toggle),
-            row.step_id == null ? m('strong', label) : disclosureToggle(open, label, toggle, {label}),
-            m('span', `Batch size ${row.batch_size ?? '—'}`),
-            m('span', `Query tokens ${row.query_tokens ?? '—'}`),
-            m('span', `KV tokens ${row.kv_tokens ?? '—'}`),
-            link('CPU step', row.step_id, select) ?? 'Step slice unavailable',
-          ),
-          open && m(InferenceView, {trace, read, select, target: {stageStepId: id}}),
-        );
+      rows.filter(row => row.forward_id != null).map(row => inferenceStep(row, this.expandedSteps, attrs)),
+      attrs.explore && m(Button, {
+        label: 'Explore inference', rightIcon: 'arrow_forward', variant: ButtonVariant.Minimal,
+        'aria-label': 'Explore inference for this response', onclick: attrs.explore,
       }),
     ];
   }

@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0
+import m from 'mithril';
+import type {Trace} from '../../public/trace';
+import type {SqlValue} from '../../trace_processor/query_result';
+import {Button, ButtonVariant} from '../../widgets/button';
+import {Card} from '../../widgets/card';
+import {inferenceStep, stepMode} from './inference_view';
+import {navigate} from './navigation';
+import {stageName} from './stage_table';
+import {inferenceWindowQuery, INFERENCE_PAGE_SIZE} from './overview_queries';
+
+type Row = Record<string, SqlValue>;
+interface Attrs {
+  trace: Trace;
+  profileId: number;
+  spanId: number;
+  steps: boolean;
+  messageId?: number;
+  read: (sql: string) => Promise<Row[]>;
+  selectSteps: (messageId?: number) => void;
+}
+
+// Keep the window and request scopes distinct. A batched step can appear in
+// several response memberships but its CPU/GPU work is recorded only once.
+export class InferenceAnalysis implements m.ClassComponent<Attrs> {
+  private rows?: Row[];
+  private failed = false;
+  private disposed = false;
+  private offset = 0;
+  private readonly expanded = new Set<number>();
+
+  oninit({attrs}: m.CVnode<Attrs>) {
+    void this.load(attrs);
+  }
+
+  onremove() {
+    this.disposed = true;
+  }
+
+  private async load({read, profileId, spanId}: Attrs) {
+    this.failed = false;
+    try {
+      this.rows = await read(inferenceWindowQuery(profileId, spanId));
+    } catch {
+      this.failed = true;
+    }
+    if (!this.disposed) m.redraw();
+  }
+
+  view({attrs}: m.CVnode<Attrs>): m.Children {
+    if (this.failed) return m('p.ap-error', 'Could not load linked inference steps. ',
+      m(Button, {label: 'Retry', onclick: () => void this.load(attrs)}));
+    if (!this.rows) return m('p.ap-muted', {role: 'status'}, 'Reading inference steps…');
+    const {messageId, steps, selectSteps, trace, read} = attrs;
+    const messages = new Set<number>();
+    const selected = new Map<number, Row>();
+    const phases = new Map<string, Set<number>>();
+    const work = new Map<string, Map<string, number>>();
+    const totals = new Map<string, number>();
+    for (const row of this.rows) {
+      const id = Number(row.step_id);
+      const members = String(row.message_ids).split(',').map(Number);
+      for (const member of members) messages.add(member);
+      if (messageId !== undefined && !members.includes(messageId)) continue;
+      selected.set(id, row);
+      const phase = row.stage === 'DECODE' ? 'Decode' : stepMode(row.stage);
+      if (!phases.has(phase)) phases.set(phase, new Set());
+      phases.get(phase)!.add(id);
+      if (row.summed_gpu_ns == null) continue;
+      totals.set(phase, (totals.get(phase) ?? 0) + Number(row.summed_gpu_ns));
+      const name = stageName(String(row.component));
+      if (!work.has(name)) work.set(name, new Map());
+      const group = work.get(name)!;
+      group.set(phase, (group.get(phase) ?? 0) + Number(row.summed_gpu_ns));
+    }
+    const items = [...selected.values()];
+    const title = steps ? 'Recorded inference steps' : 'GPU work by inference stage';
+    const durationCell = (phase: string, ns?: number) => {
+      const total = totals.get(phase);
+      if (ns === undefined || !total) return m('td', {'data-label': phase}, '—');
+      const pct = 100 * ns / total;
+      const label = pct > 0 && pct < 0.1 ? '<0.1%' : `${pct.toFixed(1)}%`;
+      return m('td', {'data-label': phase},
+        m('.ap-engine-duration',
+          m('span', `${(ns / 1e6).toFixed(3)} ms`),
+          m('span.ap-muted', label),
+          m('.ap-cellbar__track', m('.ap-cellbar__fill', {style: {width: `${pct}%`}}))));
+    };
+    const end = Math.min(this.offset + INFERENCE_PAGE_SIZE, items.length);
+    return m(Card, {className: 'ap-card ap-engine-analysis'},
+      m('.ap-card-header', m('h2', title),
+        steps ? m('label.ap-selector', 'Response ', m('select', {
+          value: String(messageId ?? ''),
+          onchange: (event: Event) => {
+            this.offset = 0;
+            const value = (event.target as HTMLSelectElement).value;
+            selectSteps(value ? Number(value) : undefined);
+          },
+        }, m('option', {value: ''}, 'All linked responses'),
+        [...messages].map(id => m('option', {value: String(id)}, `Model response #${id}`))))
+        : m(Button, {label: 'Explore steps', rightIcon: 'arrow_forward',
+            variant: ButtonVariant.Minimal, onclick: () => selectSteps()})),
+      m('p.ap-muted', 'Only captured steps linked to this agent profile are included. Shared batches count once, not once per request.'),
+      !items.length ? m('p.ap-muted', 'No matching steps in this window.') : [
+        m('.ap-inference-counts',
+          !steps && m('span', m('strong', String(messages.size)), messages.size === 1 ? ' model response' : ' model responses'),
+          [...phases].map(([name, ids]) =>
+            m('span', m('strong', String(ids.size)), ` ${name} ${ids.size === 1 ? 'step' : 'steps'}`))),
+        work.size > 0 && m('.ap-table-scroll', m('table.ap-inference-work',
+          m('thead', m('tr', m('th', 'Stage'), [...phases.keys()].map(phase => m('th', `${phase} · summed GPU work`)))),
+          m('tbody', [...work].map(([name, group]) => m('tr',
+            m('td', {'data-label': 'Stage'}, m('strong', name)),
+            [...phases.keys()].map(phase => durationCell(phase, group.get(phase)))))),
+        )),
+        work.size > 0 && m('p.ap-muted', 'Each percentage is a share of the column’s summed kernel durations, not elapsed time. A dash means no timing was recorded.'),
+        steps && m('.ap-turns', items.slice(this.offset, end).map(row =>
+          inferenceStep(row, this.expanded, {trace, read, select: id => {
+            navigate(trace, '/viewer');
+            trace.selection.selectSqlEvent('slice', id, {scrollToSelection: true});
+          }}))),
+        steps && items.length > INFERENCE_PAGE_SIZE && m('.ap-inference-counts',
+          m(Button, {label: 'Previous', disabled: !this.offset, onclick: () => {this.offset -= INFERENCE_PAGE_SIZE;}}),
+          `${this.offset + 1}–${end} of ${items.length}`,
+          m(Button, {label: 'Next', disabled: end >= items.length, onclick: () => {this.offset += INFERENCE_PAGE_SIZE;}})),
+      ],
+    );
+  }
+}

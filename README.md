@@ -51,13 +51,19 @@ layer account for 2.933 ms of summed GPU work. The longer launch took 2.733 ms.
 
 ![Gemma prefill expanded through Dense FFN, gate_up_proj and layer 0 to two Marlin kernels](docs/images/pi-gemma-inference.png)
 
-**Where should we investigate first?** Across all 48 layers, `gate_up_proj`
-accounts for 141.4 ms, or 45.3% of the prefill step’s summed GPU work.
+**Where should we investigate first?** Select **Inference → Overview** to
+compare the recorded prefill and decode steps. Dense FFN accounts for 70.8%
+of prefill GPU work, compared with 55.3% across the three decode steps.
+
+![Inference overview comparing GPU work by stage for prefill and decode](docs/images/inference-overview.png)
+
+Across all 48 layers, `gate_up_proj` alone accounts for 141.4 ms, or 45.3%
+of the prefill step’s summed GPU work.
 That makes it worth investigating, but kernel durations can overlap. Check
 the timeline before translating that share into potential latency savings.
 
 **Verify the same launch in the full recording.** Stay in this agent profile
-and select **Accelerator**. Expand **Device kernels**, the top Marlin kernel,
+and select **Inference → Accelerator**. Expand **Device kernels**, the top Marlin kernel,
 and **Launch instances**. The 2.733 ms execution from layer 0 is launch **#3**
 in this kernel’s list. Expand it and open **Launch Statistics** to inspect
 the grid, block dimensions, and register use.
@@ -91,8 +97,11 @@ Open inference serving example** and expand **Recording timeline** in **Summary*
 ## Explore a recording
 
 When a model request links an agent or one of its subagents to a PyTorch
-profiling window, **Functions**, **Operators**, **Tensors**, and **Accelerator**
-appear alongside the agent tabs as their data is available. See the
+profiling window, the **Inference** tab brings the engine details into that
+agent profile. **Overview** compares prefill and decode GPU work. **Steps**
+lets you filter by model response and expand individual batches. **Functions**,
+**Operators**, **Tensors**, and **Accelerator** describe the selected window.
+See the
 [drill-down guide](docs/investigating-agents.md#follow-a-model-response-into-gpu-work)
 for the SQL behind the links.
 

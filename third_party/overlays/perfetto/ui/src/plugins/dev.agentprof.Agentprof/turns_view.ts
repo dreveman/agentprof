@@ -19,6 +19,7 @@ interface Attrs {
   trace: Trace;
   rows: Row[];
   read: (sql: string) => Promise<Row[]>;
+  exploreInference: (spanId: number, messageId: number) => void;
   loader: OverviewLoader<Row>;
   clockAligned: boolean;
   systemByPrompt?: Map<number, Row>;
@@ -92,7 +93,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
     );
   }
 
-  private events(row: Row, {trace, loader, clockAligned, systemByPrompt, read}: Attrs) {
+  private events(row: Row, {trace, loader, clockAligned, systemByPrompt, read, exploreInference}: Attrs) {
     const id = number(row.prompt_id);
     const state = loader.turnDetails.get(id);
     if (state?.error) {
@@ -261,7 +262,9 @@ export class TurnsView implements m.ClassComponent<Attrs> {
           ),
         ),
         open && m(InferenceView, {
-          target: {messageId: number(event.id)}, read, trace,
+          target: {messageId: responseId}, read, trace,
+          explore: event.inference_span_ids == null ? undefined :
+            () => exploreInference(Number(text(event.inference_span_ids).split(',')[0]), responseId),
           select: (sliceId: number) => this.select(trace, sliceId),
         }),
       ]);
