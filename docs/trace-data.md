@@ -73,7 +73,7 @@ and recovery.
 | `Context window` | Active model's context limit, in tokens; changes with the model |
 | `Compaction` | `compact` spans for successful, failed, or aborted Pi compactions |
 
-Track and counter labels use sentence case. The Agent Profiler workspace keeps
+Track and counter labels use sentence case. The default workspace keeps
 the main thread, **Requests**, **Responses**, **Tools**, **Context size**,
 and **Context window**
 directly visible. **Token usage** holds cumulative input/output counters.
@@ -91,7 +91,7 @@ and **CPU time (interval)**. The CPU counter measures microseconds consumed sinc
 the preceding sample, not utilization. **Tracing** contains **Dropped events**,
 **Queue depth**, **Lane overflows**, and optional configuration intervals.
 Both diagnostic groups start collapsed
-in the Agent Profiler workspace and appear only when they contain samples.
+in the default workspace and appear only when they contain samples.
 
 Internal counter keys remain stable (for example `llm.tokens.input`); emitted
 track labels are human-readable. The reader recognizes both old dotted names
@@ -126,7 +126,9 @@ optional role. These labels describe agents only when the agent/process mapping
 is one-to-one; agents sharing a process must use generic tracks and per-agent
 metadata instead of synthetic processes or process-wide agent labels.
 
-The Agent Profiler workspace reuses upstream process summary rows and labels.
+The default workspace keeps native process summary rows, labels, and inference
+tracks. Raw capture groups retain tracks not covered by the curated agent
+renderers.
 Multiple captures within a process stay in generic groups named **Session** or
 **Subagent session**, using the recorded label or a shortened session ID. They
 represent logical sessions, alongside one native row for each actual OS thread. If a loaded

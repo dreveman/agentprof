@@ -407,7 +407,7 @@ try {
   assert.equal(initialGroups.filter(n => n.collapsed).length, 3, 'Subagent processes start collapsed');
   assert.equal(initialGroups.filter(n => !n.collapsed).length, 1, 'The parent process starts expanded');
   const diagnostics = await page.evaluate(() => window.app.trace.currentWorkspace.flatTracks
-    .filter(n => n.name === 'Runtime' || n.name === 'Tracing')
+    .filter(n => !n.uri && (n.name === 'Runtime' || n.name === 'Tracing'))
     .map(n => ({name: n.name, collapsed: n.collapsed, children: n.children.map(c => c.name)})));
   assert.equal(diagnostics.length, 8, 'Each process capture has its own diagnostic groups');
   assert.ok(diagnostics.every(n => n.collapsed), 'Diagnostic groups start collapsed');
@@ -892,7 +892,8 @@ try {
   await comparison.locator('tbody tr').first().waitFor();
   const shared = await page.evaluate(() => window.app.trace.currentWorkspace.children.map(node => ({
     uri: node.uri, name: node.name, subtitle: node.subtitle,
-    captures: node.children.map(child => ({name: child.name, uri: child.uri, subtitle: child.subtitle})),
+    captures: node.children.filter(child => /^Session /.test(child.name))
+      .map(child => ({name: child.name, uri: child.uri, subtitle: child.subtitle})),
   })));
   assert.equal(shared.length, 1);
   assert.equal(shared[0].name, 'shared-host 4321');
@@ -917,7 +918,8 @@ try {
   assert.deepEqual(await comparison.locator('.ap-session-label').allTextContents(), ['plan', 'sandbox, network-off']);
   const hierarchyGroups = await page.evaluate(() => window.app.trace.currentWorkspace.children.map(n => ({
     name: n.name, collapsed: n.collapsed,
-    captures: n.children.map(c => ({name: c.name, collapsed: c.collapsed,
+    captures: n.children.filter(c => /^(?:Subagent session|Session) /.test(c.name))
+      .map(c => ({name: c.name, collapsed: c.collapsed,
       groups: c.children.filter(g => ['Runtime', 'Tracing'].includes(g.name))
         .map(g => ({name: g.name, collapsed: g.collapsed, children: g.children.map(t => t.name)}))})),
   })));
@@ -937,7 +939,8 @@ try {
   await page.locator('.ap-banner').filter({hasText: 'unattached.pftrace'}).waitFor({timeout: 60000});
   await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
   await overview().waitFor({timeout: 60000});
-  const unattached = await page.evaluate(() => window.app.trace.currentWorkspace.children.map(node => ({
+  const unattached = await page.evaluate(() => window.app.trace.currentWorkspace.children
+    .filter(node => /^Session /.test(node.name)).map(node => ({
     uri: node.uri, name: node.name, subtitle: node.subtitle,
   })));
   assert.deepEqual(unattached, [{uri: undefined, name: 'Session unattached', subtitle: 'Session unattached-agent · Capture unattached'}]);
@@ -1523,8 +1526,25 @@ try {
   await decode.getByRole('button', {name: 'DECODE #10', expanded: false}).waitFor();
   const kernelId = Number(await instance.getAttribute('data-slice-id'));
   await instance.locator('.pf-pytorch-timeline-link').click();
-  await page.waitForFunction(id => window.app.trace.selection.selection.kind === 'track_event' &&
-    window.app.trace.selection.selection.eventId === id, kernelId);
+  await page.waitForFunction(id => {
+    const trace = window.app.trace;
+    const selection = trace.selection.selection;
+    if (selection.kind !== 'track_event' || selection.eventId !== id) return false;
+    const track = trace.defaultWorkspace.getTrackByUri(selection.trackUri);
+    if (!track || trace.currentWorkspace !== trace.defaultWorkspace) return false;
+    for (let node = track.parent; node; node = node.parent) if (node.collapsed) return false;
+    return true;
+  }, kernelId);
+  assert.equal(await page.evaluate(() => {
+    const trace = window.app.trace;
+    return trace.workspaces.all.length === 1 && trace.workspaces.all[0] === trace.defaultWorkspace;
+  }), true, 'Combined traces use only the default workspace');
+  assert.equal(await page.evaluate(async () => {
+    const trace = window.app.trace;
+    const result = await trace.engine.query("SELECT id FROM slice WHERE name = 'sglang.step' AND category = 'user_annotation' LIMIT 1");
+    const event = await trace.selection.resolveSqlEvent('slice', Number(result.iter({}).get('id')));
+    return event !== undefined && trace.defaultWorkspace.getTrackByUri(event.trackUri) !== undefined;
+  }), true, 'SGLang CPU annotations also have a track in Default');
 
   assert.deepEqual(errors, [], 'Browser reported JavaScript errors');
   console.log('PASS browser: real harness examples, recorded-file merge, overview, reload, model/tool drill-down, file import, narrow layout, session summaries, native process labels, context composition and filters across four harnesses, timeline links and older trace fallback');
