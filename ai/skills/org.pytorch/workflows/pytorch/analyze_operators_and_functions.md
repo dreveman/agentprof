@@ -14,7 +14,7 @@ Load `org.pytorch.operators` to inspect aggregated timing (`count`, `total`,
 `p95_duration`, `p99_duration`, `max_duration`) for each annotated function
 region, the aggregated CPU operators and GPU kernels nested inside each
 function, and the span-level recording waterfall (mirrors the **Functions** tab
-and **Recording timeline** on the Summary tab):
+and **Profile timeline** on the Summary tab):
 
 ```sql
 INCLUDE PERFETTO MODULE org.pytorch.operators;

@@ -207,7 +207,7 @@ test('summary is the default tab and scopes aggregates to the selected span', as
   await Promise.resolve();
   draw();
   expect(root.querySelector('h2')?.textContent).toBe(
-    'What happened in this recording?',
+    'What work was captured in this profile?',
   );
   expect(
     root.querySelector('.pf-pytorch-overview__summary .pf-pytorch-context'),
@@ -545,7 +545,7 @@ test('recorded functions and operators expand to show their sample call timeline
   const recWf = root.querySelector(
     '.pf-pytorch-overview__summary .pf-pytorch-recording-waterfall',
   );
-  expect(recWf?.textContent).toContain('Recording timeline');
+  expect(recWf?.textContent).toContain('Profile timeline');
   expect(recWf?.textContent).toContain('Functions only');
   expect(recWf?.querySelectorAll('.pf-pytorch-waterfall__row')).toHaveLength(0);
   recWf
@@ -1825,7 +1825,7 @@ test('marking a profiler run as baseline compares high-level summary and acceler
   expect(root.textContent).not.toContain('Comparing against baseline:');
 });
 
-test('workload metrics render top 4 highlights after Workload card in "What happened in this recording?" and detailed Workload tab', async () => {
+test('workload metrics render top 4 highlights after Workload card in "What work was captured in this profile?" and detailed Workload tab', async () => {
   const workloadSpan: ProfilerSpan = {
     id: 1,
     ts: markers[0]!.ts,

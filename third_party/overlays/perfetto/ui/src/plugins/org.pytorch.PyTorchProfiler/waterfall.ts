@@ -1211,7 +1211,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
       '.pf-pytorch-waterfall.pf-pytorch-recording-waterfall',
       disclosureHeader(
         '.pf-pytorch-waterfall__header.pf-pytorch-recording-waterfall__header',
-        'Recording timeline',
+        'Profile timeline',
         `${Duration.humanise(windowDur)} window · ${topFunctions.length.toLocaleString()} ${fnWord}`,
         this.expanded,
         toggleExpanded,
@@ -1220,7 +1220,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
         '.pf-pytorch-waterfall__activity',
         {
           'role': 'img',
-          'aria-label': 'Recording function and device kernel activity',
+          'aria-label': 'Profile function and device kernel activity',
         },
         segments.map(([label, dur, cls]) => {
           const pos = intervalPosition(origin, origin + dur, origin, limit);
@@ -1351,7 +1351,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
               topFunctions.length.toLocaleString() +
               ' of ' +
               functions.length.toLocaleString() +
-              ' functions in this recording. Explore functions or open the timeline for the full trace.',
+              ' functions in this profile. Explore functions or open the timeline for the full trace.',
           ),
       ],
     );

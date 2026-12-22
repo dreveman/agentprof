@@ -3,7 +3,7 @@
 Choose **More options → Open inference serving example** or open
 [TP-0.pftrace](TP-0.pftrace) directly in [Agent Profiler](https://ui.agentprof.dev/).
 
-1. In **Summary**, expand **Recording timeline** to see the scheduler, SGLang
+1. In **Summary**, expand **Profile timeline** to see the scheduler, SGLang
    steps, and CUDA graph replays alongside kernel activity.
 2. Compare the four calls to `scheduler.run_batch` with
    `scheduler.process_batch_result`. The annotated functions and GPU kernels

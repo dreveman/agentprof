@@ -74,7 +74,7 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
       group.set(phase, (group.get(phase) ?? 0) + Number(row.summed_gpu_ns));
     }
     const items = [...selected.values()];
-    const title = steps ? 'Recorded inference steps' : 'GPU work by inference stage';
+    const title = steps ? 'Recorded inference steps' : 'How was GPU work distributed across inference stages?';
     const durationCell = (phase: string, ns?: number) => {
       const total = totals.get(phase);
       if (ns === undefined || !total) return m('td', {'data-label': phase}, '—');

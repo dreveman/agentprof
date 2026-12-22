@@ -708,10 +708,9 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
               active === tab.key &&
               m(
                 '.pf-pytorch-overview__content',
-                active === 'summary' && embedded.summary,
                 active === 'steps'
                   ? embedded.steps
-                  : this.renderTab(trace, active, embedded.select),
+                  : this.renderTab(trace, active, embedded),
               ),
           })),
         }),
@@ -1178,8 +1177,10 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
   private renderTab(
     trace: Trace,
     tab: string,
-    select = (key: string) => navigate(trace, '/pytorch/' + key),
+    embedded?: OverviewAttrs['embedded'],
   ): m.Children {
+    const select =
+      embedded?.select ?? ((key: string) => navigate(trace, '/pytorch/' + key));
     if (isCustomTabKey(tab)) {
       const customTab = getCustomTabStore(trace).getTabByKey(tab);
       if (customTab) {
@@ -1693,6 +1694,12 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
       });
     }
     const workloadOnly = isWorkloadOnlySpan(data);
+    const heading = m(
+      'h2',
+      embedded
+        ? 'What inference work was captured in this profile?'
+        : 'What work was captured in this profile?',
+    );
     return [
       m(
         Card,
@@ -1700,14 +1707,14 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
         data.workloadMetrics
           ? m(
               'header.pf-pytorch-overview__card-heading',
-              m('h2', 'What happened in this recording?'),
+              heading,
               m(Button, {
                 label: 'Explore workload',
                 icon: 'arrow_forward',
                 onclick: () => select('workload'),
               }),
             )
-          : m('h2', 'What happened in this recording?'),
+          : heading,
         m(
           'p.pf-pytorch-workload__message',
           workloadOnly
@@ -1832,6 +1839,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
           () => select('accelerator'),
           baseline,
         ),
+      embedded?.summary,
       data.functions.length > 0 &&
         m(
           Card,
