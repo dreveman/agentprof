@@ -38,7 +38,7 @@ import {
 import {PYTORCH_SQL_PACKAGE} from './sql_package';
 
 export {PyTorchOverview, type ProfilerSpan};
-export {spanAcceleratorPresentation} from './overview';
+export {preloadProfilerSpan, spanAcceleratorPresentation} from './overview';
 export {KernelTable} from './kernels';
 export {shareBar as kernelShareBar} from './waterfall';
 export type {CallInstanceRow, KernelSummary} from './overview_data';

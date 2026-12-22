@@ -36,6 +36,8 @@ export function createTurnSetup(query: () => Promise<unknown>) {
 export class OverviewLoader<Row> {
   private disposed = false;
   private turnGeneration = 0;
+  private readonly sections = new Map<OverviewSection, Promise<void>>();
+  private readonly details = new Map<number, Promise<void>>();
   readonly turnDetails = new Map<number, QueryState<Row>>();
   loadingMoreTurns = false;
   turnPageError?: string;
@@ -51,53 +53,77 @@ export class OverviewLoader<Row> {
     return !this.disposed && (generation === undefined || generation === this.turnGeneration);
   }
 
-  open(tab: OverviewTab) {
-    if (this.disposed) return;
-    for (const key of TAB_QUERIES[tab]) {
+  open(tab: OverviewTab): Promise<void[]> {
+    if (this.disposed) return Promise.resolve([]);
+    return Promise.all(TAB_QUERIES[tab].flatMap(key => {
       const summary = this.data.summary?.rows?.[0] as {scripts?: unknown} | undefined;
       if (tab === 'Tools' && (key === 'scripts' || key === 'script_calls') && summary &&
-          Number(summary.scripts ?? 0) === 0) continue;
+          Number(summary.scripts ?? 0) === 0) return [];
       const sysSummary = this.data.system_summary?.rows?.[0] as {has_system_data?: unknown} | undefined;
       if (tab !== 'System' && key !== 'system_summary' && key.startsWith('system_') && sysSummary &&
-          Number(sysSummary.has_system_data ?? 0) === 0) continue;
-      if (this.data[key] !== undefined) continue;
-      this.data[key] = {};
-      const generation = key === 'turns' || key === 'turn_unassigned' || key === 'system_turns' ? this.turnGeneration : undefined;
-      void Promise.resolve()
-        .then(() => this.current(generation) ? this.query(key) : [])
-        .then((rows) => {if (this.current(generation)) this.data[key] = {rows};})
-        .catch((error) => {if (this.current(generation)) this.data[key] = {error: String(error)};})
-        .finally(() => {if (this.current(generation)) this.changed();});
-    }
+          Number(sysSummary.has_system_data ?? 0) === 0) return [];
+      return [this.loadSection(key)];
+    }));
+  }
+
+  private loadSection(key: OverviewSection): Promise<void> {
+    const pending = this.sections.get(key);
+    if (pending) return pending;
+    if (this.data[key] !== undefined || this.disposed) return Promise.resolve();
+    this.data[key] = {};
+    const generation = key === 'turns' || key === 'turn_unassigned' || key === 'system_turns' ? this.turnGeneration : undefined;
+    const task = Promise.resolve()
+      .then(() => this.current(generation) ? this.query(key) : [])
+      .then((rows) => {if (this.current(generation)) this.data[key] = {rows};})
+      .catch((error) => {if (this.current(generation)) this.data[key] = {error: String(error)};})
+      .finally(() => {if (this.current(generation)) this.changed();});
+    this.sections.set(key, task);
+    return task;
+  }
+
+  async preload() {
+    await Promise.all([this.loadSection('summary'), this.loadSection('system_summary')]);
+    const system = this.data.system_summary?.rows?.[0] as {has_system_data?: unknown} | undefined;
+    const tabs = Object.keys(TAB_QUERIES) as OverviewTab[];
+    await Promise.all(tabs.filter(tab => tab !== 'System' || Number(system?.has_system_data ?? 0) > 0)
+      .map(tab => this.open(tab)));
   }
 
   retryTurns() {
     if (this.disposed || !(this.data.turns?.error || this.data.turn_unassigned?.error)) return;
     this.turnGeneration++;
-    delete this.data.turns;
-    delete this.data.turn_unassigned;
+    for (const key of ['turns', 'turn_unassigned', 'system_turns'] as const) {
+      delete this.data[key];
+      this.sections.delete(key);
+    }
     this.turnDetails.clear();
+    this.details.clear();
     this.turnPageError = undefined;
     this.loadingMoreTurns = false;
     this.open('Turns');
     this.changed();
   }
 
-  openTurn(id: number) {
-    if (this.disposed || !this.turnQueries || this.turnDetails.has(id)) return;
+  openTurn(id: number): Promise<void> {
+    const pending = this.details.get(id);
+    if (pending) return pending;
+    if (this.disposed || !this.turnQueries || this.turnDetails.has(id)) return Promise.resolve();
     this.turnDetails.set(id, {});
     const query = this.turnQueries;
     const generation = this.turnGeneration;
-    void Promise.resolve()
+    const task = Promise.resolve()
       .then(() => this.current(generation) ? query.details(id) : [])
       .then((rows) => {if (this.current(generation)) this.turnDetails.set(id, {rows});})
       .catch((error) => {if (this.current(generation)) this.turnDetails.set(id, {error: String(error)});})
       .finally(() => {if (this.current(generation)) this.changed();});
+    this.details.set(id, task);
+    return task;
   }
 
   retryTurn(id: number) {
     if (this.disposed || !this.turnDetails.get(id)?.error) return;
     this.turnDetails.delete(id);
+    this.details.delete(id);
     this.openTurn(id);
   }
 
@@ -124,5 +150,7 @@ export class OverviewLoader<Row> {
   dispose() {
     this.disposed = true;
     this.turnDetails.clear();
+    this.sections.clear();
+    this.details.clear();
   }
 }

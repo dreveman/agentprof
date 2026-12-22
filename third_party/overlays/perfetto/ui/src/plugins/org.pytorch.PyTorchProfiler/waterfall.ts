@@ -1097,6 +1097,15 @@ const recordingWaterfallCache = new WeakMap<
   Map<number, RecordingWaterfallData>
 >();
 
+export async function preloadRecordingWaterfall(trace: Trace, span: RecordingWaterfallAttrs['span']) {
+  let cache = recordingWaterfallCache.get(trace);
+  if (!cache) {
+    cache = new Map();
+    recordingWaterfallCache.set(trace, cache);
+  }
+  if (!cache.has(span.id)) cache.set(span.id, await loadRecordingWaterfall(trace.engine, span));
+}
+
 export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAttrs> {
   private expanded = false;
   private key?: string;

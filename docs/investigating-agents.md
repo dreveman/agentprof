@@ -8,6 +8,14 @@ in the timeline; **Open timeline** opens the default workspace, where grouped
 agent tracks appear alongside native inference, GPU, and system tracks. The command palette (`Ctrl+Shift+P`) provides the `Agent Profiler:` SQL
 queries for additional investigation; **More options → Query (SQL)** supports custom queries.
 
+Opening or switching an agent profile prepares the built-in tabs before showing
+content. The loading screen names the active phase and shows its elapsed time.
+**Profile load timings** remains available below the tabs afterward. The preload
+includes the initial page of turns and their timelines, plus linked PyTorch
+windows and the initial inference step details when present. Larger result sets
+remain paginated; fetching more rows or asking for detailed profiler call
+instances still loads that additional data on demand.
+
 A right-pointing chevron marks a collapsed row. Click the label, metrics, or
 chevron to expand it in place; click again to collapse. With the chevron
 focused, Enter and Space do the same. A straight arrow opens another analysis

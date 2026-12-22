@@ -126,27 +126,27 @@ export async function checkTurns(page) {
   await page.locator('.pf-popup:not(.pf-popup--closing) .pf-menu-item[aria-label="Dark mode"]').click();
 }
 
-async function checkSetupRetry(page) {
+async function checkPreloadedTurns(page) {
+  await page.locator('.ap-profile-load-timings').waitFor();
+  assert.match(await page.locator('.ap-profile-load-timings').textContent(), /Preparing turn timelines/);
   await page.evaluate(() => {
     const engine = window.app.trace.engine;
     const original = engine.query.bind(engine);
-    let fail = true;
-    engine.query = async sql => {
-      if (sql.includes('INCLUDE PERFETTO MODULE dev.agentprof.turns')) {
-        if (fail) {
-          fail = false;
-          await original('CREATE TABLE _dev_agentprof_turn_work(stale INTEGER)');
-          throw new Error('Synthetic setup failure');
-        }
-        engine.query = original;
-      }
+    window.lateTurnQueries = 0;
+    engine.query = sql => {
+      if (sql.includes('dev_agentprof_turn_waterfall(')) window.lateTurnQueries++;
       return original(sql);
     };
+    window.restoreTurnQueries = () => {engine.query = original;};
   });
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Turns', {exact: true}).click();
-  await page.getByRole('button', {name: 'Retry turns', exact: true}).first().click();
-  await page.locator('.ap-turn').first().waitFor();
-  assert.equal(await page.locator('.ap-error').count(), 0, 'Retry recovers after a partially completed native setup');
+  const turn = page.locator('.ap-turn').first();
+  await turn.getByRole('button', {name: /^Expand turn /}).click();
+  await turn.locator('.ap-turn-event-link').first().waitFor();
+  assert.equal(await page.evaluate(() => window.lateTurnQueries), 0);
+  await turn.getByRole('button', {name: /^Collapse turn /}).click();
+  await page.evaluate(() => window.restoreTurnQueries());
+  await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
 }
 
 async function checkTurnStress(page) {
@@ -272,8 +272,8 @@ async function main() {
     await page.locator('.ap-session-summary tbody tr').first().waitFor({timeout: 60000});
     await page.waitForFunction(() => !window.app.isLoadingTrace &&
       new URLSearchParams(location.hash.split('?')[1]).get('local_cache_key') === window.app.trace.traceInfo.uuid);
-    console.log('Checking native setup retry');
-    await checkSetupRetry(page);
+    console.log('Checking profile preload');
+    await checkPreloadedTurns(page);
     console.log('Checking synthetic Turns UI');
     await checkTurns(page);
     console.log('Checking large WASM fixture');

@@ -3,7 +3,7 @@
 import m from 'mithril';
 import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {Button, ButtonVariant} from '../../widgets/button';
-import PyTorchProfilerPlugin, {PyTorchOverview, spanAcceleratorPresentation, type ProfilerSpan} from '../org.pytorch.PyTorchProfiler';
+import PyTorchProfilerPlugin, {preloadProfilerSpan, PyTorchOverview, spanAcceleratorPresentation, type ProfilerSpan} from '../org.pytorch.PyTorchProfiler';
 import {Tabs} from '../../widgets/tabs';
 import {Card} from '../../widgets/card';
 import {Callout} from '../../widgets/callout';
@@ -30,6 +30,10 @@ import {
   turnEventsQuery,
   turnInferenceQuery,
   LINKED_SPANS_QUERY,
+  inferenceStepsQuery,
+  inferenceStagesQuery,
+  inferenceWindowQuery,
+  INFERENCE_PAGE_SIZE,
   turnsPageQuery,
 } from './overview_queries';
 import {OverviewLoader, type OverviewTab} from './overview_loader';
@@ -497,6 +501,15 @@ export class Overview implements m.ClassComponent<Attrs> {
   private loadTurns?: () => Promise<unknown>;
   private disposed = false;
   private profiles?: Row[];
+  private readonly detailRows = new Map<string, Promise<Row[]>>();
+  private readonly preparedProfiles = new Set<number | undefined>();
+  private loading = true;
+  private loadGeneration = 0;
+  private loadPhase = '';
+  private phaseStarted = 0;
+  private progressTimer?: ReturnType<typeof setInterval>;
+  private loadHistory: Array<{name: string; ms: number}> = [];
+  private linkedReady: Promise<unknown> = Promise.resolve();
   private readonly linkedSpans: LinkedSpan[] = [];
   private selectedSpanId?: number;
   private inferenceMessageId?: number;
@@ -518,14 +531,14 @@ export class Overview implements m.ClassComponent<Attrs> {
     this.trace = attrs.trace;
     this.loadTurns = attrs.loadTurns;
     const spans = attrs.trace.plugins.getPlugin(PyTorchProfilerPlugin).spans;
+    this.loadPhase = 'Discovering profiles and linked inference';
     if (spans.length) {
-      void this.readRows(LINKED_SPANS_QUERY).then(rows => {
+      this.linkedReady = this.readRows(LINKED_SPANS_QUERY).then(rows => {
         if (this.disposed) return;
         for (const coverage of rows) {
           const span = spans.find(candidate => candidate.id === number(coverage.span_id));
           if (span) this.linkedSpans.push({root: number(coverage.root_capture_id), span, coverage});
         }
-        m.redraw();
       }).catch(() => {
         // Optional inference data must not block the agent profile.
       });
@@ -536,10 +549,14 @@ export class Overview implements m.ClassComponent<Attrs> {
     if (initial !== undefined) this.tab = initial;
     const initialCustom = customTabKeyFromSubpage(initialSubpage);
     if (initialCustom !== undefined) this.customTabKey = initialCustom;
-    void this.readRows(PROFILES_QUERY).then((rows) => {
+    const discoveryStart = this.phaseStarted = performance.now();
+    this.progressTimer = setInterval(() => {if (this.loading) m.redraw();}, 200);
+    void this.readRows(PROFILES_QUERY).then(async (rows) => {
+      await this.linkedReady;
       if (this.disposed) return;
       this.profiles = rows;
       const firstProfile = rows[0];
+      this.loadHistory.push({name: this.loadPhase, ms: performance.now() - discoveryStart});
       this.selectProfile(firstProfile !== undefined ? number(firstProfile.capture_id) : undefined);
       m.redraw();
     }).catch((error) => {
@@ -553,8 +570,10 @@ export class Overview implements m.ClassComponent<Attrs> {
 
   onremove() {
     this.disposed = true;
+    clearInterval(this.progressTimer);
     for (const entry of this.profileCaches.values()) entry.loader.dispose();
     this.profileCaches.clear();
+    this.detailRows.clear();
   }
 
   private async readRows(sql: string): Promise<Row[]> {
@@ -566,16 +585,96 @@ export class Overview implements m.ClassComponent<Attrs> {
     return rows;
   }
 
+  private readDetails(sql: string): Promise<Row[]> {
+    let task = this.detailRows.get(sql);
+    if (!task) {
+      task = this.readRows(sql).catch(error => {
+        this.detailRows.delete(sql);
+        throw error;
+      });
+      this.detailRows.set(sql, task);
+    }
+    return task;
+  }
+
+  private async warmStages(rows: Row[]) {
+    const ids = new Set(rows.filter(row => row.step_id != null).map(row => number(row.step_id)));
+    await Promise.allSettled([...ids].map(id => this.readDetails(inferenceStagesQuery(id))));
+  }
+
+  private async prepareProfile(profileId: number | undefined, loader: OverviewLoader<Row>) {
+    const generation = ++this.loadGeneration;
+    this.loading = !this.preparedProfiles.has(profileId);
+    if (!this.loading) return;
+    const current = () => !this.disposed && generation === this.loadGeneration;
+    const phase = async (name: string, run: () => Promise<unknown>) => {
+      if (!current()) return;
+      this.loadPhase = name;
+      const start = this.phaseStarted = performance.now();
+      m.redraw();
+      await run();
+      if (current()) this.loadHistory.push({name, ms: performance.now() - start});
+    };
+    try {
+      await phase('Preparing Summary, Turns, Tools, Context and Sessions', () => loader.preload());
+      await phase('Preparing turn timelines', async () => {
+        const rows = loader.data.turns?.rows ?? [];
+        // Bound queued work so a profile switch doesn't monopolize the engine.
+        for (let i = 0; current() && i < rows.length; i += 16) {
+          await Promise.all(rows.slice(i, i + 16).map(row => loader.openTurn(number(row.prompt_id))));
+        }
+      });
+      const spans = this.linkedSpans.filter(item => item.root === profileId);
+      if (spans.length && profileId !== undefined) {
+        await phase('Preparing linked inference windows and steps', async () => {
+          for (const {span} of spans) {
+            if (!current()) return;
+            const [window] = await Promise.allSettled([
+              this.readDetails(inferenceWindowQuery(profileId, span.id)),
+              preloadProfilerSpan(this.trace!, span),
+            ]);
+            if (window.status === 'fulfilled' && current()) {
+              const ids = new Set<number>();
+              await this.warmStages(window.value.filter(row => {
+                const id = number(row.step_id);
+                if (ids.has(id) || ids.size >= INFERENCE_PAGE_SIZE) return false;
+                ids.add(id);
+                return true;
+              }));
+            }
+          }
+          for (const detail of loader.turnDetails.values()) {
+            if (!current()) return;
+            for (const row of detail.rows ?? []) {
+              if (!current()) return;
+              if (row.inference_steps == null) continue;
+              const steps = await this.readDetails(inferenceStepsQuery(number(row.id), 0)).catch(() => []);
+              if (current()) await this.warmStages(steps);
+            }
+          }
+        });
+      }
+    } catch (error) {
+      if (current()) this.profilesError = String(error);
+    } finally {
+      if (current()) {
+        this.preparedProfiles.add(profileId);
+        this.loading = false;
+        m.redraw();
+      }
+    }
+  }
+
   private ensureProfileCache(profileId: number | undefined): {loader: OverviewLoader<Row>; data: Partial<Record<Section, State>>} {
     const cacheKey: number | 'all' = profileId ?? 'all';
     let entry = this.profileCaches.get(cacheKey);
     if (entry === undefined) {
       const data: Partial<Record<Section, State>> = {};
       const ensureTurns = this.loadTurns!;
-      const loader = new OverviewLoader<Row>(async key => {
+      const loader: OverviewLoader<Row> = new OverviewLoader<Row>(async key => {
         if (key === 'turns' || key === 'turn_unassigned' || key === 'system_turns') await ensureTurns();
         return this.readRows(overviewQueryFor(key, profileId));
-      }, () => m.redraw(), data, {
+      }, () => {if (!this.loading) m.redraw();}, data, {
         details: async id => {
           await ensureTurns();
           const events = await this.readRows(turnEventsQuery(id));
@@ -599,7 +698,14 @@ export class Overview implements m.ClassComponent<Attrs> {
           }
           return events;
         },
-        page: async offset => {await ensureTurns(); return this.readRows(turnsPageQuery(offset, profileId));},
+        page: async offset => {
+          await ensureTurns();
+          const rows = await this.readRows(turnsPageQuery(offset, profileId));
+          for (let i = 0; !this.disposed && i < rows.length; i += 16) {
+            await Promise.all(rows.slice(i, i + 16).map(row => loader.openTurn(number(row.prompt_id))));
+          }
+          return rows;
+        },
       });
       entry = {loader, data};
       this.profileCaches.set(cacheKey, entry);
@@ -635,7 +741,8 @@ export class Overview implements m.ClassComponent<Attrs> {
     const entry = this.ensureProfileCache(profileId);
     this.loader = entry.loader;
     this.data = entry.data;
-    this.loader.open(this.tab);
+    if (this.preparedProfiles.size || this.loadGeneration > 0) this.loadHistory = [];
+    void this.prepareProfile(profileId, entry.loader);
   }
 
   private selectInference(key = 'summary', spanId?: number, messageId?: number) {
@@ -1233,7 +1340,7 @@ export class Overview implements m.ClassComponent<Attrs> {
     const analysis = (steps: boolean) => [m(InferenceAnalysis, {
       key: `${profileId}:${active.id}:${steps ? this.inferenceMessageId ?? 'all' : 'summary'}`, trace, profileId, spanId: active.id, steps,
       messageId: steps ? this.inferenceMessageId : undefined,
-      read: (sql: string) => this.readRows(sql),
+      read: (sql: string) => this.readDetails(sql),
       selectSteps: (messageId?: number) => this.selectInference('steps', active.id, messageId),
     })];
     return m('.ap-profiler-tab',
@@ -1624,7 +1731,7 @@ export class Overview implements m.ClassComponent<Attrs> {
             const systemByPrompt = hasSystemData && this.data.system_turns?.rows
               ? new Map(this.data.system_turns.rows.map(r => [number(r.prompt_id), r]))
               : undefined;
-            return m(TurnsView, {trace, rows, read: (sql: string) => this.readRows(sql),
+            return m(TurnsView, {trace, rows, read: (sql: string) => this.readDetails(sql),
               exploreInference: (spanId: number, messageId: number) => this.selectInference('steps', spanId, messageId),
               loader: this.loader, clockAligned: aligned, systemByPrompt});
           }, true),
@@ -1815,6 +1922,14 @@ export class Overview implements m.ClassComponent<Attrs> {
             ', then select another profile.'),
         m('.ap-banner', m(Icon, {icon: 'smart_toy'}), `Recording ${trace.traceInfo.traceTitle || 'multiple traces'}`),
         this.baselineBar()),
+      this.loading ? m('.ap-content.ap-loading-profile',
+        m('h1', 'Loading profile…'),
+        m(Card, {className: 'ap-card'},
+          m('ol.ap-load-steps', this.loadHistory.map(step => m('li', step.name, m('span', duration(step.ms)))),
+            m('li.ap-load-active', m('span', {role: 'status'}, this.loadPhase),
+              m('span', duration(Math.max(0, performance.now() - this.phaseStarted))))),
+        ),
+      ) : [
       m(Tabs, {className: 'ap-tabs', activeTabKey: customTab?.key ?? this.tab,
         onTabChange: key => {
           if (isCustomTabKey(key)) this.selectCustomTab(key);
@@ -1831,6 +1946,10 @@ export class Overview implements m.ClassComponent<Attrs> {
       // Keep a single component mounted across profiler tabs so links between
       // functions, operators and kernels retain the selected span and focus.
       profilerActive && this.renderInference(trace, linked, inferenceSection),
+      this.loadHistory.length > 0 && m('details.ap-profile-load-timings',
+        m('summary', 'Profile load timings'),
+        m('ol', this.loadHistory.map(step => m('li', step.name, ' · ', duration(step.ms))))),
+      ],
     ));
   }
 }
