@@ -1335,7 +1335,7 @@ try {
   await page.setViewportSize({width: 1440, height: 1000});
   await page.locator('input.trace_file').setInputFiles(resolve('artifacts/examples/pytorch-synthetic.pftrace'));
   await page.waitForURL(/#!\/pytorch/, {timeout: 60000});
-  await page.getByRole('heading', {name: 'What happened in this recording?', exact: true}).waitFor({timeout: 60000});
+  await page.getByRole('heading', {name: 'What work was captured in this profile?', exact: true}).waitFor({timeout: 60000});
   assert.match(await page.title(), /Agent Profiler$/);
   assert.equal(await page.locator('.pf-pytorch-overview__header h1').count(), 0,
     'PyTorch Overview header omits redundant Overview h1 to match AgentProf');
@@ -1433,6 +1433,11 @@ try {
   await page.waitForURL(/#!\/agentprof\/inference\?/);
   await page.getByText('220.742 ms', {exact: true}).waitFor();
   await page.getByText('30.196 ms', {exact: true}).waitFor();
+  const inferenceHeadings = await page.locator('.ap-inference-tabs .pf-card h2').allTextContents();
+  assert.equal(inferenceHeadings[0], 'What inference work was captured in this profile?');
+  const acceleration = inferenceHeadings.indexOf('How well was this workload accelerated?');
+  assert.ok(acceleration > 0);
+  assert.equal(inferenceHeadings[acceleration + 1], 'How was GPU work distributed across inference stages?');
   await page.getByRole('button', {name: 'Explore steps'}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/steps/);
   await page.getByRole('button', {name: 'Prefill (EXTEND) #9'}).waitFor();

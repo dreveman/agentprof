@@ -89,10 +89,10 @@ recording](examples/sglang/README.md), GPU kernels overlap with annotated
 functions for 69.70 ms of a 74.97 ms window. Before optimizing a long scheduler
 call, check whether it delays the next batch or runs alongside GPU work.
 
-![Expanded recording timeline showing SGLang scheduler calls and CUDA graph replays alongside GPU activity](docs/images/pytorch-overview.png)
+![Expanded profile timeline showing SGLang scheduler calls and CUDA graph replays alongside GPU activity](docs/images/pytorch-overview.png)
 
 To explore this separate CUDA graph recording, choose **More options →
-Open inference serving example** and expand **Recording timeline** in **Summary**.
+Open inference serving example** and expand **Profile timeline** in **Summary**.
 
 ## Explore a recording
 

@@ -49,7 +49,7 @@ Inspect:
 ## 2. Locate the measured time
 
 Load `dev.agentprof.activity` to inspect interval-union occupancy per capture
-(mirrors **Summary — What happened in this recording?**, **Where was time
+(mirrors **Summary — What happened in this profile?**, **Where was time
 spent?**, and **Was work happening in parallel?**):
 
 ```sql

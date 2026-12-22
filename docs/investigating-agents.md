@@ -221,7 +221,7 @@ subtracted. Context share is compared only when both sessions recorded the
 same context window; otherwise the peak-context token difference is shown.
 Missing measurements stay “Not recorded” and get no difference.
 
-**What happened in this recording?** shows aggregate output tokens per second,
+**What happened in this profile?** shows aggregate output tokens per second,
 the elapsed wall window, measured model-busy time, and peak concurrent model
 responses above one row per session.
 A row includes its recorded subagent sessions, whether the recordings come from
