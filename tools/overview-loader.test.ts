@@ -40,6 +40,22 @@ test('Overview fetches only visible tabs and caches shared/in-flight sections', 
   expect(requested).toHaveLength(Object.keys(OVERVIEW_QUERIES).length);
 });
 
+test('preload prepares built-in tabs once and skips absent optional data', async () => {
+  const requested: OverviewSection[] = [];
+  const loader = new OverviewLoader<{scripts?: number; has_system_data?: number}>(async key => {
+    requested.push(key);
+    return [{scripts: 0, has_system_data: 0}];
+  }, () => {});
+  await loader.preload();
+  const reads = requested.length;
+  for (const tab of ['Turns', 'Tools', 'Sessions', 'Context', 'Summary'] as const) await loader.open(tab);
+  expect(requested).toHaveLength(reads);
+  expect(requested).toContain('turns');
+  expect(requested).toContain('context_history');
+  expect(requested).not.toContain('script_calls');
+  expect(requested).not.toContain('system_threads');
+});
+
 test('Tools avoids script and system queries when Summary confirms neither exists', async () => {
   const requested: OverviewSection[] = [];
   const loader = new OverviewLoader<{scripts?: number; has_system_data?: number}>(async key => {

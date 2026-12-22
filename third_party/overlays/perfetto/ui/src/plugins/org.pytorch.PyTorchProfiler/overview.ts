@@ -42,7 +42,7 @@ import {MemoryTable} from './memory';
 import {RankSummaryTable} from './ranks';
 import {TensorInputTable} from './tensors';
 import {StepsCard} from './steps';
-import {RecordingWaterfall} from './waterfall';
+import {preloadRecordingWaterfall, RecordingWaterfall} from './waterfall';
 import {
   buildWorkloadHighlightItems,
   classifyMetricDelta,
@@ -161,6 +161,17 @@ function getTraceSpanCache(trace: Trace): Map<number, ProfilerSpanData> {
     traceSpanCache.set(trace, cache);
   }
   return cache;
+}
+
+// The embedded agent UI warms the same cache used by the standalone view.
+export async function preloadProfilerSpan(trace: Trace, span: ProfilerSpan): Promise<void> {
+  const cache = getTraceSpanCache(trace);
+  let data = cache.get(span.id);
+  if (!data) {
+    data = await loadProfilerSpanData(trace.engine, span);
+    cache.set(span.id, data);
+  }
+  if (data.functions.length) await preloadRecordingWaterfall(trace, span);
 }
 
 interface BaselineRunState {

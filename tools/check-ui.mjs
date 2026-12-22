@@ -1416,6 +1416,7 @@ try {
     {name: 'What happened in this profile?', exact: true})});
   const inferenceSummary = profileSummary.getByRole('region', {name: 'SGLang inference'});
   await inferenceSummary.getByText('1 matched response · 4 recorded steps').waitFor();
+  assert.match(await page.locator('.ap-profile-load-timings').textContent(), /Preparing linked inference windows and steps/);
   await inferenceSummary.locator('[data-vendor="nvidia"] svg').waitFor();
   await inferenceSummary.getByRole('button', {name: /Open Accelerator: .*RTX 4070/}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/accelerator/);
@@ -1423,6 +1424,20 @@ try {
   await page.reload();
   await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
   await page.getByText('Device kernels', {exact: true}).first().waitFor();
+  await page.evaluate(() => {
+    const engine = window.app.trace.engine;
+    const original = engine.query.bind(engine);
+    window.lateInferenceQueries = 0;
+    engine.query = sql => {
+      if (sql.includes('dev_agentprof_stage_work WHERE step_id') ||
+          sql.includes('coalesce(k.stage, \'Unattributed\')') ||
+          sql.includes('AS message_ids') || sql.includes('ORDER BY s.forward_id LIMIT')) {
+        window.lateInferenceQueries++;
+      }
+      return original(sql);
+    };
+    window.restoreInferenceQueries = () => {engine.query = original;};
+  });
   const hybridTabs = page.locator('.ap-tabs > .pf-tab-strip .pf-tab-strip__tab-title');
   const inferenceTabs = page.locator('.ap-inference-tabs > .pf-tab-strip .pf-tab-strip__tab-title');
   await hybridTabs.getByText('Inference', {exact: true}).waitFor();
@@ -1488,6 +1503,9 @@ try {
   assert.equal(await step.getByRole('button', {name: /Stage breakdown|linked kernels/}).count(), 0);
   const measured = step.locator('.ap-stage-section').first();
   await measured.getByText('Measured batch work', {exact: true}).waitFor();
+  assert.equal(await page.evaluate(() => window.lateInferenceQueries), 0,
+    'Opening the prepared inference views and the first prefill step uses cached results');
+  await page.evaluate(() => window.restoreInferenceQueries());
   assert.equal(await step.locator('.ap-stage-graph').count(), 0);
   for (const [label, count] of [['Attention', 624], ['Dense FFN', 384], ['LM head', 8], ['Unattributed', 30]]) {
     const row = measured.locator('.ap-stage-line').filter({has: page.getByText(label, {exact: true})});
