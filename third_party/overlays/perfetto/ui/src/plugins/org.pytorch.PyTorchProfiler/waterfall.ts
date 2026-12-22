@@ -1056,6 +1056,7 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
 }
 
 export interface RecordingWaterfallAttrs {
+  readonly onOpenFunctions?: () => void;
   readonly trace: Trace;
   readonly span: ProfilerSpan;
   readonly functions: ReadonlyArray<FunctionSummary>;
@@ -1138,7 +1139,14 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
   }
 
   view({
-    attrs: {trace, span, functions, deviceBusyTime = 0n, onFocusFunction},
+    attrs: {
+      trace,
+      span,
+      functions,
+      deviceBusyTime = 0n,
+      onFocusFunction,
+      onOpenFunctions,
+    },
   }: m.CVnode<RecordingWaterfallAttrs>) {
     if (functions.length === 0) return null;
     const primary = span.members?.[0] ?? span;
@@ -1195,6 +1203,8 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
     const toggleExpanded = () => {
       this.expanded = !this.expanded;
     };
+    const openFunctions =
+      onOpenFunctions ?? (() => navigate(trace, '/pytorch/functions'));
     const fnWord = topFunctions.length === 1 ? 'function' : 'functions';
 
     return m(
@@ -1249,9 +1259,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
             '.pf-pytorch-waterfall__row',
             {
               key: `span:${primary.id}`,
-              ...actionRow('navigate', () =>
-                navigate(trace, '/pytorch/functions'),
-              ),
+              ...actionRow('navigate', openFunctions),
             },
             m(
               '.pf-pytorch-waterfall__label',
@@ -1261,7 +1269,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
                 name: span.name,
                 icon: 'segment',
                 detailTitle: `${span.name} (${Duration.humanise(primary.duration)})`,
-                onOpenDetail: () => navigate(trace, '/pytorch/functions'),
+                onOpenDetail: openFunctions,
                 sampleId: primary.id,
                 sampleTs: primary.ts,
                 sampleDuration: primary.duration,

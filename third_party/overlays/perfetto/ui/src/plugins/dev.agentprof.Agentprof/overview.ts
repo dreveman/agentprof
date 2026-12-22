@@ -3,7 +3,7 @@
 import m from 'mithril';
 import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {Button, ButtonVariant} from '../../widgets/button';
-import PyTorchProfilerPlugin, {PyTorchOverview, type ProfilerSpan} from '../org.pytorch.PyTorchProfiler';
+import PyTorchProfilerPlugin, {PyTorchOverview, spanAcceleratorPresentation, type ProfilerSpan} from '../org.pytorch.PyTorchProfiler';
 import {Tabs} from '../../widgets/tabs';
 import {Card} from '../../widgets/card';
 import {Callout} from '../../widgets/callout';
@@ -51,18 +51,15 @@ import {
   type MetricPolarity,
 } from './baseline';
 import {TurnsView} from './turns_view';
+import {InferenceAnalysis} from './inference_analysis';
 import './overview.scss';
 
 type Row = Record<string, SqlValue>;
 type Section = keyof typeof OVERVIEW_QUERIES;
 type Tab = OverviewTab;
+interface LinkedSpan {root: number; span: ProfilerSpan; coverage: Row}
 interface State {rows?: Row[]; error?: string}
 interface Attrs {trace: Trace; loadTurns: () => Promise<unknown>; subpage?: string}
-
-const PROFILER_TABS: [Tab, string][] = [
-  ['Functions', 'segment'], ['Operators', 'functions'],
-  ['Tensors', 'view_array'], ['Accelerator', 'developer_board'],
-];
 
 const SUBPAGE_TABS: Readonly<Record<string, Tab>> = {
   '/summary': 'Summary',
@@ -71,10 +68,11 @@ const SUBPAGE_TABS: Readonly<Record<string, Tab>> = {
   '/context': 'Context',
   '/sessions': 'Sessions',
   '/system': 'System',
-  ...Object.fromEntries(PROFILER_TABS.map(([tab]) => ['/' + tab.toLowerCase(), tab])),
+  '/inference': 'Inference',
 };
 
 function tabFromSubpage(subpage?: string): Tab | undefined {
+  if (subpage?.startsWith('/inference/')) return 'Inference';
   return subpage ? SUBPAGE_TABS[subpage.toLowerCase()] : undefined;
 }
 
@@ -499,8 +497,9 @@ export class Overview implements m.ClassComponent<Attrs> {
   private loadTurns?: () => Promise<unknown>;
   private disposed = false;
   private profiles?: Row[];
-  private readonly linkedSpans: Array<{root: number; span: ProfilerSpan; coverage: Row}> = [];
+  private readonly linkedSpans: LinkedSpan[] = [];
   private selectedSpanId?: number;
+  private inferenceMessageId?: number;
   private profilesError?: string;
   private selectedProfileId?: number;
   private profilePickerOpen = false;
@@ -583,10 +582,20 @@ export class Overview implements m.ClassComponent<Attrs> {
           if (!number(events[0]?.has_inference)) return events;
           // Keep turn navigation available even if optional server data fails.
           const matches = await this.readRows(turnInferenceQuery(id)).catch(() => []);
-          const steps = new Map(matches.map(row => [number(row.message_id), row.recorded_steps]));
+          const byResponse = new Map(matches.map(row => [number(row.message_id), row]));
           for (const event of events) {
-            const count = steps.get(number(event.id));
-            if (count !== undefined) event.inference_steps = count;
+            const match = byResponse.get(number(event.id));
+            if (!match) continue;
+            event.inference_steps = match.recorded_steps ?? null;
+            event.inference_prefill = match.prefill_steps ?? null;
+            event.inference_decode = match.decode_steps ?? null;
+            event.inference_prompt_tokens = match.prompt_tokens ?? null;
+            event.inference_completion_tokens = match.completion_tokens ?? null;
+            const ids = new Set(value(match.span_ids).split(',').map(Number));
+            const labels = this.linkedSpans.filter(({span}) => ids.has(span.id))
+              .flatMap(({span}) => span.acceleratorLabels ?? []);
+            event.inference_devices = JSON.stringify([...new Set(labels)]);
+            event.inference_span_ids = match.span_ids ?? null;
           }
           return events;
         },
@@ -611,11 +620,12 @@ export class Overview implements m.ClassComponent<Attrs> {
 
   private selectProfile(profileId: number | undefined): void {
     if (this.selectedProfileId !== profileId) {
-      if (this.selectedProfileId !== undefined && PROFILER_TABS.some(([tab]) => tab === this.tab) &&
-          !this.linkedSpans.some(item => item.root === profileId && number(item.coverage[this.tab.toLowerCase()]) > 0)) {
+      if (this.selectedProfileId !== undefined && this.tab === 'Inference' &&
+          !this.linkedSpans.some(item => item.root === profileId)) {
         this.selectTab('Summary');
       }
       this.selectedSpanId = undefined;
+      this.inferenceMessageId = undefined;
       this.expandedSessions.clear();
       this.expandedScripts.clear();
       this.tableSorts.clear();
@@ -628,8 +638,18 @@ export class Overview implements m.ClassComponent<Attrs> {
     this.loader.open(this.tab);
   }
 
+  private selectInference(key = 'summary', spanId?: number, messageId?: number) {
+    if (!this.trace) return;
+    if (spanId !== undefined) this.selectedSpanId = spanId;
+    this.inferenceMessageId = messageId;
+    this.tab = 'Inference';
+    this.customTabKey = undefined;
+    navigate(this.trace, key === 'summary' ? '/agentprof/inference' : '/agentprof/inference/' + key);
+  }
+
   private selectTab(tab: Tab) {
-    const changed = this.tab !== tab;
+    const changed = this.tab !== tab || this.customTabKey !== undefined;
+    if (tab !== 'Inference') this.inferenceMessageId = undefined;
     this.tab = tab;
     this.customTabKey = undefined;
     this.loader?.open(tab);
@@ -1170,26 +1190,69 @@ export class Overview implements m.ClassComponent<Attrs> {
       })));
   }
 
-  private renderProfilerTab(trace: Trace, spans: ProfilerSpan[]): m.Children {
-    const active = spans.find(span => span.id === this.selectedSpanId) ?? spans[0];
-    if (!active) return m('p.ap-muted', 'No linked profiling window for this tab.');
+  private inferenceSummary(coverage: Row, spans: ProfilerSpan[], hasAccelerator: boolean) {
+    // A device can appear in several windows belonging to the same profile.
+    const acceleratorLabels = [...new Set(spans.flatMap(span => span.acceleratorLabels ?? []))];
+    const {hardwareText, icons} = spanAcceleratorPresentation({acceleratorLabels});
+    const responses = number(coverage.matched_responses);
+    const steps = number(coverage.recorded_steps);
+    return m('section.ap-inference-summary', {'aria-label': 'SGLang inference'},
+      m('.ap-inference-overview',
+        m('h3', 'SGLang inference'),
+        m('span.ap-muted', `${responses} matched response${responses === 1 ? '' : 's'} · ` +
+          `${steps} recorded step${steps === 1 ? '' : 's'}`)),
+      (hardwareText || hasAccelerator) && m('.ap-inference-device',
+        icons ?? m(Icon, {icon: 'developer_board'}),
+        hasAccelerator ? m(Button, {
+          label: hardwareText || 'Accelerator', rightIcon: 'arrow_forward',
+          title: 'Open Accelerator', 'aria-label': `Open Accelerator: ${hardwareText || 'device details'}`,
+          variant: ButtonVariant.Minimal,
+          onclick: () => this.selectInference('accelerator', this.linkedSpans.find(item =>
+            item.root === this.selectedProfileId && number(item.coverage.accelerator) > 0)?.span.id),
+        }) : m('span', hardwareText)),
+      m(Button, {
+        label: 'Explore inference', rightIcon: 'arrow_forward',
+        'aria-label': 'Explore inference', variant: ButtonVariant.Minimal,
+        onclick: () => this.selectInference(),
+      }),
+      m(Button, {
+        label: 'Explore in Turns', rightIcon: 'arrow_forward',
+        'aria-label': 'Explore SGLang inference in Turns',
+        variant: ButtonVariant.Minimal,
+        onclick: () => this.selectTab('Turns'),
+      }));
+  }
+
+  private renderInference(trace: Trace, linked: LinkedSpan[], section: string) {
+    const window = linked.find(item => item.span.id === this.selectedSpanId) ?? linked[0];
+    const profileId = this.selectedProfileId;
+    if (!window || profileId === undefined) return m('p.ap-muted', 'No linked inference window.');
+    const active = window.span;
+    const model = String(window.coverage.models ?? '');
+    const {hardwareText, icons} = spanAcceleratorPresentation(active);
+    const analysis = (steps: boolean) => [m(InferenceAnalysis, {
+      key: `${profileId}:${active.id}:${steps ? this.inferenceMessageId ?? 'all' : 'summary'}`, trace, profileId, spanId: active.id, steps,
+      messageId: steps ? this.inferenceMessageId : undefined,
+      read: (sql: string) => this.readRows(sql),
+      selectSteps: (messageId?: number) => this.selectInference('steps', active.id, messageId),
+    })];
     return m('.ap-profiler-tab',
-      m('.ap-banner', m(Icon, {icon: 'timer'}),
-        `Linked inference window · ${duration(Number(active.duration) / 1e6)} · Includes all work in this window`),
-      spans.length > 1 && m('label.ap-selector', 'Profiling window ',
-        m('select', {
-          value: String(active.id),
-          onchange: (e: Event) => {this.selectedSpanId = Number((e.target as HTMLSelectElement).value);},
-        }, spans.map(span => m('option', {value: String(span.id)}, `${span.name} #${span.id}`)))),
+      m('.ap-inference-header',
+        m('h1', 'Inference'),
+        m('strong', 'SGLang'),
+        model && m('span', model),
+        hardwareText && m('span.ap-inference-hardware', icons, hardwareText),
+        linked.length > 1 && m('label.ap-selector', 'Profiling window ',
+          m('select', {
+            value: String(active.id),
+            onchange: (e: Event) => this.selectInference('summary', Number((e.target as HTMLSelectElement).value)),
+          }, linked.map(({span}) => m('option', {value: String(span.id)}, `${span.name} #${span.id}`)))),
+        m('span.ap-muted', `${duration(Number(active.duration) / 1e6)} profiling window`)),
       m(PyTorchOverview, {
-        trace,
-        spans: [active],
+        trace, spans: [active],
         embedded: {
-          tab: this.tab.toLowerCase(),
-          select: (key: string) => {
-            const tab = tabFromSubpage('/' + key);
-            if (tab) this.selectTab(tab);
-          },
+          tab: section, select: (key: string) => this.selectInference(key),
+          steps: analysis(true), summary: analysis(false),
         },
       }),
     );
@@ -1232,13 +1295,12 @@ export class Overview implements m.ClassComponent<Attrs> {
     const showSystemTab = hasSystemData || unalignedSystem || this.tab === 'System';
     const linked = this.linkedSpans.filter(item => item.root === this.selectedProfileId);
     const inference = linked[0]?.coverage;
-    const profilerTabs = PROFILER_TABS.filter(([tab]) =>
-      linked.some(item => number(item.coverage[tab.toLowerCase()]) > 0));
+    const inferenceSection = effectiveSubpage?.split('/')[2] || 'summary';
     const tabs: [Tab, string][] = [
       ['Summary', 'dashboard'], ['Turns', 'forum'],
       ['Tools', 'build'], ['Context', 'data_usage'], ['Sessions', 'account_tree'],
       ...(showSystemTab ? [['System', 'memory'] as [Tab, string]] : []),
-      ...profilerTabs,
+      ...(inference ? [['Inference', 'developer_board'] as [Tab, string]] : []),
     ];
     if (isWideViewport && isOverviewCollapsed()) {
       const expandOverview = () => {
@@ -1364,7 +1426,8 @@ export class Overview implements m.ClassComponent<Attrs> {
       ];
     });
     setOverviewActiveContext(trace, {
-      activeTabKey: customTab?.key ?? this.tab.toLowerCase(),
+      activeTabKey: customTab?.key ?? (this.tab === 'Inference' && inferenceSection !== 'summary'
+        ? 'inference/' + inferenceSection : this.tab.toLowerCase()),
       selectedCaptureId: this.selectedProfileId,
       baselineCaptureId: this.baselineCaptureId,
       sessions: profiles?.map((row) => ({
@@ -1374,7 +1437,7 @@ export class Overview implements m.ClassComponent<Attrs> {
         model: value(row.model),
       })),
     });
-    const profilerActive = !customTab && PROFILER_TABS.some(([tab]) => tab === this.tab);
+    const profilerActive = !customTab && this.tab === 'Inference';
     const builtinContent = profilerActive ? undefined : m('.ap-content',
         m('h1', this.tab === 'Summary' ? 'What your trace says about agent activity' : this.tab),
         this.tab === 'Turns'
@@ -1382,19 +1445,10 @@ export class Overview implements m.ClassComponent<Attrs> {
           : m('p.ap-intro', 'Explore the recorded work, then follow an operation into the timeline.'),
         this.profilesError && m('.ap-error', {role: 'alert'}, `Could not list profiles: ${this.profilesError}`),
         this.tab === 'Summary' ? [
-          inference && m('.ap-inference-banner',
-            m(Icon, {icon: 'developer_board'}),
-            m('strong', 'SGLang inference'),
-            m('span', `${inference.matched_responses} matched model response${number(inference.matched_responses) === 1 ? '' : 's'} · ` +
-              `${inference.recorded_steps} recorded step${number(inference.recorded_steps) === 1 ? '' : 's'}`),
-            m(Button, {
-              label: 'Explore in Turns', rightIcon: 'arrow_forward',
-              'aria-label': 'Explore SGLang inference in Turns',
-              variant: ButtonVariant.Minimal,
-              onclick: () => this.selectTab('Turns'),
-            })),
           this.card('What happened in this profile?',
             number(summary?.subagents) > 0 ? 'Profile totals including subagent sessions.' : 'Profile totals and session summary.', [
+            inference && this.inferenceSummary(inference, linked.map(item => item.span),
+              linked.some(item => number(item.coverage.accelerator) > 0)),
             this.section('headline', ([headline]) => {
               if (!headline) return null;
               const curRate = numericOrUndefined(headline.output_tokens_per_s);
@@ -1571,6 +1625,7 @@ export class Overview implements m.ClassComponent<Attrs> {
               ? new Map(this.data.system_turns.rows.map(r => [number(r.prompt_id), r]))
               : undefined;
             return m(TurnsView, {trace, rows, read: (sql: string) => this.readRows(sql),
+              exploreInference: (spanId: number, messageId: number) => this.selectInference('steps', spanId, messageId),
               loader: this.loader, clockAligned: aligned, systemByPrompt});
           }, true),
           this.section('turn_unassigned', ([row]) => row && number(row.events) > 0 &&
@@ -1775,9 +1830,7 @@ export class Overview implements m.ClassComponent<Attrs> {
       }),
       // Keep a single component mounted across profiler tabs so links between
       // functions, operators and kernels retain the selected span and focus.
-      profilerActive && this.renderProfilerTab(trace, linked
-        .filter(item => number(item.coverage[this.tab.toLowerCase()]) > 0)
-        .map(item => item.span)),
+      profilerActive && this.renderInference(trace, linked, inferenceSection),
     ));
   }
 }

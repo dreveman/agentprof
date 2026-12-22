@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import m from "mithril";
+import {spanAcceleratorPresentation} from "../org.pytorch.PyTorchProfiler";
 import {disclosureRow, disclosureToggle, keepDisclosureKeysLocal} from "../../core/embedder/agentprof_disclosure";
 import {Button, ButtonVariant} from "../../widgets/button";
 import type {Trace} from "../../public/trace";
@@ -18,6 +19,7 @@ interface Attrs {
   trace: Trace;
   rows: Row[];
   read: (sql: string) => Promise<Row[]>;
+  exploreInference: (spanId: number, messageId: number) => void;
   loader: OverviewLoader<Row>;
   clockAligned: boolean;
   systemByPrompt?: Map<number, Row>;
@@ -91,7 +93,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
     );
   }
 
-  private events(row: Row, {trace, loader, clockAligned, systemByPrompt, read}: Attrs) {
+  private events(row: Row, {trace, loader, clockAligned, systemByPrompt, read, exploreInference}: Attrs) {
     const id = number(row.prompt_id);
     const state = loader.turnDetails.get(id);
     if (state?.error) {
@@ -115,6 +117,17 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       const expandable = model && event.inference_steps != null;
       const steps = number(event.inference_steps);
       const badge = `SGLang · ${steps} ${steps === 1 ? "step" : "steps"}`;
+      const hardware = expandable ? spanAcceleratorPresentation({
+        acceleratorLabels: JSON.parse(text(event.inference_devices) || "[]"),
+      }) : undefined;
+      const prefill = number(event.inference_prefill);
+      const decode = number(event.inference_decode);
+      const other = steps - prefill - decode;
+      const captured = [
+        prefill > 0 && `${prefill} prefill`,
+        decode > 0 && `${decode} decode`,
+        other > 0 && `${other} other`,
+      ].filter(Boolean).join(" · ");
       const open = expandable && this.expandedResponses.has(responseId);
       const toggle = () => {
         if (open) this.expandedResponses.delete(responseId);
@@ -171,7 +184,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       return m.fragment({key: responseId}, [
         m(
           ".ap-turn-event",
-          expandable ? disclosureRow(open, toggle) : {},
+          expandable ? {...disclosureRow(open, toggle), className: "ap-turn-event--inference"} : {},
           m(
             ".ap-turn-event-label",
             {
@@ -184,7 +197,9 @@ export class TurnsView implements m.ClassComponent<Attrs> {
               disclosureToggle(open, `${label}, ${badge}`, toggle, {
                 label, className: "ap-turn-event-link",
               }),
-              m("span.ap-response-engine", badge),
+              m("span.ap-response-engine", {title: hardware?.hardwareText},
+                hardware?.icons, m("span", badge),
+              ),
               m(Button, {
                 icon: "open_in_new",
                 compact: true,
@@ -203,12 +218,19 @@ export class TurnsView implements m.ClassComponent<Attrs> {
               title: `Open ${label} in timeline`,
               onclick: () => this.select(trace, responseId),
             }),
-            description &&
-              m(
-                "span.ap-turn-description",
-                {title: description},
-                description.replace(/\s+/g, " ").slice(0, 240),
-              ),
+            expandable ? m(".ap-response-inference",
+              description && m("span", {title: "Reported by the agent harness"}, description),
+              captured && m("span", {title: "Captured inference steps"}, captured),
+              (event.inference_prompt_tokens != null || event.inference_completion_tokens != null) &&
+                m("span", {title: "Server-reported prompt and completion tokens"},
+                  `Server: ${event.inference_prompt_tokens == null ? "—" : number(event.inference_prompt_tokens).toLocaleString()} in / ` +
+                  `${event.inference_completion_tokens == null ? "—" : number(event.inference_completion_tokens).toLocaleString()} out`,
+                ),
+            ) : description && m(
+              "span.ap-turn-description",
+              {title: description},
+              description.replace(/\s+/g, " ").slice(0, 240),
+            ),
             number(event.is_error) !== 0 && m("span.ap-turn-badge", "Error"),
             text(event.child_session).length > 0 &&
               m(
@@ -240,7 +262,9 @@ export class TurnsView implements m.ClassComponent<Attrs> {
           ),
         ),
         open && m(InferenceView, {
-          target: {messageId: number(event.id)}, read, trace,
+          target: {messageId: responseId}, read, trace,
+          explore: event.inference_span_ids == null ? undefined :
+            () => exploreInference(Number(text(event.inference_span_ids).split(',')[0]), responseId),
           select: (sliceId: number) => this.select(trace, sliceId),
         }),
       ]);

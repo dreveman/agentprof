@@ -144,7 +144,12 @@ interface OverviewAttrs {
   readonly spans?: ReadonlyArray<ProfilerSpan>;
   readonly error?: string;
   readonly subpage?: string;
-  readonly embedded?: {tab: string; select: (tab: string) => void};
+  readonly embedded?: {
+    tab: string;
+    select: (tab: string) => void;
+    steps: m.Children;
+    summary: m.Children;
+  };
 }
 
 const traceSpanCache = new WeakMap<Trace, Map<number, ProfilerSpanData>>();
@@ -171,7 +176,9 @@ export function clearBaselineRun(): void {
   activeBaselineRun = undefined;
 }
 
-function spanAcceleratorPresentation(span: ProfilerSpan) {
+export function spanAcceleratorPresentation(
+  span: Pick<ProfilerSpan, 'acceleratorLabels'>,
+) {
   const vendors = new Map<string, AcceleratorVendorInfo>();
   const hardware = span.acceleratorLabels?.map((name) => {
     const api = name.startsWith('GPU_API_') ? name : undefined;
@@ -606,32 +613,31 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
     const span = spans?.find(
       (candidate) => candidate.id === this.selectedSpanId,
     );
-    if (embedded) {
-      // The agent owns the profile picker, tabs, URL and split-pane controls.
-      return m(
-        '.pf-pytorch-overview.pf-pytorch-overview--embedded',
-        m(
-          '.pf-pytorch-overview__content',
-          this.renderTab(trace, embedded.tab, embedded.select),
-        ),
-      );
-    }
-    const effectiveSubpage = overviewSubpage(trace, subpage);
+    const effectiveSubpage = embedded
+      ? undefined
+      : overviewSubpage(trace, subpage);
     const requested =
-      effectiveSubpage === '/kernels'
+      embedded?.tab ??
+      (effectiveSubpage === '/kernels'
         ? 'accelerator'
-        : effectiveSubpage?.slice(1) || 'summary';
+        : effectiveSubpage?.slice(1) || 'summary');
     const loadingSpan = span !== undefined && !data && !this.error;
     const hasTensorInputs = (data?.tensorInputs.length ?? 0) > 0;
-    const customTabStore = getCustomTabStore(trace);
-    const customTabs = customTabStore.listTabs();
     const tabs: Array<{
       readonly key: string;
       readonly title: string;
       readonly icon: string;
       readonly closable?: boolean;
       readonly onClose?: () => void;
-    }> = [{key: 'summary', title: 'Summary', icon: 'dashboard'}];
+    }> = [
+      {
+        key: 'summary',
+        title: embedded ? 'Overview' : 'Summary',
+        icon: 'dashboard',
+      },
+    ];
+    if (embedded)
+      tabs.push({key: 'steps', title: 'Steps', icon: 'format_list_numbered'});
     if (span || spans === undefined) {
       if (
         data?.workloadMetrics !== undefined ||
@@ -651,15 +657,21 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
       ) {
         tabs.push({key: 'functions', title: 'Functions', icon: 'segment'});
       }
-      if (!data || !isWorkloadOnlySpan(data) || requested === 'operators') {
+      if (
+        embedded
+          ? (data?.operators.length ?? 0) > 0 ||
+            (!data && requested === 'operators')
+          : !data || !isWorkloadOnlySpan(data) || requested === 'operators'
+      ) {
         tabs.push({key: 'operators', title: 'Operators', icon: 'functions'});
       }
       if (hasTensorInputs || (!data && requested === 'tensors')) {
         tabs.push({key: 'tensors', title: 'Tensors', icon: 'view_array'});
       }
       if (
-        (data?.timing.markers.length ?? 0) > 0 ||
-        (!data && requested === 'steps')
+        !embedded &&
+        ((data?.timing.markers.length ?? 0) > 0 ||
+          (!data && requested === 'steps'))
       ) {
         tabs.push({key: 'steps', title: 'Steps', icon: 'format_list_numbered'});
       }
@@ -677,6 +689,36 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
         });
       }
     }
+    if (embedded) {
+      // Share the agent's header, profile selection, and timeline controls.
+      // Use SGLang forward steps here, not PyTorch's ProfilerStep markers.
+      const active = tabs.some((tab) => tab.key === requested)
+        ? requested
+        : 'summary';
+      return m(
+        '.pf-pytorch-overview.pf-pytorch-overview--embedded',
+        m(Tabs, {
+          className: 'ap-inference-tabs',
+          activeTabKey: active,
+          onTabChange: embedded.select,
+          tabs: tabs.map((tab) => ({
+            key: tab.key,
+            title: tab.title,
+            content:
+              active === tab.key &&
+              m(
+                '.pf-pytorch-overview__content',
+                active === 'summary' && embedded.summary,
+                active === 'steps'
+                  ? embedded.steps
+                  : this.renderTab(trace, active, embedded.select),
+              ),
+          })),
+        }),
+      );
+    }
+    const customTabStore = getCustomTabStore(trace);
+    const customTabs = customTabStore.listTabs();
     for (const customTab of customTabs) {
       tabs.push({
         key: customTab.key,
@@ -1662,7 +1704,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
               m(Button, {
                 label: 'Explore workload',
                 icon: 'arrow_forward',
-                onclick: () => navigate(trace, '/pytorch/workload'),
+                onclick: () => select('workload'),
               }),
             )
           : m('h2', 'What happened in this recording?'),
@@ -1680,6 +1722,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             functions: data.functions,
             deviceBusyTime: data.deviceBusyTime ?? data.kernelTime,
             onFocusFunction: inspectFunction,
+            onOpenFunctions: () => select('functions'),
           }),
         m(
           'p.pf-pytorch-workload__scope',
@@ -1765,7 +1808,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             m(Button, {
               label: 'Explore ranks',
               icon: 'arrow_forward',
-              onclick: () => navigate(trace, '/pytorch/ranks'),
+              onclick: () => select('ranks'),
             }),
           ),
           m(
@@ -1784,7 +1827,11 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
           }),
         ),
       data.deviceWork > 0 &&
-        renderSummaryAcceleratorsCard(trace, data, baseline),
+        renderSummaryAcceleratorsCard(
+          data,
+          () => select('accelerator'),
+          baseline,
+        ),
       data.functions.length > 0 &&
         m(
           Card,
@@ -1795,7 +1842,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             m(Button, {
               label: 'Explore functions',
               icon: 'arrow_forward',
-              onclick: () => navigate(trace, '/pytorch/functions'),
+              onclick: () => select('functions'),
             }),
           ),
           functionExplanation(),
@@ -1817,7 +1864,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             m(Button, {
               label: 'Explore operators',
               icon: 'arrow_forward',
-              onclick: () => navigate(trace, '/pytorch/operators'),
+              onclick: () => select('operators'),
             }),
           ),
           operatorExplanation(),
@@ -2409,8 +2456,8 @@ function formatBandwidthDelta(
 }
 
 function renderSummaryAcceleratorsCard(
-  trace: Trace,
   data: ProfilerSpanData,
+  openAccelerator: () => void,
   baseline?: ProfilerSpanData,
 ): m.Children {
   const accelerators = uniqueAccelerators(data);
@@ -2478,7 +2525,7 @@ function renderSummaryAcceleratorsCard(
       m(Button, {
         label: 'Explore accelerator',
         icon: 'arrow_forward',
-        onclick: () => navigate(trace, '/pytorch/accelerator'),
+        onclick: openAccelerator,
       }),
     ),
     accelerators.length > 0 &&

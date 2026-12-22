@@ -100,6 +100,19 @@ test('overviewSubpage preserves the active tab across secondary-pane opens and c
   expect(navigated.at(-1)).toBe('#!/agentprof/turns');
 });
 
+test('inference subpages survive split timeline navigation and retain the example ID', () => {
+  const {trace, navigated, setRoute} = fakeTrace();
+  markExample(trace, 'pi-gemma');
+  navigate(trace, '/agentprof/inference/steps');
+  expect(navigated.at(-1)).toBe('#!/agentprof/inference/steps?agentprof_example=pi-gemma');
+  setRoute('/viewer');
+  expect(overviewSubpage(trace)).toBe('/inference/steps');
+  navigate(trace, '/agentprof/inference/accelerator');
+  expect(navigated).toHaveLength(1);
+  closeSecondaryPane(trace);
+  expect(navigated.at(-1)).toBe('#!/agentprof/inference/accelerator?agentprof_example=pi-gemma');
+});
+
 test('switching Overview tabs while a split secondary pane is open keeps the secondary pane open', () => {
   const {trace, navigated, getRedraws} = fakeTrace({page: '/viewer'});
   navigate(trace, '/agentprof/tools');

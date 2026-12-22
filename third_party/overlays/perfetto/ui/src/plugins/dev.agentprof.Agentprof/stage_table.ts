@@ -15,6 +15,10 @@ const labels = new Map(Object.entries({
   embedding: 'Embedding', expert_ffn: 'Expert FFN', moe_routing: 'MoE routing', moe_finalize: 'MoE finalize',
 }));
 
+export function stageName(key: string) {
+  return labels.get(key) ?? key;
+}
+
 function group(rows: Row[], column: string) {
   const groups = new Map<string, Row[]>();
   for (const row of rows) {
@@ -78,7 +82,7 @@ const gaps = new Map([
 ]);
 
 function nameFor(column: string, key: string) {
-  if (column === 'stage') return labels.get(key) ?? key;
+  if (column === 'stage') return stageName(key);
   if (column === 'layer_id') return key ? `Layer ${key}` : 'No layer label';
   if (column === 'gap') return gaps.get(key) ?? 'Unknown reason';
   return key || 'No operation label';

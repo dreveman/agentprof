@@ -67,13 +67,22 @@ fallback; ambiguous/background work remains available in the full timeline.
 
 Open the harness and SGLang Kineto traces together or choose **More options →
 Open end-to-end inference example**. When a request from the selected agent or
-one of its subagents links to a PyTorch profiling window, **Functions**,
-**Operators**, **Tensors**, and **Accelerator** appear alongside **Turns** as
-their data is available. Switching tabs keeps the same agent profile and
-timeline layout. These tabs cover the linked window, including any other work
-in it. If several windows are linked, use **Profiling window** to switch
-between them. A recording loaded alongside an agent with no matching request
-does not contribute tabs to that agent.
+one of its subagents links to a PyTorch profiling window, **Inference** appears
+alongside **Turns**. Use **Explore inference** in Summary to open its Overview,
+or click the accelerator name to go straight to **Inference → Accelerator**.
+If several windows are linked, **Profiling window** switches between them.
+Loading an unrelated GPU recording does not create an inference link.
+
+- **Overview** compares summed GPU work by stage across recorded prefill and
+  decode steps. Each column covers a different number of steps; percentages
+  are relative to that column, not end-to-end request latency.
+- **Steps** lists the linked batches. Select a response to filter this list
+  and its comparison. Shared steps count once. The **Explore inference**
+  action inside an expanded model response opens Steps with that filter set.
+- **Functions**, **Operators**, **Tensors**, **Accelerator**, and other
+  available profiler views cover the whole selected window, including
+  concurrent work. They do not inherit the response filter. Opening a
+  PyTorch recording on its own retains the standalone profiler.
 
 In **Turns**, expand a turn. A chevron and an **SGLang** badge
 show which **Model response** rows have an unambiguous server match and how
@@ -86,7 +95,7 @@ response and the **CPU step** link select their respective trace events.
 - **Measured batch work** separates CPU annotation time from summed GPU
   work. Nested CPU scopes count once. GPU durations can overlap. A dash is
   missing evidence, not a measured zero. Expand a stage, then its operations
-  and layers when present, to reach the same kernel table as **Accelerator**.
+  and layers when present, to reach the same kernel table as **Inference → Accelerator**.
   Launch instances here are scoped to this branch of the selected step.
   **Unattributed** groups linked kernels by reason. Expand a reason to see
   its kernel table. Missing scopes indicate that the runtime launch was not

@@ -10,6 +10,7 @@ import {toolDescription} from '../third_party/overlays/perfetto/ui/src/plugins/d
 import {
   COMMAND_QUERIES,
   LINKED_SPANS_QUERY,
+  inferenceWindowQuery,
   OVERVIEW_QUERIES as OVERVIEW_MODULE_QUERIES,
   OVERVIEW_SELECTS as OVERVIEW_QUERIES,
 } from '../third_party/overlays/perfetto/ui/src/plugins/dev.agentprof.Agentprof/overview_queries.ts';
@@ -34,10 +35,17 @@ await writeFile(mixed, packTar([
   ...unpackTar(await readFile('examples/pi-gemma/pi-gemma-eager-prefill.tar')),
   {name: 'unrelated.pftrace', bytes: await readFile(path)},
 ]));
-const coverage = query(LINKED_SPANS_QUERY, mixed,
-  ['--add-sql-package', `${resolve('stdlib/org/pytorch')}@org.pytorch`]);
+const pytorchPackage = ['--add-sql-package', `${resolve('stdlib/org/pytorch')}@org.pytorch`];
+const coverage = query(LINKED_SPANS_QUERY, mixed, pytorchPackage);
 assert.equal(coverage.trim().split('\n').length, 2, coverage);
-console.log('PASS only the linked agent profile receives the PyTorch span');
+const [linkedRoot, linkedSpan] = coverage.trim().split('\n')[1]!.split(',').map(Number);
+const stages = query(inferenceWindowQuery(linkedRoot!, linkedSpan!), mixed, pytorchPackage);
+assert.equal(stages.trim().split('\n').length, 17, 'Four steps with four stage totals each');
+assert.match(stages, /"EXTEND"/);
+assert.match(stages, /"DECODE"/);
+const unlinked = query(inferenceWindowQuery(-1, linkedSpan!), mixed, pytorchPackage);
+assert.equal(unlinked.trim().split('\n').length, 1, 'A different profile must not inherit steps');
+console.log('PASS only the linked agent profile receives the PyTorch span and stage totals');
 const SETUP_SQL = INCLUDE_ALL_MODULES_SQL;
 const OVERVIEW_SETUP_SQL = '';
 const result = query(`${SETUP_SQL}

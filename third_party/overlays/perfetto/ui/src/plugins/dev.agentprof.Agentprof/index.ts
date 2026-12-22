@@ -80,7 +80,7 @@ export default class implements PerfettoPlugin {
     }
     const overviewRoute = (id: string) =>
       id === EXAMPLES.inference.routeId ? '/pytorch' : '/agentprof';
-    const openExample = async (id: string, title: string, base64: string) => {
+    const openExample = async (id: string, title: string, base64: string, route = overviewRoute(id)) => {
       const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
       const trace = await app.openTraceFromBuffer({
         buffer: bytes.buffer,
@@ -93,7 +93,7 @@ export default class implements PerfettoPlugin {
       if (typeof window !== 'undefined' && window.location.hash.includes('local_cache_key=')) {
         window.history.replaceState(null, '', '#!' + overviewRoute(id));
       }
-      app.navigate(exampleHref(overviewRoute(id), id));
+      app.navigate(exampleHref(route, id));
     };
     const examples = [
       {...EXAMPLES.claude, base64: CLAUDE_EXAMPLE_TRACE_BASE64},
@@ -116,9 +116,17 @@ export default class implements PerfettoPlugin {
     const exampleId = requestedExample === 'codemode' ? 'comparison' : requestedExample;
     const example = examples.find(candidate => candidate.routeId === exampleId);
     if (example !== undefined) {
-      // Clear any old cache key before the startup route handler runs.
-      window.history.replaceState(null, '', exampleHref(overviewRoute(example.routeId), example.routeId));
-      void app.commands.runCommand(example.commandId);
+      // Keep inference deep links when reloading the bundled combined trace.
+      const requested = window.location.hash.slice(2).split('?')[0] ?? '';
+      const route = example.routeId === EXAMPLES.endToEnd.routeId &&
+        /^\/agentprof\/inference(?:\/[a-z]+)?$/.test(requested)
+          ? requested : overviewRoute(example.routeId);
+      window.history.replaceState(null, '', exampleHref(route, example.routeId));
+      if (route === overviewRoute(example.routeId)) {
+        void app.commands.runCommand(example.commandId);
+      } else {
+        void openExample(example.routeId, example.traceName, example.base64, route);
+      }
     }
   }
 
