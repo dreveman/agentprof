@@ -779,6 +779,12 @@ try {
   assert.ok((await page.locator('.ap-baseline-bar').textContent()).includes('Baseline profile:'));
   await selectProfileByName(/classic/);
   await comparison.getByText('model-1', {exact: true}).waitFor();
+  const switchedTimings = page.locator('.ap-profile-load-timings');
+  await switchedTimings.locator('summary').first().click();
+  await switchedTimings.getByText(/Preparing overview tabs/).waitFor();
+  assert.doesNotMatch(await switchedTimings.textContent(), /linked inference/);
+  assert.equal(await switchedTimings.locator('.pf-pytorch-loading__step--running').count(), 0);
+  await switchedTimings.locator('summary').first().click();
   assert.equal(await comparison.locator('tbody tr').count(), 1);
   await page.getByRole('heading', {name: 'How responsive were model responses?', exact: true}).waitFor();
   assert.deepEqual(await comparison.locator('tbody tr').first().locator('.ap-model-name').allTextContents(), ['model-1', 'model-2']);
@@ -1408,6 +1414,9 @@ try {
   await more();
   await page.getByRole('button', {name: 'Open end-to-end inference example'}).click();
   await page.waitForURL(/#!\/agentprof\?.*agentprof_example=glimmer/);
+  const loadProgress = page.locator('.ap-loading-profile .pf-pytorch-loading');
+  await loadProgress.getByRole('progressbar').and(page.locator('[aria-valuenow]')).waitFor();
+  await loadProgress.getByText(/Step \d+ of \d+/).waitFor();
   await overview().waitFor();
   await page.reload();
   await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
@@ -1417,7 +1426,14 @@ try {
     {name: 'What happened in this profile?', exact: true})});
   const inferenceSummary = profileSummary.getByRole('region', {name: 'SGLang inference'});
   await inferenceSummary.getByText('7 matched responses · 35 recorded steps').waitFor();
-  assert.match(await page.locator('.ap-profile-load-timings').textContent(), /Preparing linked inference windows and steps/);
+  const agentTimings = page.locator('.ap-profile-load-timings');
+  await agentTimings.locator('summary').first().click();
+  await agentTimings.getByRole('heading', {name: 'Profile query timings'}).waitFor();
+  await agentTimings.getByText(/Preparing response steps/).waitFor();
+  await agentTimings.getByText('Query details', {exact: true}).click();
+  await agentTimings.getByText(/Recording waterfall/).waitFor();
+  await agentTimings.getByText(/CPU operators/, {exact: false}).first().waitFor();
+  await agentTimings.locator('summary').first().click();
   await inferenceSummary.locator('[data-vendor="nvidia"] svg').waitFor();
   await inferenceSummary.getByRole('button', {name: /Open Accelerator: .*H100/}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/accelerator/);

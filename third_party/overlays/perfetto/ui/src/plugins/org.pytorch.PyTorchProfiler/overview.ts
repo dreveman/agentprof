@@ -65,7 +65,6 @@ import {
   type ProfilerSpanData,
   type RankSummary,
   type SpanLoadProgress,
-  type SpanLoadStepTiming,
 } from './overview_data';
 import {
   closeSecondaryPane,
@@ -86,6 +85,12 @@ import {
   isCustomTabKey,
   setOverviewActiveContext,
 } from './custom_tabs';
+import {
+  formatStepDurationMs,
+  renderProfileLoadProgress,
+  renderProfileLoadTimings,
+  type ProfileLoadStep,
+} from './profile_load_progress';
 import './overview.scss';
 
 export function uniqueAccelerators(data: ProfilerSpanData): ReadonlyArray<{
@@ -164,14 +169,39 @@ function getTraceSpanCache(trace: Trace): Map<number, ProfilerSpanData> {
 }
 
 // The embedded agent UI warms the same cache used by the standalone view.
-export async function preloadProfilerSpan(trace: Trace, span: ProfilerSpan): Promise<void> {
+export async function preloadProfilerSpan(
+  trace: Trace,
+  span: ProfilerSpan,
+  observer?: {
+    onQueryProgress(progress: SpanLoadProgress): void;
+    onWaterfallProgress(step: ProfileLoadStep): void;
+  },
+): Promise<void> {
   const cache = getTraceSpanCache(trace);
   let data = cache.get(span.id);
   if (!data) {
-    data = await loadProfilerSpanData(trace.engine, span);
+    data = await loadProfilerSpanData(trace.engine, span, observer?.onQueryProgress);
     cache.set(span.id, data);
   }
-  if (data.functions.length) await preloadRecordingWaterfall(trace, span);
+  const waterfall = {
+    id: 'recording_waterfall',
+    label: 'Recording waterfall',
+    detail: 'Computing nested function depths and overlap with GPU kernels',
+  };
+  if (!data.functions.length) {
+    observer?.onWaterfallProgress({...waterfall, status: 'skipped'});
+    return;
+  }
+
+  const startedAtMs = performance.now();
+  observer?.onWaterfallProgress({...waterfall, status: 'running', startedAtMs});
+  try {
+    await preloadRecordingWaterfall(trace, span);
+    observer?.onWaterfallProgress({...waterfall, status: 'done', durationMs: performance.now() - startedAtMs});
+  } catch (error) {
+    observer?.onWaterfallProgress({...waterfall, status: 'failed', durationMs: performance.now() - startedAtMs});
+    throw error;
+  }
 }
 
 interface BaselineRunState {
@@ -935,7 +965,11 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
             ),
           isLoadTimingsVisible() &&
             data?.loadTimings &&
-            this.renderLoadTimingsCard(data.loadTimings, data.totalLoadMs),
+            renderProfileLoadTimings({
+              steps: data.loadTimings,
+              totalLoadMs: data.totalLoadMs,
+              className: 'pf-pytorch-workload',
+            }),
           activeBaselineRun &&
             m(
               '.pf-pytorch-baseline-banner.pf-pytorch-overview__baseline-banner',
@@ -1017,172 +1051,32 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
   }
 
   private renderSpanDiscoveryProgress(): m.Children {
-    const elapsedMs = Math.max(
-      0,
-      performance.now() - this.spanDiscoveryStartedAtMs,
-    );
-    return m(
-      '.pf-pytorch-overview__content',
-      m(
-        Card,
-        {className: 'pf-pytorch-workload pf-pytorch-loading', role: 'status'},
-        m(
-          '.pf-pytorch-loading__header',
-          m('h2', 'Loading profiles…'),
-          m(
-            'span.pf-pytorch-loading__badge',
-            `Elapsed ${formatStepDurationMs(elapsedMs)}`,
-          ),
-        ),
-        m(
-          '.pf-pytorch-loading__bar.pf-pytorch-loading__bar--indeterminate',
-          m('.pf-pytorch-loading__fill'),
-        ),
-        m(
-          '.pf-pytorch-loading__active',
-          m('span.pf-pytorch-loading__pulse'),
-          m(
-            '.pf-pytorch-loading__active-text',
-            m('strong', 'Discovering captured profiles and workloads'),
-            m(
-              'span',
-              'Scanning PyTorch Profiler and Workload tracks and grouping multi-rank profiles',
-            ),
-          ),
-        ),
-      ),
-    );
+    return m('.pf-pytorch-overview__content', renderProfileLoadProgress({
+      title: 'Loading profiles…',
+      className: 'pf-pytorch-workload',
+      elapsedMs: Math.max(0, performance.now() - this.spanDiscoveryStartedAtMs),
+      active: {
+        label: 'Discovering captured profiles and workloads',
+        detail: 'Scanning PyTorch Profiler and Workload tracks and grouping multi-rank profiles',
+      },
+    }));
   }
 
   private renderSpanLoadProgress(): m.Children {
     const prog = this.loadProgress;
-    if (!prog) {
-      return m(
-        Card,
-        {className: 'pf-pytorch-workload pf-pytorch-loading', role: 'status'},
-        m('.pf-pytorch-loading__header', m('h2', 'Loading profile…')),
-        m(
-          '.pf-pytorch-loading__bar.pf-pytorch-loading__bar--indeterminate',
-          m('.pf-pytorch-loading__fill'),
-        ),
-      );
-    }
-    const now = performance.now();
-    const elapsedMs = Math.max(prog.elapsedMs, now - prog.startedAtMs);
-    const pct =
-      prog.totalSteps > 0
-        ? Math.round((prog.completedSteps / prog.totalSteps) * 100)
-        : 0;
-    const stepNum = Math.min(prog.totalSteps, prog.currentStepIndex + 1);
-    return m(
-      Card,
-      {className: 'pf-pytorch-workload pf-pytorch-loading', role: 'status'},
-      m(
-        '.pf-pytorch-loading__header',
-        m('h2', 'Loading profile…'),
-        m(
-          'span.pf-pytorch-loading__badge',
-          `Step ${stepNum} of ${prog.totalSteps} · ${pct}% · ${formatStepDurationMs(elapsedMs)}`,
-        ),
-      ),
-      m(
-        '.pf-pytorch-loading__bar',
-        m('.pf-pytorch-loading__fill', {style: {width: `${pct}%`}}),
-      ),
-      m(
-        '.pf-pytorch-loading__active',
-        m('span.pf-pytorch-loading__pulse'),
-        m(
-          '.pf-pytorch-loading__active-text',
-          m('strong', prog.currentStepLabel),
-          m('span', prog.currentStepDetail),
-        ),
-      ),
-      this.renderStepTimingList(prog.steps, now),
-    );
-  }
-
-  private renderLoadTimingsCard(
-    steps: ReadonlyArray<SpanLoadStepTiming>,
-    totalLoadMs?: number,
-  ): m.Children {
-    return m(
-      Card,
-      {
-        className:
-          'pf-pytorch-workload pf-pytorch-loading pf-pytorch-loading--timings',
+    return renderProfileLoadProgress({
+      title: 'Loading profile…',
+      className: 'pf-pytorch-workload',
+      elapsedMs: prog && Math.max(prog.elapsedMs, performance.now() - prog.startedAtMs),
+      active: prog && {label: prog.currentStepLabel, detail: prog.currentStepDetail},
+      steps: prog?.steps,
+      position: prog && {
+        current: Math.min(prog.totalSteps, prog.currentStepIndex + 1),
+        completed: prog.completedSteps,
+        total: prog.totalSteps,
       },
-      m(
-        '.pf-pytorch-loading__header',
-        m('h2', 'Profile query timings'),
-        totalLoadMs !== undefined &&
-          m(
-            'span.pf-pytorch-loading__badge',
-            `Total ${formatStepDurationMs(totalLoadMs)} across ${steps.length} steps`,
-          ),
-      ),
-      this.renderStepTimingList(steps, performance.now()),
-    );
-  }
-
-  private renderStepTimingList(
-    steps: ReadonlyArray<SpanLoadStepTiming>,
-    nowMs: number,
-  ): m.Children {
-    return m(
-      'ol.pf-pytorch-loading__steps',
-      steps.map((step, idx) => {
-        const runningMs =
-          step.status === 'running' && step.startedAtMs !== undefined
-            ? Math.max(0, nowMs - step.startedAtMs)
-            : undefined;
-        const rightText =
-          step.status === 'done'
-            ? [
-                step.rows !== undefined
-                  ? `${step.rows.toLocaleString()} ${step.rows === 1 ? 'row' : 'rows'}`
-                  : undefined,
-                step.durationMs !== undefined
-                  ? formatStepDurationMs(step.durationMs)
-                  : undefined,
-              ]
-                .filter(Boolean)
-                .join(' · ')
-            : step.status === 'running'
-              ? runningMs !== undefined
-                ? `${formatStepDurationMs(runningMs)}…`
-                : 'running…'
-              : step.status === 'skipped'
-                ? 'skipped'
-                : 'pending';
-        return m(
-          'li.pf-pytorch-loading__step',
-          {
-            key: step.id,
-            className: `pf-pytorch-loading__step--${step.status}`,
-          },
-          step.status === 'running'
-            ? m('span.pf-pytorch-loading__pulse')
-            : m(Icon, {
-                icon:
-                  step.status === 'done'
-                    ? 'check_circle'
-                    : step.status === 'skipped'
-                      ? 'remove_circle_outline'
-                      : 'radio_button_unchecked',
-              }),
-          m(
-            '.pf-pytorch-loading__step-body',
-            m(
-              'span.pf-pytorch-loading__step-title',
-              `${idx + 1}. ${step.label}`,
-            ),
-            m('span.pf-pytorch-loading__step-detail', step.detail),
-          ),
-          m('span.pf-pytorch-loading__step-time', rightText),
-        );
-      }),
-    );
+      showPercent: true,
+    });
   }
 
   private renderTab(
@@ -2326,13 +2220,6 @@ function highlightBox(
       ),
     ),
   );
-}
-
-function formatStepDurationMs(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '0 ms';
-  if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s`;
-  if (ms >= 10) return `${Math.round(ms)} ms`;
-  return `${ms.toFixed(1)} ms`;
 }
 
 function formatMemoryBytes(bytes: number): string {
