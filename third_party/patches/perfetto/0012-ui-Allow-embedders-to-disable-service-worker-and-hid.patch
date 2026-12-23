@@ -1,21 +1,22 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Sat, 14 Nov 2026 12:12:09 -0800
-Subject: [PATCH 12/20] ui: Allow embedders to disable service worker and hide
+Subject: [PATCH 12/21] ui: Allow embedders to disable service worker and hide
  side-panel toggle
 
 ---
  ui/src/core/app_impl.ts                      | 5 ++++-
  ui/src/core/embedder/embedder.ts             | 2 ++
+ ui/src/core/embedder/resolved_embedder.ts    | 1 +
  ui/src/frontend/service_worker_controller.ts | 6 ++++++
  ui/src/frontend/topbar.ts                    | 6 ++++--
- 4 files changed, 16 insertions(+), 3 deletions(-)
+ 5 files changed, 17 insertions(+), 3 deletions(-)
 
 diff --git a/ui/src/core/app_impl.ts b/ui/src/core/app_impl.ts
-index 74c3dab510..6146cff27f 100644
+index 53bc178f04..41547bd9f0 100644
 --- a/ui/src/core/app_impl.ts
 +++ b/ui/src/core/app_impl.ts
-@@ -107,7 +107,7 @@ export class AppImpl implements App {
+@@ -108,7 +108,7 @@ export class AppImpl implements App {
    readonly sidePanel = new SidePanelManagerImpl();
    readonly perfDebugging = new PerfManager();
    readonly analytics: AnalyticsInternal;
@@ -24,29 +25,41 @@ index 74c3dab510..6146cff27f 100644
    readonly taskTracker = new TaskTrackerImpl();
    readonly skills = new SkillManagerImpl(createBuiltinSkillSource());
    httpRpc = {
-@@ -179,6 +179,9 @@ export class AppImpl implements App {
+@@ -180,6 +180,9 @@ export class AppImpl implements App {
        self.location !== undefined &&
        self.location.search.indexOf('testing=1') >= 0;
-     this.embedder = createEmbedder();
+     this.embedder = resolveEmbedder(createEmbedder(this.testingMode));
 +    this.serviceWorkerController = new ServiceWorkerController(
-+      this.embedder.installServiceWorker !== false,
++      this.embedder.installServiceWorker,
 +    );
      this.sidebar = new SidebarManagerImpl({
        disabled: this.embeddedMode || this.embedder.topbar !== undefined,
        hidden: this.initialRouteArgs.hideSidebar,
 diff --git a/ui/src/core/embedder/embedder.ts b/ui/src/core/embedder/embedder.ts
-index e8152aabb5..95ee6bf807 100644
+index 926385644c..07bda0a176 100644
 --- a/ui/src/core/embedder/embedder.ts
 +++ b/ui/src/core/embedder/embedder.ts
-@@ -51,6 +51,8 @@ export interface BrandingBadge {
+@@ -81,6 +81,8 @@ export interface Branding {
   * vs a third-party embedding).
   */
  export interface Embedder {
 +  // Defaults to true. False disables registration and cache management.
 +  readonly installServiceWorker?: boolean;
-   // Icon asset relative to the serving root. Undefined keeps the Perfetto icon.
-   readonly favicon?: {readonly src: string; readonly type: string};
-   readonly title?: string;
+   // Optional home page component replacing the default Perfetto home page.
+   readonly homePage?: m.ComponentTypes<{app: App}>;
+   // Optional deployment navigation replacing the persistent sidebar. The shell
+diff --git a/ui/src/core/embedder/resolved_embedder.ts b/ui/src/core/embedder/resolved_embedder.ts
+index 14635d69ec..8657ce8537 100644
+--- a/ui/src/core/embedder/resolved_embedder.ts
++++ b/ui/src/core/embedder/resolved_embedder.ts
+@@ -49,6 +49,7 @@ export function resolveEmbedder(raw: Embedder) {
+     extensionServer: raw.extensionServer,
+     defaultPlugins: raw.defaultPlugins,
+     homePage: raw.homePage,
++    installServiceWorker: raw.installServiceWorker ?? true,
+     topbar: raw.topbar,
+     documentationUrl: raw.documentationUrl ?? DEFAULT_DOCUMENTATION_URL,
+     defaultTheme: raw.defaultTheme ?? ('light' as const),
 diff --git a/ui/src/frontend/service_worker_controller.ts b/ui/src/frontend/service_worker_controller.ts
 index 98bf30e23a..b56fb3bea7 100644
 --- a/ui/src/frontend/service_worker_controller.ts

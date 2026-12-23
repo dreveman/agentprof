@@ -7,15 +7,13 @@ import {AgentprofNavigation, AgentprofActions} from './agentprof_topbar';
 
 export class AgentprofEmbedder implements Embedder {
   readonly installServiceWorker = shouldInstallServiceWorker();
-  readonly title = 'Agent Profiler';
-  readonly favicon = {
-    src: 'assets/agentprof-icon.svg',
-    type: 'image/svg+xml',
+  readonly branding = {
+    appTitle: 'Agent Profiler',
+    sidebarLogo: AGENTPROF_BRAND.src,
+    favicon: 'assets/agentprof-icon.svg',
   };
   readonly analyticsId = undefined;
   readonly extensionServer = undefined;
-  readonly brandingBadge = undefined;
-  readonly brandLogo = AGENTPROF_BRAND;
   readonly topbar = {
     navigation: AgentprofNavigation,
     actions: AgentprofActions,

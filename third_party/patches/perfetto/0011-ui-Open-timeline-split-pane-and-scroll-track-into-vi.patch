@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Sat, 14 Nov 2026 12:11:39 -0800
-Subject: [PATCH 11/20] ui: Open timeline split pane and scroll track into view
+Subject: [PATCH 11/21] ui: Open timeline split pane and scroll track into view
  on event selection
 
 ---
@@ -26,7 +26,7 @@ index f26514a340..f7d5690cad 100644
        // currently in view.
        element.scrollIntoView({behavior: 'smooth', block: 'nearest'});
 diff --git a/ui/src/core/selection_manager.ts b/ui/src/core/selection_manager.ts
-index 4a96b27f1e..d386f031b8 100644
+index 92d440d424..57286d2d5a 100644
 --- a/ui/src/core/selection_manager.ts
 +++ b/ui/src/core/selection_manager.ts
 @@ -243,9 +243,15 @@ export class SelectionManagerImpl implements SelectionManager {
@@ -138,10 +138,10 @@ index 5fe6d1cdd5..4655efbc43 100644
            unique: true,
          },
 diff --git a/ui/src/widgets/track_shell.ts b/ui/src/widgets/track_shell.ts
-index 31adca4c54..407df0ab25 100644
+index 3acdcb3cb5..98a9154e6a 100644
 --- a/ui/src/widgets/track_shell.ts
 +++ b/ui/src/widgets/track_shell.ts
-@@ -198,8 +198,8 @@ export class TrackShell implements m.ClassComponent<TrackShellAttrs> {
+@@ -225,8 +225,8 @@ export class TrackShell implements m.ClassComponent<TrackShellAttrs> {
      }
    }
  

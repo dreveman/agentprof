@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Fri, 25 Sep 2026 13:11:17 -0400
-Subject: [PATCH 01/20] ui: enable agent profiling and isolate UI types
+Subject: [PATCH 01/21] ui: enable agent profiling and isolate UI types
 
 ---
  ui/src/core/embedder/default_plugins.ts | 1 +
@@ -9,7 +9,7 @@ Subject: [PATCH 01/20] ui: enable agent profiling and isolate UI types
  2 files changed, 2 insertions(+)
 
 diff --git a/ui/src/core/embedder/default_plugins.ts b/ui/src/core/embedder/default_plugins.ts
-index 3e7a9cd8c4..c85266cb48 100644
+index f7a23c42b1..344baeddff 100644
 --- a/ui/src/core/embedder/default_plugins.ts
 +++ b/ui/src/core/embedder/default_plugins.ts
 @@ -21,6 +21,7 @@
