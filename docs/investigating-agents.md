@@ -109,9 +109,9 @@ response and the **CPU step** link select their respective trace events.
   enclosed by a recorded stage or operation. A missing operation label alone
   does not discard a known stage. Coverage is the fraction of summed GPU
   work with a stage, not the fraction of the whole request observed.
-  In the [Pi/Gemma example](../examples/pi-gemma/README.md), expand the
-  first response, then **Prefill (EXTEND) #9 → Dense FFN →
-  gate_up_proj → Layer 0** to see two Marlin kernel launches.
+  In the [Glimmer example](../examples/glimmer/README.md), expand the first
+  response and **Prefill (EXTEND) #2142** to inspect stage-level kernel work.
+  Open the timeline to see the GPU telemetry recorded alongside that workload.
 - **Graph definition** appears for graph replays with a recorded map. It
   counts labeled kernel nodes once per graph definition, not once per replay.
   Its bars show shares of nodes, **not time**. When capture indices cannot

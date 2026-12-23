@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {inflateSync} from 'node:zlib';
+import {gunzipSync, inflateSync} from 'node:zlib';
 import {decodeFields, tracePackets} from '../packages/pi-tracing/extensions/pi-tracing/test-proto.ts';
 import {isTarArchive, unpackTar} from './tar.ts';
 
@@ -33,8 +33,10 @@ export function patchPrivacyFindings(text: string): string[] {
 
 export function tracePrivacyFindings(bytes: Uint8Array, depth = 0): string[] {
   assert.ok(depth < 8, 'Unexpected compressed trace nesting');
-  // A bundled multi-recording example is a TAR archive of .pftrace
-  // members, not one protobuf stream: inspect each member's packets.
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    return tracePrivacyFindings(gunzipSync(bytes, {maxOutputLength: 64 * 1024 * 1024}), depth + 1);
+  }
+  // Inspect every recording in a multi-file TAR, including gzip members.
   if (isTarArchive(bytes)) {
     const findings = new Set<string>();
     for (const member of unpackTar(bytes)) {

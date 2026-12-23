@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {expect, test} from 'bun:test';
-import {deflateSync} from 'node:zlib';
+import {deflateSync, gzipSync} from 'node:zlib';
+import {packTar} from './tar.ts';
 import {encodeBytesField, framePacket, buildTrackEvent, buildTracePacket} from '../packages/pi-tracing/extensions/pi-tracing/encoder.ts';
 import {patchPrivacyFindings, privacyFindings, tracePrivacyFindings} from './check-example-privacy.ts';
 
@@ -52,5 +53,7 @@ test('checks nested tool arguments and compressed protobuf packets', () => {
   expect(tracePrivacyFindings(trace)).toEqual(['personal home directory']);
   const compressed = framePacket(Uint8Array.from(encodeBytesField(50, deflateSync(trace))));
   expect(tracePrivacyFindings(compressed)).toEqual(['personal home directory']);
+  const archive = packTar([{name: 'capture.pftrace.gz', bytes: gzipSync(compressed)}]);
+  expect(tracePrivacyFindings(archive)).toEqual(['personal home directory']);
   expect(() => tracePrivacyFindings(new Uint8Array([255]))).toThrow();
 });

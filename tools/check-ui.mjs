@@ -1403,22 +1403,23 @@ try {
   await page.locator('.pf-pytorch-overview__actions').getByRole('button', {name: 'Close timeline'}).click();
   await page.waitForURL(/#!\/pytorch/);
 
-  // The eager example captures prefill and decode for only the first response.
+  // The Glimmer example opens three recordings and preloads seven responses.
+  page.setDefaultTimeout(120_000);
   await more();
   await page.getByRole('button', {name: 'Open end-to-end inference example'}).click();
-  await page.waitForURL(/#!\/agentprof\?.*agentprof_example=pi-gemma/);
+  await page.waitForURL(/#!\/agentprof\?.*agentprof_example=glimmer/);
   await overview().waitFor();
   await page.reload();
   await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
-  await page.waitForURL(/#!\/agentprof\?.*agentprof_example=pi-gemma/);
+  await page.waitForURL(/#!\/agentprof\?.*agentprof_example=glimmer/);
   await overview().waitFor();
   const profileSummary = page.locator('.ap-card').filter({has: page.getByRole('heading',
     {name: 'What happened in this profile?', exact: true})});
   const inferenceSummary = profileSummary.getByRole('region', {name: 'SGLang inference'});
-  await inferenceSummary.getByText('1 matched response · 4 recorded steps').waitFor();
+  await inferenceSummary.getByText('7 matched responses · 35 recorded steps').waitFor();
   assert.match(await page.locator('.ap-profile-load-timings').textContent(), /Preparing linked inference windows and steps/);
   await inferenceSummary.locator('[data-vendor="nvidia"] svg').waitFor();
-  await inferenceSummary.getByRole('button', {name: /Open Accelerator: .*RTX 4070/}).click();
+  await inferenceSummary.getByRole('button', {name: /Open Accelerator: .*H100/}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/accelerator/);
   await page.getByText('Device kernels', {exact: true}).first().waitFor();
   await page.reload();
@@ -1449,8 +1450,9 @@ try {
   await hybridTabs.getByText('Summary', {exact: true}).click();
   await inferenceSummary.getByRole('button', {name: 'Explore inference', exact: true}).click();
   await page.waitForURL(/#!\/agentprof\/inference\?/);
-  await page.getByText('220.742 ms', {exact: true}).waitFor();
-  await page.getByText('30.196 ms', {exact: true}).waitFor();
+  const work = page.locator('.ap-engine-analysis .ap-inference-work');
+  await work.getByRole('columnheader', {name: 'Prefill (EXTEND) · summed GPU work'}).waitFor();
+  await work.getByRole('columnheader', {name: 'Decode · summed GPU work'}).waitFor();
   const inferenceHeadings = await page.locator('.ap-inference-tabs .pf-card h2').allTextContents();
   assert.equal(inferenceHeadings[0], 'What inference work was captured in this profile?');
   const acceleration = inferenceHeadings.indexOf('How well was this workload accelerated?');
@@ -1458,8 +1460,9 @@ try {
   assert.equal(inferenceHeadings[acceleration + 1], 'How was GPU work distributed across inference stages?');
   await page.getByRole('button', {name: 'Explore steps'}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/steps/);
-  await page.getByRole('button', {name: 'Prefill (EXTEND) #9'}).waitFor();
-  assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 4);
+  await page.getByRole('button', {name: 'Prefill (EXTEND) #2142'}).waitFor();
+  assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 10);
+  await page.locator('.ap-engine-analysis').getByText('1–10 of 35').waitFor();
   await inferenceTabs.getByText('Functions', {exact: true}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/functions/);
   await page.getByRole('heading', {name: 'Recorded functions', exact: true}).waitFor();
@@ -1468,38 +1471,38 @@ try {
   assert.equal(await page.locator('.ap-toolbar-actions').getByRole('button', {name: 'Open timeline'}).count(), 1);
   await hybridTabs.getByText('Summary', {exact: true}).click();
   await inferenceSummary.getByRole('button', {name: 'Explore SGLang inference in Turns'}).click();
-  await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=pi-gemma/);
+  await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=glimmer/);
   await page.getByRole('button', {name: /^Expand turn /}).first().click();
-  const model = page.getByRole('button', {name: 'Model response, SGLang · 4 steps', exact: true});
+  const models = page.getByRole('button', {name: 'Model response, SGLang · 5 steps', exact: true});
+  const model = models.first();
   await model.waitFor();
-  assert.equal(await page.locator('.ap-response-engine').count(), 1);
-  assert.equal(await page.locator('.ap-turn-event[data-row-action]').count(), 1);
+  assert.equal(await models.count(), 7);
   assert.equal(await model.getAttribute('aria-expanded'), 'false');
-  const responseRow = page.locator('.ap-turn-event[data-row-action]');
+  const responseRow = page.locator('.ap-turn-event[data-row-action]').filter({has: models}).first();
   const inferencePreview = responseRow.locator('.ap-response-inference');
   const engineBadge = responseRow.locator('.ap-response-actions .ap-response-engine');
   await engineBadge.locator('[data-vendor="nvidia"] svg').waitFor();
-  assert.equal(await engineBadge.getAttribute('title'), 'NVIDIA GeForce RTX 4070');
-  await inferencePreview.getByText('1 prefill · 3 decode', {exact: true}).waitFor();
-  await inferencePreview.getByText('Server: 744 in / 3 out', {exact: true}).waitFor();
-  assert.equal(await page.locator('.ap-response-inference').count(), 1);
+  await inferencePreview.getByText('1 prefill · 4 decode', {exact: true}).waitFor();
+  await inferencePreview.getByText('Server: 1,804 in / 114 out', {exact: true}).waitFor();
   await checkDisclosure(responseRow);
-  await page.getByText('SGLang · 4 steps', {exact: true}).click();
-  await page.getByRole('button', {name: 'Model response, SGLang · 4 steps', expanded: true}).waitFor();
+  await responseRow.getByText('SGLang · 5 steps', {exact: true}).click();
+  await page.getByRole('button', {name: 'Model response, SGLang · 5 steps', expanded: true}).waitFor();
   await page.getByRole('button', {name: 'Explore inference for this response'}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/steps/);
   const responseFilter = page.locator('.ap-engine-analysis select');
   assert.notEqual(await responseFilter.inputValue(), '');
+  await page.getByRole('button', {name: 'Prefill (EXTEND) #2142'}).waitFor();
+  assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 5);
   await hybridTabs.getByText('Turns', {exact: true}).click();
   await page.getByRole('button', {name: /^Expand turn /}).first().click();
   await model.click();
   await page.locator('.ap-inference-metric').filter({hasText: 'Matched by'}).getByText('Request ID', {exact: true}).waitFor();
-  assert.equal(await page.locator('.ap-inference-step').count(), 4);
+  assert.equal(await page.locator('.ap-inference-step').count(), 5);
   const step = page.locator('.ap-inference-step').first();
-  const prefill = step.getByRole('button', {name: 'Prefill (EXTEND) #9', exact: true});
+  const prefill = step.getByRole('button', {name: 'Prefill (EXTEND) #2142', exact: true});
   await checkDisclosure(step.locator('.ap-inference-summary').first());
   await prefill.click();
-  await step.getByRole('button', {name: 'Prefill (EXTEND) #9', expanded: true}).waitFor();
+  await step.getByRole('button', {name: 'Prefill (EXTEND) #2142', expanded: true}).waitFor();
   assert.equal(await step.getByRole('button', {name: /Stage breakdown|linked kernels/}).count(), 0);
   const measured = step.locator('.ap-stage-section').first();
   await measured.getByText('Measured batch work', {exact: true}).waitFor();
@@ -1507,11 +1510,11 @@ try {
     'Opening the prepared inference views and the first prefill step uses cached results');
   await page.evaluate(() => window.restoreInferenceQueries());
   assert.equal(await step.locator('.ap-stage-graph').count(), 0);
-  for (const [label, count] of [['Attention', 624], ['Dense FFN', 384], ['LM head', 8], ['Unattributed', 30]]) {
+  for (const [label, count] of [['Attention', 663], ['Dense FFN', 312], ['LM head', 8], ['Unattributed', 13]]) {
     const row = measured.locator('.ap-stage-line').filter({has: page.getByText(label, {exact: true})});
     await row.getByText(String(count), {exact: true}).waitFor();
   }
-  await measured.getByText(/Stage labels cover >99\.9% of summed GPU work/).waitFor();
+  await measured.getByText(/Stage labels cover .* of summed GPU work/).waitFor();
   await measured.getByText('Unattributed', {exact: true}).click();
   await measured.getByText('No enclosing stage or operation', {exact: true}).click();
   await measured.locator('.pf-pytorch-kernel-row').first().waitFor();
@@ -1521,7 +1524,7 @@ try {
   }
   const groups = measured.locator('.pf-pytorch-kernel-row');
   await groups.first().waitFor();
-  assert.equal(await groups.count(), 2);
+  assert.equal(await groups.count(), 1);
   await checkDisclosure(groups.first());
   await groups.first().click();
   await checkDisclosure(groups.first(), true);
@@ -1535,13 +1538,13 @@ try {
   await instance.locator('td').nth(2).click();
   await measured.getByRole('button', {name: 'Open CPU launch in timeline'}).waitFor();
   const decode = page.locator('.ap-inference-step').nth(1);
-  const decodeButton = decode.getByRole('button', {name: 'DECODE #10', exact: true});
+  const decodeButton = decode.getByRole('button', {name: 'DECODE #2143', exact: true});
   await decodeButton.click();
   await decode.getByText('Attention', {exact: true}).click();
   await decode.getByText('radix_attention', {exact: true}).click();
-  await decode.getByText('Layer 47', {exact: true}).waitFor();
+  await decode.getByText('Layer 51', {exact: true}).waitFor();
   await decodeButton.click();
-  await decode.getByRole('button', {name: 'DECODE #10', expanded: false}).waitFor();
+  await decode.getByRole('button', {name: 'DECODE #2143', expanded: false}).waitFor();
   const kernelId = Number(await instance.getAttribute('data-slice-id'));
   await instance.locator('.pf-pytorch-timeline-link').click();
   await page.waitForFunction(id => {

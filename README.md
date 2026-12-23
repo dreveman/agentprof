@@ -39,36 +39,19 @@ context, improve cache reuse, or optimize a kernel.
 ### Follow a model response to the GPU
 
 In the [UI](https://ui.agentprof.dev/), choose **More options → Open end-to-end
-inference example**. In this [Pi session running Gemma on SGLang](examples/pi-gemma/README.md),
-Pi makes two model calls with a tool call in between. The first response
-matches an eager inference recording with one prefill step and three decode steps.
+inference example**. This [Pi session running Muse Glimmer 1.5 on SGLang](examples/glimmer/README.md)
+links seven agent responses to seven prefill steps and 28 decode steps. The same
+archive includes GPU power, temperature, and utilization tracks.
 
 On **Summary**, choose **Explore in Turns** next to **SGLang inference**.
-Expand the turn and look for the **SGLang · 4 steps** badge
-on the first **Model response**. Expand that response, then
-**Prefill (EXTEND) #9 → Dense FFN → gate_up_proj → Layer 0**. The two Marlin kernels in this
-layer account for 2.933 ms of summed GPU work. The longer launch took 2.733 ms.
+Expand the turn and the first **Model response** marked **SGLang · 5 steps**.
+Open **Prefill (EXTEND) #2142**, then expand a stage, operation, and layer
+to see the kernels it launched. Select **Inference → Overview** to compare
+how summed GPU kernel time is distributed across prefill and decode.
 
-![Gemma prefill expanded through Dense FFN, gate_up_proj and layer 0 to two Marlin kernels](docs/images/pi-gemma-inference.png)
-
-**Where should we investigate first?** Select **Inference → Overview** to
-compare the recorded prefill and decode steps. Dense FFN accounts for 70.8%
-of prefill GPU work, compared with 55.3% across the three decode steps.
-
-![Inference overview comparing GPU work by stage for prefill and decode](docs/images/inference-overview.png)
-
-Across all 48 layers, `gate_up_proj` alone accounts for 141.4 ms, or 45.3%
-of the prefill step’s summed GPU work.
-That makes it worth investigating, but kernel durations can overlap. Check
-the timeline before translating that share into potential latency savings.
-
-**Verify the same launch in the full recording.** Stay in this agent profile
-and select **Inference → Accelerator**. Expand **Device kernels**, the top Marlin kernel,
-and **Launch instances**. The 2.733 ms execution from layer 0 is launch **#3**
-in this kernel’s list. Expand it and open **Launch Statistics** to inspect
-the grid, block dimensions, and register use.
-
-![NVIDIA GeForce RTX 4070 accelerator card showing Marlin launch #3 and its expanded Launch Statistics](docs/images/sglang-kernels.png)
+Kernel durations can overlap. Use **Inference → Accelerator** to inspect
+launch instances and **Timeline** to see how they line up with the CPU work
+and GPU telemetry before drawing conclusions about request latency.
 
 ### More examples of performance evidence
 
@@ -313,7 +296,7 @@ This updates `artifacts/examples/agentprof-example.pftrace`,
 `artifacts/examples/agentprof-codex-example.pftrace`,
 `artifacts/examples/agentprof-muse-example.pftrace`,
 `artifacts/examples/agentprof-sglang-example.pftrace`,
-`artifacts/examples/agentprof-pi-gemma-example.pftrace`, and their UI bundles.
+`artifacts/examples/agentprof-glimmer-example.tar`, and their UI bundles.
 The earlier CI audit is retained as an offline fixture at
 `artifacts/examples/agentprof-codemode-example.pftrace`.
 The original recordings, task, prompt, and provenance are in
