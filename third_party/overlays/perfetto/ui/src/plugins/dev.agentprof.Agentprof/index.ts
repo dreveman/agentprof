@@ -48,7 +48,7 @@ import {CLAUDE_EXAMPLE_TRACE_BASE64} from './claude_example_trace';
 import {CODEX_EXAMPLE_TRACE_BASE64} from './codex_example_trace';
 import {MUSE_EXAMPLE_TRACE_BASE64} from './muse_example_trace';
 import {SGLANG_EXAMPLE_TRACE_BASE64} from './sglang_example_trace';
-import {PI_GEMMA_EXAMPLE_TRACE_BASE64} from './pi_gemma_example_trace';
+import {GLIMMER_EXAMPLE_TRACE_BASE64} from './glimmer_example_trace';
 import {EXAMPLES} from './examples';
 
 export default class implements PerfettoPlugin {
@@ -100,7 +100,7 @@ export default class implements PerfettoPlugin {
       {...EXAMPLES.codex, base64: CODEX_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.muse, base64: MUSE_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.comparison, base64: COMPARISON_EXAMPLE_TRACE_BASE64},
-      {...EXAMPLES.endToEnd, base64: PI_GEMMA_EXAMPLE_TRACE_BASE64},
+      {...EXAMPLES.endToEnd, base64: GLIMMER_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.inference, base64: SGLANG_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.workflow, base64: EXAMPLE_TRACE_BASE64},
     ];
@@ -113,7 +113,8 @@ export default class implements PerfettoPlugin {
         icon: example.icon, sortOrder: 2.6 + index / 10});
     });
     const requestedExample = app.initialRouteArgs.agentprof_example;
-    const exampleId = requestedExample === 'codemode' ? 'comparison' : requestedExample;
+    const exampleId = requestedExample === 'codemode' ? 'comparison' :
+      requestedExample === 'pi-gemma' ? EXAMPLES.endToEnd.routeId : requestedExample;
     const example = examples.find(candidate => candidate.routeId === exampleId);
     if (example !== undefined) {
       // Keep inference deep links when reloading the bundled combined trace.

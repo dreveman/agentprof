@@ -1,0 +1,10 @@
+{
+  "bundledFile": "glimmer-all-traces.tar",
+  "engine": "SGLang",
+  "model": "muse-glimmer-1.5",
+  "sourceSha256": {
+    "gpu-probes.pftrace": "97f2ea5f39b1f9476eebe144d19243929e04e26dc30832f9413485965e741a83",
+    "pi-agent.pftrace": "c288405b9fc20243ec0d49668ff603fd82ab5de3cc06f674c4a6f18a70875083",
+    "sglang-kineto.pftrace": "fb7eb3b976057b6c22d65316fd56394b72ad486446d478d05cfafbfc481fcfa3"
+  }
+}

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { spawnSync } from "node:child_process";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
-import {packTar, unpackTar} from './tar.ts';
 import { Recorder } from "../packages/pi-tracing/extensions/pi-tracing/tracer.ts";
 import { defaultConfig } from "../packages/pi-tracing/extensions/pi-tracing/config.ts";
 import { resolve } from "node:path";
@@ -28,24 +27,28 @@ for (const [name, sql] of Object.entries({...COMMAND_QUERIES, ...OVERVIEW_MODULE
   query(sql);
   console.log(`PASS ${name}`);
 }
-// A shared archive is not itself a link: only the Pi capture whose request
-// occurs in the Kineto metadata should gain PyTorch tabs.
-const mixed = resolve('artifacts/examples/mixed-profiles.tar');
-await writeFile(mixed, packTar([
-  ...unpackTar(await readFile('examples/pi-gemma/pi-gemma-eager-prefill.tar')),
-  {name: 'unrelated.pftrace', bytes: await readFile(path)},
-]));
+// Verify the real unified archive without mixing in generated traces whose
+// clock snapshots can change how Perfetto resolves the recording's timestamps.
+const glimmer = resolve('examples/glimmer/glimmer-all-traces.tar');
 const pytorchPackage = ['--add-sql-package', `${resolve('stdlib/org/pytorch')}@org.pytorch`];
-const coverage = query(LINKED_SPANS_QUERY, mixed, pytorchPackage);
+const coverage = query(LINKED_SPANS_QUERY, glimmer, pytorchPackage);
 assert.equal(coverage.trim().split('\n').length, 2, coverage);
-const [linkedRoot, linkedSpan] = coverage.trim().split('\n')[1]!.split(',').map(Number);
-const stages = query(inferenceWindowQuery(linkedRoot!, linkedSpan!), mixed, pytorchPackage);
-assert.equal(stages.trim().split('\n').length, 17, 'Four steps with four stage totals each');
-assert.match(stages, /"EXTEND"/);
-assert.match(stages, /"DECODE"/);
-const unlinked = query(inferenceWindowQuery(-1, linkedSpan!), mixed, pytorchPackage);
+const [root, span, , responses, steps] = coverage.trim().split('\n')[1]!.split(',');
+assert.equal(Number(responses), 7, coverage);
+assert.equal(Number(steps), 35, coverage);
+const linkedRoot = Number(root);
+const linkedSpan = Number(span);
+const stages = query(inferenceWindowQuery(linkedRoot, linkedSpan), glimmer, pytorchPackage);
+const stageRows = stages.trim().split('\n').slice(1).map(row => row.split(','));
+assert.equal(new Set(stageRows.filter(row => row[2] === '"EXTEND"').map(row => row[0])).size, 7);
+assert.equal(new Set(stageRows.filter(row => row[2] === '"DECODE"').map(row => row[0])).size, 28);
+assert.match(query(`SELECT count(DISTINCT t.name) AS probe_tracks FROM counter_track t
+  JOIN counter c ON c.track_id = t.id WHERE t.name IN ('Power', 'Temperature', 'Utilization');`, glimmer), /"probe_tracks"\s+3\b/);
+const unlinked = query(inferenceWindowQuery(-1, linkedSpan), glimmer, pytorchPackage);
 assert.equal(unlinked.trim().split('\n').length, 1, 'A different profile must not inherit steps');
-console.log('PASS only the linked agent profile receives the PyTorch span and stage totals');
+assert.equal(query(LINKED_SPANS_QUERY, path, pytorchPackage).trim().split('\n').length, 1,
+  'The standalone synthetic agent recording has no linked profiler span');
+console.log('PASS Glimmer archive: linked agent profile, stage totals, and GPU telemetry');
 const SETUP_SQL = INCLUDE_ALL_MODULES_SQL;
 const OVERVIEW_SETUP_SQL = '';
 const result = query(`${SETUP_SQL}

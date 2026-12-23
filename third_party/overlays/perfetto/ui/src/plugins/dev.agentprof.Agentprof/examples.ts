@@ -37,12 +37,12 @@ export const EXAMPLES = {
     icon: 'compare_arrows',
   },
   endToEnd: {
-    routeId: 'pi-gemma',
+    routeId: 'glimmer',
     commandId: 'dev.agentprof.Agentprof.OpenEndToEndExample',
     title: 'Open end-to-end inference example',
-    traceName: 'pi-gemma-eager-prefill',
-    description: 'Follow a Pi model response through eager prefill and decode to individual GPU kernels.',
-    metadata: 'Pi · Gemma 4 12B AWQ · SGLang · NVIDIA GeForce RTX 4070',
+    traceName: 'glimmer-all-traces',
+    description: 'Follow Pi responses through SGLang prefill and decode to GPU kernels, alongside device telemetry.',
+    metadata: 'Pi · Muse Glimmer 1.5 · SGLang · NVIDIA H100',
     icon: 'account_tree',
   },
   inference: {

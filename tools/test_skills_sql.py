@@ -110,24 +110,21 @@ class SkillsSqlTest(unittest.TestCase):
     def test_inference_launch_flows_on_real_sglang_trace(self):
         out = self.query("""
           INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
-          INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
           SELECT CASE WHEN (SELECT count(*) FROM dev_agentprof_inference_calls
-                            WHERE match_status = 'unmatched') = 1
-            AND (SELECT count(stage) FROM dev_agentprof_stage_kernels) = 3329
-            AND (SELECT count(DISTINCT layer_id) FROM dev_agentprof_stage_kernels
-                 WHERE stage = 'dense_ffn' AND op = 'gate_up_proj') = 48
-            AND count(DISTINCT message_id) = 1
-            AND min(forward_id) = 9 AND max(forward_id) = 12
-            AND count(DISTINCT step_id) = 4 AND count(*) = 3437
-            AND sum(stage = 'EXTEND') = 1046 AND sum(stage = 'DECODE') = 2391
-            AND count(DISTINCT kernel_id) = 3437 AND count(DISTINCT launch_id) = 3437
+                            WHERE match_status != 'request_id') = 0
+            AND (SELECT count(stage) FROM dev_agentprof_stage_kernels) > 37000
+            AND count(DISTINCT message_id) = 7
+            AND count(DISTINCT CASE WHEN stage = 'EXTEND' THEN step_id END) = 7
+            AND count(DISTINCT CASE WHEN stage = 'DECODE' THEN step_id END) = 28
+            AND count(*) = 37897
+            AND count(DISTINCT kernel_id) = count(*) AND count(DISTINCT launch_id) = count(*)
             AND sum(k.ts > s.ts + s.dur) > 0 THEN 'SKILLS_OK' ELSE 'FAILED' END
           FROM dev_agentprof_inference_calls AS c
           JOIN dev_agentprof_inference_steps USING (file_id, rid)
           JOIN dev_agentprof_inference_kernels AS k USING (step_id)
           JOIN slice AS s ON s.id = k.step_id
           WHERE match_status = 'request_id' AND batch_size = 1;
-        """, ROOT / 'examples/pi-gemma/pi-gemma-eager-prefill.tar')
+        """, ROOT / 'examples/glimmer/glimmer-all-traces.tar')
         self.assertIn('SKILLS_OK', out, out)
 
     def test_stage_replay_identity_and_graph_inventory(self):
