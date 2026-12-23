@@ -782,7 +782,8 @@ try {
   const switchedTimings = page.locator('.ap-profile-load-timings');
   await switchedTimings.locator('summary').first().click();
   await switchedTimings.getByText(/Preparing overview tabs/).waitFor();
-  assert.doesNotMatch(await switchedTimings.textContent(), /linked inference/);
+  // Discovery can check for links even when the profile has no linked inference to prepare.
+  assert.equal(await switchedTimings.getByText(/Preparing linked inference|Preparing response steps/).count(), 0);
   assert.equal(await switchedTimings.locator('.pf-pytorch-loading__step--running').count(), 0);
   await switchedTimings.locator('summary').first().click();
   assert.equal(await comparison.locator('tbody tr').count(), 1);
