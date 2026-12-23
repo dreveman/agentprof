@@ -238,16 +238,7 @@
   .ap-tabs > .pf-tabs__content {overflow: visible;}
   .ap-content {padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 16px;}
   .ap-loading-profile .ap-card {width: min(100%, 620px); box-sizing: border-box;}
-  .ap-load-steps {padding: 0; margin: 0; list-style: none;}
-  .ap-load-steps li {
-    display: flex;
-    gap: 12px;
-    justify-content: space-between;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--pf-color-border);
-    > span:last-child {font-variant-numeric: tabular-nums; white-space: nowrap;}
-  }
-  .ap-load-active {color: var(--pf-color-accent);}
+  .ap-card.pf-pytorch-loading {gap: 12px;}
   .ap-profile-load-timings {margin: 12px 28px; color: var(--pf-color-text-muted); font-size: var(--pf-font-size-s);}
   .ap-profile-load-timings > summary {cursor: pointer;}
   h1, h2 {font-size: var(--pf-font-size-xxl); font-weight: 600; letter-spacing: -.01em; margin: 0;}

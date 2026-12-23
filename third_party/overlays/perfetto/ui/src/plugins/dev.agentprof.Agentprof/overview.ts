@@ -9,6 +9,7 @@ import {Card} from '../../widgets/card';
 import {Callout} from '../../widgets/callout';
 import {Intent} from '../../widgets/common';
 import {Icon} from '../../widgets/icon';
+import {renderProfileLoadProgress, renderProfileLoadTimings, type ProfileLoadStep} from '../org.pytorch.PyTorchProfiler/profile_load_progress';
 import {isIPhone} from '../../core/embedder/agentprof_open_trace';
 import {Menu, MenuItem} from '../../widgets/menu';
 import {Popup, PopupPosition} from '../../widgets/popup';
@@ -502,13 +503,13 @@ export class Overview implements m.ClassComponent<Attrs> {
   private disposed = false;
   private profiles?: Row[];
   private readonly detailRows = new Map<string, Promise<Row[]>>();
-  private readonly preparedProfiles = new Set<number | undefined>();
+  private readonly preparedProfiles = new Map<number | undefined, {steps: ProfileLoadStep[]; totalMs: number}>();
   private loading = true;
   private loadGeneration = 0;
-  private loadPhase = '';
-  private phaseStarted = 0;
+  private loadStartedAt = 0;
+  private totalLoadMs?: number;
   private progressTimer?: ReturnType<typeof setInterval>;
-  private loadHistory: Array<{name: string; ms: number}> = [];
+  private loadSteps: ProfileLoadStep[] = [];
   private linkedReady: Promise<unknown> = Promise.resolve();
   private readonly linkedSpans: LinkedSpan[] = [];
   private selectedSpanId?: number;
@@ -531,7 +532,12 @@ export class Overview implements m.ClassComponent<Attrs> {
     this.trace = attrs.trace;
     this.loadTurns = attrs.loadTurns;
     const spans = attrs.trace.plugins.getPlugin(PyTorchProfilerPlugin).spans;
-    this.loadPhase = 'Discovering profiles and linked inference';
+    this.loadStartedAt = performance.now();
+    this.loadSteps = [{
+      id: 'discover', label: 'Discovering profiles and linked inference',
+      detail: 'Finding agent captures and matching their requests to profiler recordings',
+      status: 'running', startedAtMs: this.loadStartedAt,
+    }];
     if (spans.length) {
       this.linkedReady = this.readRows(LINKED_SPANS_QUERY).then(rows => {
         if (this.disposed) return;
@@ -549,20 +555,20 @@ export class Overview implements m.ClassComponent<Attrs> {
     if (initial !== undefined) this.tab = initial;
     const initialCustom = customTabKeyFromSubpage(initialSubpage);
     if (initialCustom !== undefined) this.customTabKey = initialCustom;
-    const discoveryStart = this.phaseStarted = performance.now();
     this.progressTimer = setInterval(() => {if (this.loading) m.redraw();}, 200);
     void this.readRows(PROFILES_QUERY).then(async (rows) => {
       await this.linkedReady;
       if (this.disposed) return;
       this.profiles = rows;
       const firstProfile = rows[0];
-      this.loadHistory.push({name: this.loadPhase, ms: performance.now() - discoveryStart});
+      this.loadSteps[0] = {...this.loadSteps[0]!, status: 'done', durationMs: performance.now() - this.loadStartedAt};
       this.selectProfile(firstProfile !== undefined ? number(firstProfile.capture_id) : undefined);
       m.redraw();
     }).catch((error) => {
       if (this.disposed) return;
       this.profilesError = String(error);
       this.profiles = [];
+      this.loadSteps[0] = {...this.loadSteps[0]!, status: 'failed', durationMs: performance.now() - this.loadStartedAt};
       this.selectProfile(undefined);
       m.redraw();
     });
@@ -604,45 +610,119 @@ export class Overview implements m.ClassComponent<Attrs> {
 
   private async prepareProfile(profileId: number | undefined, loader: OverviewLoader<Row>) {
     const generation = ++this.loadGeneration;
-    this.loading = !this.preparedProfiles.has(profileId);
-    if (!this.loading) return;
+    const prepared = this.preparedProfiles.get(profileId);
+    this.loading = prepared === undefined;
+    if (prepared) {
+      this.loadSteps = prepared.steps;
+      this.totalLoadMs = prepared.totalMs;
+      return;
+    }
     const current = () => !this.disposed && generation === this.loadGeneration;
-    const phase = async (name: string, run: () => Promise<unknown>) => {
+    const spans = this.linkedSpans.filter(item => item.root === profileId);
+    const overview = {id: 'overview', label: 'Preparing overview tabs',
+      detail: 'Loading Summary, Turns, Tools, Context and Sessions'};
+    const turns = {id: 'turns', label: 'Preparing turn timelines',
+      detail: 'Collecting events and request matches for the first page of turns'};
+    const linked = spans.map(({span}, index) => ({
+      window: {id: `span-${span.id}`, label: 'Preparing linked inference window',
+        detail: `Loading profiler recording ${index + 1} of ${spans.length} and its linked batches`},
+      stages: {id: `stages-${span.id}`, label: 'Preparing linked inference steps',
+        detail: `Loading stage and kernel details for the first page of recording ${index + 1}`},
+    }));
+    const responses = {id: 'responses', label: 'Preparing response steps',
+      detail: 'Loading prefill, decode, and stage details for linked model responses'};
+    this.loadSteps.push(...[overview, turns, ...linked.flatMap(({window, stages}) => [window, stages]),
+      ...(linked.length ? [responses] : [])].map(step => ({...step, status: 'pending' as const})));
+
+    const phase = async (
+      id: string,
+      run: (updateDetails: (details: ReadonlyArray<ProfileLoadStep>) => void) => Promise<unknown>,
+    ) => {
       if (!current()) return;
-      this.loadPhase = name;
-      const start = this.phaseStarted = performance.now();
+      const index = this.loadSteps.findIndex(step => step.id === id);
+      if (index === -1) return;
+      const start = performance.now();
+      this.loadSteps[index] = {...this.loadSteps[index]!, status: 'running', startedAtMs: start};
       m.redraw();
-      await run();
-      if (current()) this.loadHistory.push({name, ms: performance.now() - start});
+      let status: ProfileLoadStep['status'] = 'done';
+      try {
+        await run(substeps => {
+          if (!current()) return;
+          this.loadSteps[index] = {...this.loadSteps[index]!, substeps};
+          m.redraw();
+        });
+      } catch (error) {
+        status = 'failed';
+        throw error;
+      } finally {
+        if (current()) {
+          this.loadSteps[index] = {...this.loadSteps[index]!, status, durationMs: performance.now() - start};
+        }
+      }
     };
+
     try {
-      await phase('Preparing Summary, Turns, Tools, Context and Sessions', () => loader.preload());
-      await phase('Preparing turn timelines', async () => {
+      await phase(overview.id, () => loader.preload());
+      await phase(turns.id, async () => {
         const rows = loader.data.turns?.rows ?? [];
         // Bound queued work so a profile switch doesn't monopolize the engine.
         for (let i = 0; current() && i < rows.length; i += 16) {
           await Promise.all(rows.slice(i, i + 16).map(row => loader.openTurn(number(row.prompt_id))));
         }
       });
-      const spans = this.linkedSpans.filter(item => item.root === profileId);
-      if (spans.length && profileId !== undefined) {
-        await phase('Preparing linked inference windows and steps', async () => {
-          for (const {span} of spans) {
-            if (!current()) return;
-            const [window] = await Promise.allSettled([
-              this.readDetails(inferenceWindowQuery(profileId, span.id)),
-              preloadProfilerSpan(this.trace!, span),
+      if (profileId !== undefined) {
+        for (const [index, {span}] of spans.entries()) {
+          if (!current()) return;
+          let windowRows: Row[] | undefined;
+          await phase(linked[index]!.window.id, async updateDetails => {
+            let querySteps: ReadonlyArray<ProfileLoadStep> = [];
+            let waterfall: ProfileLoadStep | undefined;
+            const start = performance.now();
+            let windowStep: ProfileLoadStep = {
+              id: 'window', label: 'Linked batches and stage totals',
+              detail: 'Finding recorded batches for matching requests in this profile',
+              status: 'running', startedAtMs: start,
+            };
+            const showDetails = () => updateDetails([windowStep, ...querySteps, ...(waterfall ? [waterfall] : [])]);
+            showDetails();
+            const finishWindow = (status: 'done' | 'failed', rows?: number) => {
+              windowStep = {...windowStep, status, rows, durationMs: performance.now() - start};
+              showDetails();
+            };
+            await Promise.allSettled([
+              this.readDetails(inferenceWindowQuery(profileId, span.id)).then(rows => {
+                windowRows = rows;
+                finishWindow('done', rows.length);
+              }, () => finishWindow('failed')),
+              preloadProfilerSpan(this.trace!, span, {
+                onQueryProgress: progress => {
+                  querySteps = progress.steps;
+                  showDetails();
+                },
+                onWaterfallProgress: step => {
+                  waterfall = step;
+                  showDetails();
+                },
+              }).catch(() => {
+                // A failed profiler query must not leave a running row in the history.
+                querySteps = querySteps.map(step => step.status === 'running'
+                  ? {...step, status: 'failed'}
+                  : step.status === 'pending' ? {...step, status: 'skipped'} : step);
+                showDetails();
+              }),
             ]);
-            if (window.status === 'fulfilled' && current()) {
-              const ids = new Set<number>();
-              await this.warmStages(window.value.filter(row => {
-                const id = number(row.step_id);
-                if (ids.has(id) || ids.size >= INFERENCE_PAGE_SIZE) return false;
-                ids.add(id);
-                return true;
-              }));
-            }
-          }
+          });
+          await phase(linked[index]!.stages.id, async () => {
+            const ids = new Set<number>();
+            await this.warmStages((windowRows ?? []).filter(row => {
+              const id = number(row.step_id);
+              if (ids.has(id) || ids.size >= INFERENCE_PAGE_SIZE) return false;
+              ids.add(id);
+              return true;
+            }));
+          });
+        }
+        if (spans.length) await phase(responses.id, async () => {
           for (const detail of loader.turnDetails.values()) {
             if (!current()) return;
             for (const row of detail.rows ?? []) {
@@ -655,14 +735,37 @@ export class Overview implements m.ClassComponent<Attrs> {
         });
       }
     } catch (error) {
-      if (current()) this.profilesError = String(error);
+      if (current()) {
+        this.profilesError = String(error);
+        this.loadSteps = this.loadSteps.map(step => step.status === 'pending' ? {...step, status: 'skipped'} : step);
+      }
     } finally {
       if (current()) {
-        this.preparedProfiles.add(profileId);
+        this.totalLoadMs = performance.now() - this.loadStartedAt;
+        this.preparedProfiles.set(profileId, {steps: this.loadSteps, totalMs: this.totalLoadMs});
         this.loading = false;
         m.redraw();
       }
     }
+  }
+
+  private renderLoadProgress(): m.Children {
+    const index = this.loadSteps.findIndex(step => step.status === 'running');
+    const phase = this.loadSteps[index];
+    const active = phase?.substeps?.filter(step => step.status === 'running').at(-1) ?? phase;
+    const discovering = phase?.id === 'discover';
+    return m('.ap-content.ap-loading-profile', renderProfileLoadProgress({
+      title: discovering ? 'Loading profiles…' : 'Loading profile…',
+      className: 'ap-card',
+      elapsedMs: performance.now() - this.loadStartedAt,
+      active,
+      steps: discovering ? undefined : this.loadSteps,
+      position: discovering || index < 0 ? undefined : {
+        current: index + 1,
+        completed: this.loadSteps.filter(step => step.status === 'done' || step.status === 'skipped').length,
+        total: this.loadSteps.length,
+      },
+    }));
   }
 
   private ensureProfileCache(profileId: number | undefined): {loader: OverviewLoader<Row>; data: Partial<Record<Section, State>>} {
@@ -741,7 +844,11 @@ export class Overview implements m.ClassComponent<Attrs> {
     const entry = this.ensureProfileCache(profileId);
     this.loader = entry.loader;
     this.data = entry.data;
-    if (this.preparedProfiles.size || this.loadGeneration > 0) this.loadHistory = [];
+    if (this.loadGeneration > 0) {
+      this.loadSteps = [];
+      this.totalLoadMs = undefined;
+      this.loadStartedAt = performance.now();
+    }
     void this.prepareProfile(profileId, entry.loader);
   }
 
@@ -1922,14 +2029,7 @@ export class Overview implements m.ClassComponent<Attrs> {
             ', then select another profile.'),
         m('.ap-banner', m(Icon, {icon: 'smart_toy'}), `Recording ${trace.traceInfo.traceTitle || 'multiple traces'}`),
         this.baselineBar()),
-      this.loading ? m('.ap-content.ap-loading-profile',
-        m('h1', 'Loading profile…'),
-        m(Card, {className: 'ap-card'},
-          m('ol.ap-load-steps', this.loadHistory.map(step => m('li', step.name, m('span', duration(step.ms)))),
-            m('li.ap-load-active', m('span', {role: 'status'}, this.loadPhase),
-              m('span', duration(Math.max(0, performance.now() - this.phaseStarted))))),
-        ),
-      ) : [
+      this.loading ? this.renderLoadProgress() : [
       m(Tabs, {className: 'ap-tabs', activeTabKey: customTab?.key ?? this.tab,
         onTabChange: key => {
           if (isCustomTabKey(key)) this.selectCustomTab(key);
@@ -1946,9 +2046,9 @@ export class Overview implements m.ClassComponent<Attrs> {
       // Keep a single component mounted across profiler tabs so links between
       // functions, operators and kernels retain the selected span and focus.
       profilerActive && this.renderInference(trace, linked, inferenceSection),
-      this.loadHistory.length > 0 && m('details.ap-profile-load-timings',
+      this.loadSteps.length > 0 && m('details.ap-profile-load-timings',
         m('summary', 'Profile load timings'),
-        m('ol', this.loadHistory.map(step => m('li', step.name, ' · ', duration(step.ms))))),
+        renderProfileLoadTimings({steps: this.loadSteps, totalLoadMs: this.totalLoadMs, className: 'ap-card'})),
       ],
     ));
   }
