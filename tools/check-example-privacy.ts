@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {gunzipSync, inflateSync} from 'node:zlib';
+import {gunzipSync, inflateSync, zstdDecompressSync} from 'node:zlib';
 import {decodeFields, tracePackets} from '../packages/pi-tracing/extensions/pi-tracing/test-proto.ts';
 import {isTarArchive, unpackTar} from './tar.ts';
 
@@ -50,8 +50,10 @@ export function tracePrivacyFindings(bytes: Uint8Array, depth = 0): string[] {
   for (const packet of tracePackets(bytes)) {
     for (const field of decodeFields(packet)) {
       if (!field.bytes) continue;
-      const matches = field.number === 50
-        ? tracePrivacyFindings(inflateSync(field.bytes, {maxOutputLength: 64 * 1024 * 1024}), depth + 1)
+      // TracePacket.compressed_packets (deflate) and zstd_compressed_packets.
+      const decompress = field.number === 50 ? inflateSync : field.number === 133 ? zstdDecompressSync : undefined;
+      const matches = decompress
+        ? tracePrivacyFindings(decompress(field.bytes, {maxOutputLength: 64 * 1024 * 1024}), depth + 1)
         : privacyFindings(Buffer.from(field.bytes).toString('utf8'));
       for (const finding of matches) findings.add(finding);
     }
