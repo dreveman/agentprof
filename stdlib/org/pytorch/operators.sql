@@ -1064,23 +1064,50 @@ WITH
       f.ts >= pm.start_ts
       AND f.ts < pm.end_ts
   ),
-  fn_events AS MATERIALIZED (
+  -- Functions on a track are properly nested, so depth is the number of open
+  -- functions. Sweep the edges instead of comparing every pair of functions.
+  fn_edges AS (
     SELECT
-      f.id,
-      f.name,
-      f.ts,
-      f.dur,
-      1
-      + (
-        SELECT count(*)
-        FROM raw_functions AS p
-        WHERE
-          p.track_id = f.track_id
-          AND p.id != f.id
-          AND f.ts >= p.ts
-          AND f.ts + f.dur <= p.ts + p.dur
+      id,
+      name,
+      track_id,
+      ts,
+      dur,
+      ts AS edge_ts,
+      1 AS edge_order,
+      1 AS delta
+    FROM raw_functions
+    UNION ALL
+    -- Close before opening at the same timestamp, except for empty functions,
+    -- which must close after they open.
+    SELECT
+      id,
+      name,
+      track_id,
+      ts,
+      dur,
+      ts + dur AS edge_ts,
+      iif(dur > 0, 0, 2) AS edge_order,
+      -1 AS delta
+    FROM raw_functions
+  ),
+  fn_depths AS (
+    SELECT
+      id,
+      name,
+      ts,
+      dur,
+      delta,
+      sum(delta) OVER (
+        PARTITION BY
+          track_id
+        ORDER BY edge_ts, edge_order, dur DESC, id
+        ROWS UNBOUNDED PRECEDING
       ) AS depth
-    FROM raw_functions AS f
+    FROM fn_edges
+  ),
+  fn_events AS MATERIALIZED (
+    SELECT id, name, ts, dur, depth FROM fn_depths WHERE delta = 1
   ),
   span_kernels AS MATERIALIZED (
     SELECT
