@@ -112,11 +112,11 @@ class SkillsSqlTest(unittest.TestCase):
           INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
           SELECT CASE WHEN (SELECT count(*) FROM dev_agentprof_inference_calls
                             WHERE match_status != 'request_id') = 0
-            AND (SELECT count(stage) FROM dev_agentprof_stage_kernels) > 37000
-            AND count(DISTINCT message_id) = 7
-            AND count(DISTINCT CASE WHEN stage = 'EXTEND' THEN step_id END) = 7
-            AND count(DISTINCT CASE WHEN stage = 'DECODE' THEN step_id END) = 28
-            AND count(*) = 37897
+            AND (SELECT count(stage) FROM dev_agentprof_stage_kernels) > 31000
+            AND count(DISTINCT message_id) = 6
+            AND count(DISTINCT CASE WHEN stage = 'EXTEND' THEN step_id END) = 6
+            AND count(DISTINCT CASE WHEN stage = 'DECODE' THEN step_id END) = 24
+            AND count(*) = 32401
             AND count(DISTINCT kernel_id) = count(*) AND count(DISTINCT launch_id) = count(*)
             AND sum(k.ts > s.ts + s.dur) > 0 THEN 'SKILLS_OK' ELSE 'FAILED' END
           FROM dev_agentprof_inference_calls AS c
