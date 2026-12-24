@@ -179,14 +179,14 @@ export function inferenceStagesQuery(stepId: number): string {
   // Both sources have their own grain. Never join CPU intervals to individual
   // kernels, or multiply the graph definition by the number of replays.
   return `INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
-    SELECT NULL AS graph_key, coalesce(stage, 'Unattributed') AS stage, op, layer_id,
+    SELECT NULL AS graph_key, coalesce(stage, 'Unattributed') AS stage, op, NULL AS layer_id,
       sum(cpu_self_ns) AS cpu_ns, NULL AS gpu_ns, 0 AS kernels, NULL AS kernel_id, NULL AS launch_id,
       NULL AS kernel_name, NULL AS ts, name = 'sglang.graph_replay' AS replay,
       CASE WHEN name = 'sglang.graph_replay' THEN 'unresolved_graph_node'
         WHEN stage IS NULL THEN 'missing_stage_label' END AS gap,
       NULL AS segment, NULL AS idx, NULL AS gpu_idx
     FROM dev_agentprof_stage_scopes WHERE step_id = ${stepId}
-    GROUP BY stage, op, layer_id, replay, gap
+    GROUP BY stage, op, replay, gap
     UNION ALL
     SELECT NULL, coalesce(k.stage, 'Unattributed'), k.op, k.layer_id, NULL,
       CASE WHEN k.dur >= 0 THEN k.dur END, 1, k.kernel_id, k.launch_id, i.kernel_name, k.ts,

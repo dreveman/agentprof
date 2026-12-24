@@ -1540,7 +1540,7 @@ try {
   await measured.getByText('No enclosing stage or operation', {exact: true}).click();
   await measured.locator('.pf-pytorch-kernel-row').first().waitFor();
   await measured.getByText('Unattributed', {exact: true}).click();
-  for (const label of ['Dense FFN', 'gate_up_proj', 'Layer 0']) {
+  for (const label of ['Dense FFN', 'gate_up_proj']) {
     await measured.getByText(label, {exact: true}).click();
   }
   const groups = measured.locator('.pf-pytorch-kernel-row');
@@ -1552,8 +1552,13 @@ try {
   const launches = measured.locator('.pf-pytorch-call-instances').first();
   await checkDisclosure(launches.locator('.pf-pytorch-device-row'));
   assert.equal(await responseRow.evaluate(el => el.matches(':hover')), false);
-  await launches.getByText('1 launch', {exact: true}).waitFor();
+  // One launch per layer. Layers are a column instead of a level.
+  await launches.getByText('52 launches', {exact: true}).waitFor();
   await launches.getByRole('button', {name: 'Launch instances', exact: true}).click();
+  await launches.getByText('10 of 52 launches', {exact: true}).waitFor();
+  await launches.getByRole('columnheader', {name: 'Layer'}).click();
+  assert.deepEqual(await launches.locator('tbody td[data-label="Layer"]').allTextContents(),
+    Array.from({length: 10}, (_, layer) => String(layer)));
   const instance = measured.locator('.pf-pytorch-call-instances .pf-pytorch-session-row').first();
   await checkDisclosure(instance);
   await instance.locator('td').nth(2).click();
@@ -1563,7 +1568,8 @@ try {
   await decodeButton.click();
   await decode.getByText('Attention', {exact: true}).click();
   await decode.getByText('radix_attention', {exact: true}).click();
-  await decode.getByText('Layer 51', {exact: true}).waitFor();
+  await decode.locator('.pf-pytorch-kernel-row').nth(3).waitFor();
+  assert.equal(await decode.locator('.pf-pytorch-kernel-row').count(), 4);
   await decodeButton.click();
   await decode.getByRole('button', {name: 'DECODE #2115', expanded: false}).waitFor();
   const kernelId = Number(await instance.getAttribute('data-slice-id'));

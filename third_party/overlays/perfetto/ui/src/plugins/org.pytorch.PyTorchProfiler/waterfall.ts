@@ -238,7 +238,13 @@ export function renderNameWithTimelineLink(
   );
 }
 
-type CallInstanceSortColumn = 'index' | 'ts' | 'duration' | 'self' | 'kernels';
+type CallInstanceSortColumn =
+  | 'index'
+  | 'layer'
+  | 'ts'
+  | 'duration'
+  | 'self'
+  | 'kernels';
 
 export interface CallInstancesSectionAttrs {
   readonly trace: Trace;
@@ -275,7 +281,8 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
       this.sortDirection = this.sortDirection === 'desc' ? 'asc' : 'desc';
     } else {
       this.sortColumn = col;
-      this.sortDirection = col === 'index' || col === 'ts' ? 'asc' : 'desc';
+      this.sortDirection =
+        col === 'index' || col === 'layer' || col === 'ts' ? 'asc' : 'desc';
     }
   }
 
@@ -371,6 +378,9 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
         case 'index':
           cmp = a.index - b.index;
           break;
+        case 'layer':
+          cmp = (a.layer ?? -1) - (b.layer ?? -1);
+          break;
         case 'ts':
           cmp = a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0;
           break;
@@ -404,6 +414,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
     );
     const hasSelf =
       kind === 'operator' && rows.some((r) => r.self !== undefined);
+    const hasLayer = rows.some((r) => r.layer !== undefined);
     const hasKernels =
       kind === 'graph' && rows.some((r) => r.kernelCount !== undefined);
 
@@ -417,6 +428,9 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
         'index',
         kind === 'graph' ? 'Replay' : kind === 'kernel' ? 'Launch' : 'Call',
       ],
+      ...(hasLayer
+        ? ([['layer', 'Layer']] as Array<[CallInstanceSortColumn, string]>)
+        : []),
       ['ts', 'Start offset'],
       ['duration', hasSelf ? 'Inclusive' : 'Duration'],
       ...(hasSelf
@@ -523,6 +537,8 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                       sampleDuration: inst.duration,
                     }),
                   ),
+                  hasLayer &&
+                    m('td', {'data-label': 'Layer'}, inst.layer ?? '—'),
                   m(
                     'td',
                     {'data-label': 'Start offset'},
@@ -572,6 +588,8 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                           m(
                             '.pf-pytorch-session-details',
                             sessionFact(columns[0]![1], m('code', label)),
+                            inst.layer !== undefined &&
+                              sessionFact('Layer', String(inst.layer)),
                             sessionFact(
                               'Start offset',
                               `+${Duration.humanise(offsetNs)}`,
