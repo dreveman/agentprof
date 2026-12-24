@@ -128,7 +128,7 @@ export async function checkTurns(page) {
 
 async function checkPreloadedTurns(page) {
   await page.locator('.ap-profile-load-timings').waitFor();
-  assert.match(await page.locator('.ap-profile-load-timings').textContent(), /Preparing turn timelines/);
+  assert.match(await page.locator('.ap-profile-load-timings').textContent(), /Agent turn timelines/);
   await page.evaluate(() => {
     const engine = window.app.trace.engine;
     const original = engine.query.bind(engine);

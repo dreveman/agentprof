@@ -13,7 +13,6 @@ export interface ProfileLoadStep {
   readonly durationMs?: number;
   readonly startedAtMs?: number;
   readonly rows?: number;
-  readonly substeps?: ReadonlyArray<ProfileLoadStep>;
 }
 
 export function formatStepDurationMs(ms: number): string {
@@ -34,19 +33,10 @@ interface ProgressAttrs {
     readonly completed: number;
     readonly total: number;
   };
-  readonly showPercent?: boolean;
 }
 
 export function renderProfileLoadProgress(attrs: ProgressAttrs): m.Children {
-  const {
-    title,
-    className = '',
-    elapsedMs,
-    active,
-    steps,
-    position,
-    showPercent,
-  } = attrs;
+  const {title, className = '', elapsedMs, active, steps, position} = attrs;
   const bounded = position !== undefined && position.total > 0;
   const pct = bounded
     ? Math.round((100 * position.completed) / position.total)
@@ -56,7 +46,7 @@ export function renderProfileLoadProgress(attrs: ProgressAttrs): m.Children {
     : undefined;
   const badge = [
     stepLabel,
-    bounded && showPercent ? `${pct}%` : undefined,
+    bounded ? `${pct}%` : undefined,
     elapsedMs === undefined
       ? undefined
       : `${bounded ? '' : 'Elapsed '}${formatStepDurationMs(elapsedMs)}`,
@@ -99,7 +89,7 @@ export function renderProfileLoadProgress(attrs: ProgressAttrs): m.Children {
           m('span', active.detail),
         ),
       ),
-    steps && renderStepTimingList(steps, performance.now(), false),
+    steps && renderStepTimingList(steps, performance.now()),
   );
 }
 
@@ -123,14 +113,13 @@ export function renderProfileLoadTimings(attrs: TimingsAttrs): m.Children {
           `Total ${formatStepDurationMs(totalLoadMs)} across ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`,
         ),
     ),
-    renderStepTimingList(steps, performance.now(), true),
+    renderStepTimingList(steps, performance.now()),
   );
 }
 
 function renderStepTimingList(
   steps: ReadonlyArray<ProfileLoadStep>,
   now: number,
-  showDetails: boolean,
 ): m.Children {
   return m(
     'ol.pf-pytorch-loading__steps',
@@ -180,13 +169,6 @@ function renderStepTimingList(
           ),
           m('span.pf-pytorch-loading__step-time', rightText),
         ),
-        showDetails && step.substeps?.length
-          ? m(
-              'details.pf-pytorch-loading__substeps',
-              m('summary', 'Query details'),
-              renderStepTimingList(step.substeps, now, true),
-            )
-          : undefined,
       );
     }),
   );

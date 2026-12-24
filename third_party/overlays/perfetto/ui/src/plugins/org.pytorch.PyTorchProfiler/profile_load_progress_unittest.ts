@@ -37,35 +37,30 @@ test('profile progress is indeterminate until work is known, then shows steps wi
   expect(
     root.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow'),
   ).toBe('1');
-  expect(root.textContent).toContain('Step 2 of 3 · 1.20 s');
-  expect(root.textContent).not.toContain('%');
+  expect(root.textContent).toContain('Step 2 of 3 · 33% · 1.20 s');
 });
 
-test('completed timing cards retain individual query timings in disclosure rows', () => {
+test('completed timing cards show rows and time for each step', () => {
   const root = document.createElement('div');
   const steps: ProfileLoadStep[] = [
     {
-      id: 'window',
-      label: 'Linked inference window',
+      id: 'batches',
+      label: 'Linked batches',
       detail: 'Reading linked batches',
       status: 'done',
-      durationMs: 1012,
-      substeps: [
-        {
-          id: 'waterfall',
-          label: 'Recording waterfall',
-          detail: 'Computing nesting',
-          status: 'done',
-          durationMs: 12,
-          rows: 4,
-        },
-      ],
+      durationMs: 1000,
+    },
+    {
+      id: 'waterfall',
+      label: 'Recording waterfall',
+      detail: 'Computing nesting',
+      status: 'done',
+      durationMs: 12,
+      rows: 4,
     },
   ];
   m.render(root, renderProfileLoadTimings({steps, totalLoadMs: 1012}));
-  expect(root.textContent).toContain('Total 1.01 s across 1 step');
-  const queries = root.querySelector('details');
-  expect(queries?.open).toBe(false);
-  expect(queries?.textContent).toContain('Recording waterfall');
-  expect(queries?.textContent).toContain('4 rows · 12 ms');
+  expect(root.textContent).toContain('Total 1.01 s across 2 steps');
+  expect(root.textContent).toContain('2. Recording waterfall');
+  expect(root.textContent).toContain('4 rows · 12 ms');
 });

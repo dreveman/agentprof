@@ -3,7 +3,7 @@
 import m from 'mithril';
 import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {Button, ButtonVariant} from '../../widgets/button';
-import PyTorchProfilerPlugin, {preloadProfilerSpan, PyTorchOverview, spanAcceleratorPresentation, type ProfilerSpan} from '../org.pytorch.PyTorchProfiler';
+import PyTorchProfilerPlugin, {pendingProfilerSpanSteps, preloadProfilerSpan, PyTorchOverview, spanAcceleratorPresentation, type ProfilerSpan} from '../org.pytorch.PyTorchProfiler';
 import {Tabs} from '../../widgets/tabs';
 import {Card} from '../../widgets/card';
 import {Callout} from '../../widgets/callout';
@@ -534,7 +534,7 @@ export class Overview implements m.ClassComponent<Attrs> {
     const spans = attrs.trace.plugins.getPlugin(PyTorchProfilerPlugin).spans;
     this.loadStartedAt = performance.now();
     this.loadSteps = [{
-      id: 'discover', label: 'Discovering profiles and linked inference',
+      id: 'discover', label: 'Agent profiles & linked inference',
       detail: 'Finding agent captures and matching their requests to profiler recordings',
       status: 'running', startedAtMs: this.loadStartedAt,
     }];
@@ -555,7 +555,7 @@ export class Overview implements m.ClassComponent<Attrs> {
     if (initial !== undefined) this.tab = initial;
     const initialCustom = customTabKeyFromSubpage(initialSubpage);
     if (initialCustom !== undefined) this.customTabKey = initialCustom;
-    this.progressTimer = setInterval(() => {if (this.loading) m.redraw();}, 200);
+    this.progressTimer = setInterval(() => {if (this.loading) m.redraw();}, 100);
     void this.readRows(PROFILES_QUERY).then(async (rows) => {
       await this.linkedReady;
       if (this.disposed) return;
@@ -619,51 +619,52 @@ export class Overview implements m.ClassComponent<Attrs> {
     }
     const current = () => !this.disposed && generation === this.loadGeneration;
     const spans = this.linkedSpans.filter(item => item.root === profileId);
-    const overview = {id: 'overview', label: 'Preparing overview tabs',
-      detail: 'Loading Summary, Turns, Tools, Context and Sessions'};
-    const turns = {id: 'turns', label: 'Preparing turn timelines',
-      detail: 'Collecting events and request matches for the first page of turns'};
-    const linked = spans.map(({span}, index) => ({
-      window: {id: `span-${span.id}`, label: 'Preparing linked inference window',
-        detail: `Loading profiler recording ${index + 1} of ${spans.length} and its linked batches`},
-      stages: {id: `stages-${span.id}`, label: 'Preparing linked inference steps',
-        detail: `Loading stage and kernel details for the first page of recording ${index + 1}`},
-    }));
-    const responses = {id: 'responses', label: 'Preparing response steps',
-      detail: 'Loading prefill, decode, and stage details for linked model responses'};
-    this.loadSteps.push(...[overview, turns, ...linked.flatMap(({window, stages}) => [window, stages]),
-      ...(linked.length ? [responses] : [])].map(step => ({...step, status: 'pending' as const})));
+    const pending = (id: string, label: string, detail: string): ProfileLoadStep =>
+      ({id, label, detail, status: 'pending'});
+    const recordings = spans.map(({span}, index) => {
+      // Recordings share step names, so say which one a step belongs to.
+      const recording = spans.length > 1 ? `Recording ${index + 1} of ${spans.length} · ` : '';
+      const scoped = (steps: ReadonlyArray<ProfileLoadStep>) => steps.map(step =>
+        ({...step, id: `${step.id}-${span.id}`, detail: recording + step.detail}));
+      const [batches, stages] = scoped([
+        pending('batches', 'Linked batches & stage totals', 'Finding recorded batches for matching requests in this profile'),
+        pending('stages', 'Linked inference steps', 'Loading stage and kernel details for the first page of steps'),
+      ]);
+      return {span, scoped, batches: batches!, stages: stages!};
+    });
+    this.loadSteps.push(
+      pending('overview', 'Agent overview', 'Loading Summary, Turns, Tools, Context and Sessions'),
+      pending('turns', 'Agent turn timelines', 'Collecting events and request matches for the first page of turns'),
+      // List the profiler's own steps, as when its recording is opened alone.
+      ...recordings.flatMap(({scoped, batches, stages}) => [batches, ...scoped(pendingProfilerSpanSteps()), stages]),
+      ...(recordings.length ? [pending('responses', 'Model response steps',
+        'Loading prefill, decode, and stage details for linked model responses')] : []));
 
-    const phase = async (
-      id: string,
-      run: (updateDetails: (details: ReadonlyArray<ProfileLoadStep>) => void) => Promise<unknown>,
-    ) => {
+    const update = (steps: ReadonlyArray<ProfileLoadStep>) => {
       if (!current()) return;
-      const index = this.loadSteps.findIndex(step => step.id === id);
-      if (index === -1) return;
-      const start = performance.now();
-      this.loadSteps[index] = {...this.loadSteps[index]!, status: 'running', startedAtMs: start};
+      const byId = new Map(steps.map(step => [step.id, step]));
+      this.loadSteps = this.loadSteps.map(step => byId.get(step.id) ?? step);
       m.redraw();
-      let status: ProfileLoadStep['status'] = 'done';
+    };
+    // Runs one step. Resolves with its row count, if it has one to show.
+    const phase = async (id: string, run: () => Promise<number | void>) => {
+      const step = this.loadSteps.find(candidate => candidate.id === id);
+      if (!current() || !step) return;
+      const startedAtMs = performance.now();
+      update([{...step, status: 'running', startedAtMs}]);
+      const finish = (status: 'done' | 'failed', rows?: number) =>
+        update([{...step, status, rows, durationMs: performance.now() - startedAtMs}]);
       try {
-        await run(substeps => {
-          if (!current()) return;
-          this.loadSteps[index] = {...this.loadSteps[index]!, substeps};
-          m.redraw();
-        });
+        finish('done', await run() ?? undefined);
       } catch (error) {
-        status = 'failed';
+        finish('failed');
         throw error;
-      } finally {
-        if (current()) {
-          this.loadSteps[index] = {...this.loadSteps[index]!, status, durationMs: performance.now() - start};
-        }
       }
     };
 
     try {
-      await phase(overview.id, () => loader.preload());
-      await phase(turns.id, async () => {
+      await phase('overview', () => loader.preload());
+      await phase('turns', async () => {
         const rows = loader.data.turns?.rows ?? [];
         // Bound queued work so a profile switch doesn't monopolize the engine.
         for (let i = 0; current() && i < rows.length; i += 16) {
@@ -671,50 +672,20 @@ export class Overview implements m.ClassComponent<Attrs> {
         }
       });
       if (profileId !== undefined) {
-        for (const [index, {span}] of spans.entries()) {
+        for (const {span, scoped, batches, stages} of recordings) {
           if (!current()) return;
-          let windowRows: Row[] | undefined;
-          await phase(linked[index]!.window.id, async updateDetails => {
-            let querySteps: ReadonlyArray<ProfileLoadStep> = [];
-            let waterfall: ProfileLoadStep | undefined;
-            const start = performance.now();
-            let windowStep: ProfileLoadStep = {
-              id: 'window', label: 'Linked batches and stage totals',
-              detail: 'Finding recorded batches for matching requests in this profile',
-              status: 'running', startedAtMs: start,
-            };
-            const showDetails = () => updateDetails([windowStep, ...querySteps, ...(waterfall ? [waterfall] : [])]);
-            showDetails();
-            const finishWindow = (status: 'done' | 'failed', rows?: number) => {
-              windowStep = {...windowStep, status, rows, durationMs: performance.now() - start};
-              showDetails();
-            };
-            await Promise.allSettled([
-              this.readDetails(inferenceWindowQuery(profileId, span.id)).then(rows => {
-                windowRows = rows;
-                finishWindow('done', rows.length);
-              }, () => finishWindow('failed')),
-              preloadProfilerSpan(this.trace!, span, {
-                onQueryProgress: progress => {
-                  querySteps = progress.steps;
-                  showDetails();
-                },
-                onWaterfallProgress: step => {
-                  waterfall = step;
-                  showDetails();
-                },
-              }).catch(() => {
-                // A failed profiler query must not leave a running row in the history.
-                querySteps = querySteps.map(step => step.status === 'running'
-                  ? {...step, status: 'failed'}
-                  : step.status === 'pending' ? {...step, status: 'skipped'} : step);
-                showDetails();
-              }),
-            ]);
-          });
-          await phase(linked[index]!.stages.id, async () => {
+          // Optional inference data must not block the agent profile. The engine
+          // runs one query at a time, so load in the order the steps are listed.
+          let windowRows: Row[] = [];
+          await phase(batches.id, async () => {
+            windowRows = await this.readDetails(inferenceWindowQuery(profileId, span.id));
+            return windowRows.length;
+          }).catch(() => {});
+          if (!current()) return;
+          await preloadProfilerSpan(this.trace!, span, steps => update(scoped(steps))).catch(() => {});
+          await phase(stages.id, async () => {
             const ids = new Set<number>();
-            await this.warmStages((windowRows ?? []).filter(row => {
+            await this.warmStages(windowRows.filter(row => {
               const id = number(row.step_id);
               if (ids.has(id) || ids.size >= INFERENCE_PAGE_SIZE) return false;
               ids.add(id);
@@ -722,7 +693,7 @@ export class Overview implements m.ClassComponent<Attrs> {
             }));
           });
         }
-        if (spans.length) await phase(responses.id, async () => {
+        if (recordings.length) await phase('responses', async () => {
           for (const detail of loader.turnDetails.values()) {
             if (!current()) return;
             for (const row of detail.rows ?? []) {
@@ -750,19 +721,19 @@ export class Overview implements m.ClassComponent<Attrs> {
   }
 
   private renderLoadProgress(): m.Children {
-    const index = this.loadSteps.findIndex(step => step.status === 'running');
-    const phase = this.loadSteps[index];
-    const active = phase?.substeps?.filter(step => step.status === 'running').at(-1) ?? phase;
-    const discovering = phase?.id === 'discover';
+    const discovering = this.loadSteps[0]?.id === 'discover' && this.loadSteps[0].status === 'running';
+    const unfinished = this.loadSteps.filter(step => step.status === 'running' || step.status === 'pending');
+    // Between two steps, show the one that is about to run.
+    const active = unfinished.find(step => step.status === 'running') ?? unfinished[0];
     return m('.ap-content.ap-loading-profile', renderProfileLoadProgress({
       title: discovering ? 'Loading profiles…' : 'Loading profile…',
       className: 'ap-card',
       elapsedMs: performance.now() - this.loadStartedAt,
       active,
       steps: discovering ? undefined : this.loadSteps,
-      position: discovering || index < 0 ? undefined : {
-        current: index + 1,
-        completed: this.loadSteps.filter(step => step.status === 'done' || step.status === 'skipped').length,
+      position: discovering || !active ? undefined : {
+        current: this.loadSteps.indexOf(active) + 1,
+        completed: this.loadSteps.length - unfinished.length,
         total: this.loadSteps.length,
       },
     }));

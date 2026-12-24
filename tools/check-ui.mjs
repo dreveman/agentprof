@@ -781,9 +781,9 @@ try {
   await comparison.getByText('model-1', {exact: true}).waitFor();
   const switchedTimings = page.locator('.ap-profile-load-timings');
   await switchedTimings.locator('summary').first().click();
-  await switchedTimings.getByText(/Preparing overview tabs/).waitFor();
+  await switchedTimings.getByText(/Agent overview/).waitFor();
   // Discovery can check for links even when the profile has no linked inference to prepare.
-  assert.equal(await switchedTimings.getByText(/Preparing linked inference|Preparing response steps/).count(), 0);
+  assert.equal(await switchedTimings.getByText(/Linked batches|Step markers|Model response steps/).count(), 0);
   assert.equal(await switchedTimings.locator('.pf-pytorch-loading__step--running').count(), 0);
   await switchedTimings.locator('summary').first().click();
   assert.equal(await comparison.locator('tbody tr').count(), 1);
@@ -1417,7 +1417,11 @@ try {
   // The route changes only once loading finishes, so check progress first.
   const loadProgress = page.locator('.ap-loading-profile .pf-pytorch-loading');
   await loadProgress.getByRole('progressbar').and(page.locator('[aria-valuenow]')).waitFor();
-  await loadProgress.getByText(/Step \d+ of \d+/).waitFor();
+  await loadProgress.getByText(/Step \d+ of 21 · \d+%/).waitFor();
+  // The profiler's steps are listed like they are in the PyTorch Profiler.
+  for (const label of ['Linked batches & stage totals', 'CPU operators', 'Recording waterfall', 'Model response steps']) {
+    await loadProgress.locator('.pf-pytorch-loading__step-title').filter({hasText: label}).waitFor();
+  }
   await page.waitForURL(/#!\/agentprof\?.*agentprof_example=glimmer/);
   await overview().waitFor();
   await page.reload();
@@ -1431,8 +1435,7 @@ try {
   const agentTimings = page.locator('.ap-profile-load-timings');
   await agentTimings.locator('summary').first().click();
   await agentTimings.getByRole('heading', {name: 'Profile query timings'}).waitFor();
-  await agentTimings.getByText(/Preparing response steps/).waitFor();
-  await agentTimings.getByText('Query details', {exact: true}).click();
+  await agentTimings.getByText(/Model response steps/).waitFor();
   await agentTimings.getByText(/Recording waterfall/).waitFor();
   await agentTimings.getByText(/CPU operators/, {exact: false}).first().waitFor();
   await agentTimings.locator('summary').first().click();
