@@ -32,6 +32,13 @@ export function toolOutputLimit(setting = process.env.AGENTPROF_TOOL_OUTPUT_CHAR
   return /^\d+$/.test(value) ? Math.min(Number(value), MAX_TOOL_OUTPUT_CHARS) : 0;
 }
 
+/** UTF-16 code units of each assistant reply to keep, from
+ * AGENTPROF_RESPONSE_TEXT_CHARS. Off by default, with the same parse and
+ * maximum as toolOutputLimit. */
+export function responseTextLimit(setting = process.env.AGENTPROF_RESPONSE_TEXT_CHARS): number {
+  return toolOutputLimit(setting ?? "");
+}
+
 /** The start of a tool result, for content-capture recordings only, without
  * splitting a surrogate pair. Callers that read only part of a result pass at
  * least limit + 1 code units when more text exists, so the result is marked
@@ -42,6 +49,16 @@ export function toolOutputAnnotations(output: unknown, captureContents: boolean,
   let size = limit;
   if (/[\uD800-\uDBFF]/.test(output[size - 1]!)) size--;
   return {output: output.slice(0, size), output_truncated: true};
+}
+
+/** The start of an assistant reply's text, for content-capture recordings
+ * only. A reply that only calls tools keeps an empty string, so readers can
+ * tell it from a recording without reply text. Callers may pass only part of
+ * a reply, as for toolOutputAnnotations. */
+export function responseTextAnnotations(text: unknown, captureContents: boolean, limit = responseTextLimit()): Attrs {
+  const {output, output_truncated} = toolOutputAnnotations(text, captureContents, limit);
+  if (output === undefined) return {};
+  return {text: output, ...(output_truncated === undefined ? {} : {text_truncated: output_truncated})};
 }
 
 /** Full values, metadata-only (for content-on preflight), or no traversal at

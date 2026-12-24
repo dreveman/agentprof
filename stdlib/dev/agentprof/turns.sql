@@ -664,6 +664,8 @@ RETURNS TABLE(
   parent_call_id STRING,
   is_error LONG,
   first_content_ms DOUBLE,
+  response_text STRING,
+  response_truncated LONG,
   child_prompt_id LONG,
   depth LONG
 )
@@ -695,6 +697,20 @@ SELECT
   t.parent_call_id,
   t.is_error,
   m.first_ns / 1e6 AS first_content_ms,
+  -- The start of the reply, when AGENTPROF_RESPONSE_TEXT_CHARS is set. Empty
+  -- for a response that only calls tools, NULL when it was not recorded.
+  CASE
+    WHEN e.kind = 'assistant-message' THEN EXTRACT_ARG(
+      s.arg_set_id,
+      'debug.text'
+    )
+  END AS response_text,
+  CASE
+    WHEN e.kind = 'assistant-message' THEN COALESCE(
+      EXTRACT_ARG(s.arg_set_id, 'debug.text_truncated'),
+      0
+    )
+  END AS response_truncated,
   (
     SELECT MIN(p.prompt_id)
     FROM dev_agentprof_turn_prompts AS p

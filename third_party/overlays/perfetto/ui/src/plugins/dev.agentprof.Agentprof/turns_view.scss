@@ -266,6 +266,29 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+  .ap-turn-reply-excerpt {
+    margin-top: 2px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .ap-turn-reply {
+    padding: 10px 12px;
+    border: 1px solid var(--pf-color-border);
+    border-radius: 5px;
+    background: var(--pf-color-background-secondary);
+    p {
+      margin: 6px 0 0;
+      max-height: 360px;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .ap-muted {
+      display: block;
+      margin-top: 6px;
+    }
+  }
   .ap-turn-event-duration {
     text-align: right;
     color: var(--pf-color-text-muted);

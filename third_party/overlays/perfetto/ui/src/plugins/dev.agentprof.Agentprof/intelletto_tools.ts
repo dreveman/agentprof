@@ -42,7 +42,7 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
   - \`dev_agentprof_model_calls\` — classifier/image-model calls with question_count, classifier_questions, classifier_answers, usage, and cost
 - \`INCLUDE PERFETTO MODULE dev.agentprof.turns;\`
   - \`dev_agentprof_turns_with_prompts(prompt_id, capture_id, start_ts, display_end_ts, turn_number, models_only_ns, tools_only_ns, overlap_ns, unattributed_ns, prompt_text, ...)\` — one row per user prompt (turn); *_ns durations are nanoseconds and unattributed_ns must not be called waiting
-  - \`dev_agentprof_turn_events\` — per-turn waterfall events; \`dev_agentprof_turn_unassigned\` — operations with no prompt attribution
+  - \`dev_agentprof_turn_events\` — per-turn waterfall events; \`dev_agentprof_turn_waterfall(prompt_id, max_rows)\` adds tool arguments and, for model responses, \`response_text\`/\`response_truncated\` (the start of each reply when the recording kept reply text, else NULL); \`dev_agentprof_turn_unassigned\` — operations with no prompt attribution
 - \`INCLUDE PERFETTO MODULE dev.agentprof.activity;\`
   - \`dev_agentprof_recording_summary(sessions, subagents, ...)\`, \`dev_agentprof_recording_headline\`, \`dev_agentprof_activity_summary\` — trace-wide totals, activity split, and model-busy time
   - \`dev_agentprof_capture_occupancy\` and \`dev_agentprof_session_activity_bins\` — per-capture activity over time

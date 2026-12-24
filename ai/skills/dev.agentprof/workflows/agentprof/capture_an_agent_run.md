@@ -21,7 +21,8 @@ Confirm with the user, and do not proceed silently past any of these:
   can call a model and incur cost. Never invent a task to record.
 - **Content policy.** By default recordings include prompt text and tool
   argument values; tool output only when `AGENTPROF_TOOL_OUTPUT_CHARS` is set
-  (for example `4096`). If that is not acceptable, set
+  (for example `4096`), and Pi's model replies only when
+  `AGENTPROF_RESPONSE_TEXT_CHARS` is set. If that is not acceptable, set
   `AGENTPROF_CAPTURE_CONTENTS=0` in the environment *before launching the
   harness*; it cannot be applied retroactively and a content-on journal is
   not rewritten. Metadata-only is not anonymization: names, identifiers,

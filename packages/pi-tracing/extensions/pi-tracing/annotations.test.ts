@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, test } from "bun:test";
-import { assistantAnnotations, promptAnnotations, scriptAnnotations, toolArgumentAnnotations, toolOutputAnnotations, toolOutputLimit, MAX_TOOL_OUTPUT_CHARS } from "./annotations.ts";
+import { assistantAnnotations, promptAnnotations, scriptAnnotations, toolArgumentAnnotations, toolOutputAnnotations, toolOutputLimit, responseTextAnnotations, responseTextLimit, MAX_TOOL_OUTPUT_CHARS } from "./annotations.ts";
 
 test('script metadata counts physical lines without treating a final newline as another line', () => {
   expect(scriptAnnotations('JavaScript', 'one\r\n\r\ntwo\r\n')).toEqual({language: 'JavaScript', line_count: 3});
@@ -67,6 +67,30 @@ test("tool output keeps a bounded start only when content capture is enabled and
   expect(toolOutputAnnotations("abc\uD83C\uDF0D", true, 4)).toEqual({output: "abc", output_truncated: true});
   expect(toolOutputAnnotations("abcd", true, 4)).toEqual({output: "abcd"});
   expect(toolOutputAnnotations("result", true, 0)).toEqual({});
+});
+
+test("reply text is off by default and keeps a bounded start when set", () => {
+  const saved = [process.env.AGENTPROF_RESPONSE_TEXT_CHARS, process.env.AGENTPROF_TOOL_OUTPUT_CHARS];
+  try {
+    // Tool output being on must not turn replies on.
+    process.env.AGENTPROF_TOOL_OUTPUT_CHARS = "4096";
+    delete process.env.AGENTPROF_RESPONSE_TEXT_CHARS;
+    expect(responseTextLimit()).toBe(0);
+    expect(responseTextAnnotations("reply", true)).toEqual({});
+    process.env.AGENTPROF_RESPONSE_TEXT_CHARS = "4";
+    expect(responseTextLimit()).toBe(4);
+    expect(responseTextAnnotations("reply", false)).toEqual({});
+    expect(responseTextAnnotations(undefined, true)).toEqual({});
+    expect(responseTextAnnotations("", true)).toEqual({text: ""});
+    expect(responseTextAnnotations("abcd", true)).toEqual({text: "abcd"});
+    expect(responseTextAnnotations("reply", true)).toEqual({text: "repl", text_truncated: true});
+    expect(responseTextAnnotations("abc\uD83C\uDF0D", true)).toEqual({text: "abc", text_truncated: true});
+  } finally {
+    for (const [i, name] of ["AGENTPROF_RESPONSE_TEXT_CHARS", "AGENTPROF_TOOL_OUTPUT_CHARS"].entries()) {
+      if (saved[i] === undefined) delete process.env[name];
+      else process.env[name] = saved[i];
+    }
+  }
 });
 
 test("prompt capture retains length when disabled and flags bounded text without splitting Unicode", () => {

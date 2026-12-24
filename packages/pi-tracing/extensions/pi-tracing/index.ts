@@ -19,7 +19,7 @@ import {
   type TracingConfig,
 } from "./config.ts";
 import { formatProbe, runProbe } from "./probe.ts";
-import { assistantAnnotations, correlationId, headerValue, promptAnnotations, reportedTokenUsage, scriptAnnotations, tokenCount, toolArgumentAnnotations, toolOutputAnnotations, toolOutputLimit, TRACE_VERSION, traceIdFromTraceparent } from "./annotations.ts";
+import { assistantAnnotations, correlationId, headerValue, promptAnnotations, reportedTokenUsage, responseTextAnnotations, responseTextLimit, scriptAnnotations, tokenCount, toolArgumentAnnotations, toolOutputAnnotations, toolOutputLimit, TRACE_VERSION, traceIdFromTraceparent } from "./annotations.ts";
 import {captureContentsEnabled} from '../../../agent-tracing/content.ts';
 import { defaultOutDir, describeBytes, Recorder, sanitizeArgv0, sanitizeSessionTag } from "./tracer.ts";
 import type { TraceManifest } from "./tracer.ts";
@@ -88,9 +88,10 @@ function partialResultBytes(value: unknown): number {
   return bytes;
 }
 
-// The text parts of a tool result, read only until they hold limit + 1 code
-// units: enough for toolOutputAnnotations to keep the start and mark the cut.
-function toolResultText(value: unknown, limit: number): string | undefined {
+// The text parts of a tool result or assistant message, read only until they
+// hold limit + 1 code units: enough to keep the start and mark the cut.
+// Reasoning and tool calls have no `text` field, so they are left out.
+function contentText(value: unknown, limit: number): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const content = (value as { content?: unknown }).content;
   if (!Array.isArray(content)) return undefined;
@@ -724,7 +725,13 @@ export default function (pi: ExtensionAPI) {
       const id = msgId(message);
       const stream = state.messageStreams.get(id);
       state.messageStreams.delete(id);
-      const annotations = assistantAnnotations(message, stream, endNs);
+      const textLimit = responseTextLimit();
+      const annotations = {
+        ...assistantAnnotations(message, stream, endNs),
+        ...(textLimit > 0 ? responseTextAnnotations(contentText(message, textLimit),
+          state.recorder.getConfig().captureContents && state.recorder.categoryOn("contents") &&
+          captureContentsEnabled(process.env.AGENTPROF_CAPTURE_CONTENTS), textLimit) : {}),
+      };
       if (stream !== undefined) {
         state.recorder.emitEnd(stream.span, annotations, endNs);
         const mainTrack = mainThreadTrack();
@@ -1130,7 +1137,7 @@ export default function (pi: ExtensionAPI) {
       const summary = span === undefined ? null : state.recorder.emitEnd(span, {
         "is_error": isError === true,
         ...(childSession === null ? {} : {child_session: childSession}),
-        ...(canCapture && outputLimit > 0 ? toolOutputAnnotations(toolResultText(result, outputLimit), true, outputLimit) : {}),
+        ...(canCapture && outputLimit > 0 ? toolOutputAnnotations(contentText(result, outputLimit), true, outputLimit) : {}),
       }, endedNs, childFlow === undefined ? undefined : [childFlow]);
       const mainTrack = mainThreadTrack();
       if (mainTrack !== null && toolFlow !== undefined) {

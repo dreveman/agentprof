@@ -272,8 +272,8 @@ contains raw content, and Muse's own session journal is outside Agent
 Profiler's control. Codex's own session log is similarly unaffected. In
 content-on mode, Claude/Codex raw journals may contain more than the bounded
 final trace; the separate Codex exec recorder can include native tool output.
-Assistant response text is not intentionally stored in final traces, and
-tool-result bodies only when tool output is on (below). Muse reminder prompts
+Assistant response text is stored in final traces only when Pi replies are on,
+and tool-result bodies only when tool output is on (both below). Muse reminder prompts
 can quote the main conversation, including tool results.
 
 Tool output is off by default, so recorders do no work for it. To keep the
@@ -287,6 +287,14 @@ Muse keep the result text that the harness reports, with structured results
 serialized as JSON. Codex code-mode script spans and Claude's legacy print-mode
 recorder keep no output. The switches that omit argument values also omit tool
 output.
+
+Model replies are off by default and supported by Pi only. To keep the start of
+each reply on its `response` span as `text`, set `AGENTPROF_RESPONSE_TEXT_CHARS`
+to a number of UTF-16 code units; the format, maximum and cut are the same as
+for tool output, and `text_truncated = true` marks a shortened reply. Reasoning
+is never recorded. An empty `text` means the response had no text, usually
+because it only called tools; an absent one means replies were not recorded.
+The switches that omit argument values also omit replies.
 
 | Harness | Default prompt and argument values | Content-off final trace | Content-off local intermediates |
 | --- | --- | --- | --- |
@@ -313,6 +321,7 @@ Pi's current hooks do not supply intent, so pi-tracing
 records arguments without inventing an explanation. Timeline links reveal the
 full recorded arguments; when tool output is on, the slice details also show
 `output`, and the Tools tab adds an Output column to Slow and incomplete calls.
+Recorded replies appear under their model responses in the Turns tab.
 
 The `tracing` span on Pi's main OS thread covers capture start through manual stop
 or Pi exit. It records `kind = capture`, `schema_version = 1`,
@@ -370,6 +379,7 @@ data, not recorder metadata. Readers accept older camelCase workflow fields.
 | `language`, `line_count` | Script language and, when content capture is enabled, total physical source lines |
 | `args`, `args_truncated` | Recorded tool input and whether any argument data was omitted |
 | `output`, `output_truncated` | Start of the tool result when `AGENTPROF_TOOL_OUTPUT_CHARS` is set in a content-on recording, and whether the result was longer |
+| `text`, `text_truncated` | On a `response` span, start of the model's reply when `AGENTPROF_RESPONSE_TEXT_CHARS` is set in a content-on Pi recording, and whether the reply was longer; on `prompt`, `text` is the prompt |
 | `session_labels` | Harness-provided string array on capture/configuration spans; the UI displays its values directly as session subtitles |
 | `phase` | `response-headers`: this interval excludes consuming the response stream |
 | `status_code` | HTTP status reported at response headers |
@@ -515,10 +525,11 @@ native flows across their trace contexts.
 
 Metadata and bounded prompt/tool content are collected by default (Pi also
 requires its `contents` and `prompt-data` categories). The shared opt-out keeps
-measurements and IDs but not prompt, tool argument or tool output values in a
-new trace. Tool output is kept only when `AGENTPROF_TOOL_OUTPUT_CHARS` is set,
-and then only the start of each result.
-Model output, credentials and headers are not intentionally
+measurements and IDs but not prompt, tool argument, tool output or reply values in
+a new trace. Tool output is kept only when `AGENTPROF_TOOL_OUTPUT_CHARS` is set,
+and then only the start of each result. Pi keeps model replies only when
+`AGENTPROF_RESPONSE_TEXT_CHARS` is set, and never reasoning. Credentials and
+headers are not intentionally
 added as structured fields; captured prompt text, especially Muse reminder
 prompts, may quote prior messages or tool results. Review recordings before
 sharing them.
