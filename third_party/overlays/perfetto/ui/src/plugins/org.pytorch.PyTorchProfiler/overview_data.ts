@@ -396,6 +396,7 @@ export interface CudaGraphNode {
 
 export interface CallInstanceRow {
   readonly launchId?: number;
+  readonly layer?: number;
   readonly index: number;
   readonly id: number;
   readonly ts: time;

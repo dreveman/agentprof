@@ -8,7 +8,7 @@ Choose **More options → Open end-to-end inference example**, or open
    steps (`EXTEND`) and 24 decode steps.
 2. Choose **Explore in Turns**, expand the turn, then expand the first
    **Model response** marked **SGLang · 5 steps**. Open **Prefill (EXTEND) #2114**
-   and expand a stage, operation, and layer to see the recorded GPU kernels.
+   and expand a stage and operation to see the recorded GPU kernels.
    Compare with **DECODE #2115**, or choose **Explore inference for this response**
    to filter **Inference → Steps** to just that request.
 3. In **Inference → Overview**, compare the distribution of summed GPU work in

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import m from 'mithril';
 import {disclosureLabel, disclosureRow} from '../../core/embedder/agentprof_disclosure';
+import {Button} from '../../widgets/button';
 import {Duration, Time} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import type {SqlValue} from '../../trace_processor/query_result';
@@ -52,6 +53,7 @@ class StepKernels implements m.ClassComponent<Attrs> {
     for (const [name, rows] of group(timed, 'kernel_name')) {
       const instances = rows.sort((a, b) => Number(BigInt(String(a.ts)) - BigInt(String(b.ts))))
         .map((row, i) => ({index: i + 1, id: Number(row.kernel_id), launchId: Number(row.launch_id),
+          layer: row.layer_id == null ? undefined : Number(row.layer_id),
           ts: Time.fromRaw(BigInt(String(row.ts))), duration: BigInt(String(row.gpu_ns))}));
       const first = instances[0];
       if (!first) continue;
@@ -71,8 +73,37 @@ class StepKernels implements m.ClassComponent<Attrs> {
   }
 }
 
-const dimensions = ['stage', 'gap', 'op', 'layer_id'] as const;
-const headings = ['Stage', 'Attribution gap', 'Operation', 'Layer'];
+const NODE_LIMIT = 10;
+
+// Kernel nodes of a graph definition. They have no timings to aggregate.
+class GraphNodes implements m.ClassComponent<{rows: Row[]}> {
+  private showAll = false;
+
+  view({attrs: {rows}}: m.CVnode<{rows: Row[]}>) {
+    const hasLayer = rows.some(row => row.layer_id != null);
+    const sorted = [...rows].sort((a, b) => Number(a.idx ?? 0) - Number(b.idx ?? 0));
+    const visible = this.showAll ? sorted : sorted.slice(0, NODE_LIMIT);
+    return m('.pf-pytorch-workload-table-wrap',
+      m('p.ap-muted', 'Kernel nodes in the graph definition. Capture indices are not CUDA node IDs; this recording cannot link them to timed launches.'),
+      m('table.pf-pytorch-session-table.pf-pytorch-session-table--subagents',
+        m('thead', m('tr', m('th', 'Node type'), hasLayer && m('th', 'Layer'), m('th', 'Segment'),
+          m('th', 'Capture index'), m('th', 'GPU index'))),
+        m('tbody', visible.map(row => m('tr.pf-pytorch-session-row.ap-stage-line',
+          m('td', 'Kernel'), hasLayer && m('td', String(row.layer_id ?? '—')), m('td', String(row.segment ?? '—')),
+          m('td', String(row.idx ?? '—')), m('td', String(row.gpu_idx ?? '—'))))),
+      ),
+      rows.length > NODE_LIMIT && m('.pf-pytorch-function__more', m(Button, {
+        label: this.showAll ? `Show first ${NODE_LIMIT} nodes` : `Show all ${rows.length.toLocaleString()} nodes`,
+        onclick: () => {this.showAll = !this.showAll;},
+      })),
+    );
+  }
+}
+
+// Kernels are aggregated over layers, which mostly repeat the same work.
+// Launches and graph nodes say which layer they belong to.
+const dimensions = ['stage', 'gap', 'op'] as const;
+const headings = ['Stage', 'Attribution gap', 'Operation'];
 const gaps = new Map([
   ['missing_stage_scope', 'No enclosing stage or operation'],
   ['missing_stage_label', 'Missing stage label'],
@@ -83,7 +114,6 @@ const gaps = new Map([
 
 function nameFor(column: string, key: string) {
   if (column === 'stage') return stageName(key);
-  if (column === 'layer_id') return key ? `Layer ${key}` : 'No layer label';
   if (column === 'gap') return gaps.get(key) ?? 'Unknown reason';
   return key || 'No operation label';
 }
@@ -100,23 +130,13 @@ export class StageTable implements m.ClassComponent<Attrs> {
     }
     const column = dimensions[level];
     if (!column) {
-      if (!graph) return m(StepKernels, {trace, rows});
-      return m('.pf-pytorch-workload-table-wrap',
-        m('p.ap-muted', 'Kernel nodes in the graph definition. Capture indices are not CUDA node IDs; this recording cannot link them to timed launches.'),
-        m('table.pf-pytorch-session-table.pf-pytorch-session-table--subagents',
-          m('thead', m('tr', m('th', 'Node type'), m('th', 'Segment'),
-            m('th', 'Capture index'), m('th', 'GPU index'))),
-          m('tbody', rows.map(row => m('tr.pf-pytorch-session-row.ap-stage-line',
-            m('td', 'Kernel'), m('td', String(row.segment ?? '—')),
-            m('td', String(row.idx ?? '—')), m('td', String(row.gpu_idx ?? '—'))))),
-        ),
-      );
+      return graph ? m(GraphNodes, {rows}) : m(StepKernels, {trace, rows});
     }
     const measure = graph ? 'kernels' : 'gpu_ns';
     const total = sum(rows, measure) ?? 0n;
     const groups = Array.from(group(rows, column), ([key, items]) => ({
       key, items, work: sum(items, measure) ?? 0n,
-    })).sort((a, b) => column === 'layer_id' ? Number(a.key) - Number(b.key) : Number(b.work - a.work));
+    })).sort((a, b) => Number(b.work - a.work));
     return m('.pf-pytorch-workload-table-wrap',
       m('table.pf-pytorch-session-table', {className: level ? 'pf-pytorch-session-table--subagents' : ''},
         m('thead', m('tr', m('th', headings[level]), m('th', graph ? 'Node share' : 'GPU share'),
@@ -175,7 +195,7 @@ export class StageTable implements m.ClassComponent<Attrs> {
         this.table(trace, measured, '')),
       Array.from(groups, ([key, nodes]) => m('.ap-stage-section.ap-stage-graph',
         m('strong', {title: key}, `Graph definition · ${sum(nodes, 'kernels')} kernel nodes`),
-        m('p.ap-muted', 'These are node counts, not timings. Expand stages to inspect operations, layers and captured kernel nodes.'),
+        m('p.ap-muted', 'These are node counts, not timings. Expand stages to inspect operations and captured kernel nodes.'),
         this.table(trace, nodes, key))),
     ];
   }

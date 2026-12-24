@@ -101,8 +101,9 @@ response and the **CPU step** link select their respective trace events.
 
 - **Measured batch work** separates CPU annotation time from summed GPU
   work. Nested CPU scopes count once. GPU durations can overlap. A dash is
-  missing evidence, not a measured zero. Expand a stage, then its operations
-  and layers when present, to reach the same kernel table as **Inference → Accelerator**.
+  missing evidence, not a measured zero. Expand a stage, then its operations,
+  to reach the same kernel table as **Inference → Accelerator**. Kernels are
+  aggregated over model layers.
   Launch instances here are scoped to this branch of the selected step.
   **Unattributed** groups linked kernels by reason. Expand a reason to see
   its kernel table. Missing scopes indicate that the runtime launch was not
@@ -118,9 +119,10 @@ response and the **CPU step** link select their respective trace events.
   be matched to CUDA node IDs, inspect timed kernels separately under
   **Unattributed → Unresolved graph node mapping**.
 
-Expand a kernel and its **Launch instances**. The timeline icon next to a
-launch number selects the GPU event. Expand the instance and choose
-**Open CPU launch in timeline** to inspect its host submission.
+Expand a kernel and its **Launch instances**. When layers were recorded, each
+launch names its layer. Sort by **Duration** to find slow ones. The timeline
+icon next to a launch number selects the GPU event. Expand the instance and
+choose **Open CPU launch in timeline** to inspect its host submission.
 
 For programmatic analysis or **More options → Query (SQL)**, use the [coverage query](../ai/skills/dev.agentprof/workflows/agentprof/investigate_agent_run.md#follow-a-model-call-into-sglang)
 to find a matched assistant message. Then replace `18101` below with its `message_id`:
