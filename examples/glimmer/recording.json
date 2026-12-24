@@ -3,8 +3,8 @@
   "engine": "SGLang",
   "model": "muse-glimmer-1.5",
   "sourceSha256": {
-    "gpu-probes.pftrace": "58f78cbafc7cf7acd2663e50e98d38ea35ba206143964dc91f9961c8628e5df0",
-    "pi-agent.pftrace": "5e83c6602a90be926efff484e52db3650581d1e8fe658d4685cfb7ffc0199260",
-    "sglang-kineto.pftrace": "a70258ebcf67ae014841908ce0ecd3924d73ed257202ca3c4c7e2c4241b9e224"
+    "gpu-probes.pftrace": "283e88f18428b4cf588be1b8de86ec0a4e8d444269c5b949745866fd435462e9",
+    "pi-agent.pftrace": "af7678b3bea8484645640fd1837a6fd4d4325be360d7012dbc2a3bb58ed1d174",
+    "sglang-kineto.pftrace": "6787ae6a87fa5dbd905be562498544dd0af3fe9b3d7a97a63348802fae2d9cb4"
   }
 }
