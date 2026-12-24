@@ -286,7 +286,7 @@ struct BundledUITests {
     #expect(abs(width - 62) <= 2)
   }
 
-  @Test(.timeLimit(.minutes(2)))
+  @Test(.timeLimit(.minutes(3)))
   func openingTraceFilesGoesStraightToFiles() async throws {
     let root = try TemporaryDirectory()
     let controller = ProfilerController(inbox: TraceInbox(directory: root.url), resources: .bundled(in: .main, traces: root.url))
@@ -304,9 +304,12 @@ struct BundledUITests {
     while !controller.pageActions.contains(where: { $0.id == "open" }), ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(100))
     }
+    let hasOpenButton = controller.pageActions.contains(where: { $0.id == "open" })
+    try #require(hasOpenButton, "the UI never offered its open button")
     controller.runPageAction("open")
 
-    deadline = ContinuousClock.now + .seconds(10)
+    // A CI simulator can take over 15 seconds to show its first file picker.
+    deadline = ContinuousClock.now + .seconds(60)
     while host.presentedViewController == nil, ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(100))
     }
