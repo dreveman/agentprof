@@ -63,9 +63,11 @@ Flags / env:
   Normal Pi exit finalizes it and prints the trace path to stderr; no manual
   stop is required.
 - `PI_TRACING_STARTUP=off|recording`, `PI_TRACING_CATEGORIES=agent,llm,-tools`,
-  `PI_TRACING_MAX_FILE_MB`, `PI_TRACING_CAPTURE_CONTENTS=0` (omit tool arguments and output),
+  `PI_TRACING_MAX_FILE_MB`, `PI_TRACING_CAPTURE_CONTENTS=0` (omit tool arguments, output and replies),
   `AGENTPROF_CAPTURE_CONTENTS=0` (omit prompt text and tool values across harnesses).
 - `AGENTPROF_TOOL_OUTPUT_CHARS=4096` — keep the start of each tool result
+  (off by default; see below).
+- `AGENTPROF_RESPONSE_TEXT_CHARS=4096` — keep the start of each model reply
   (off by default; see below).
 - `PI_TRACING_CHILD_TOOLS=subagent,my_launch_tool` — override the
   child-agent spawner allowlist (default `subagent`).
@@ -263,6 +265,13 @@ Tool output is off by default. Set `AGENTPROF_TOOL_OUTPUT_CHARS` (for example
 parts as `output` on the tool's END annotations; `output_truncated` marks a
 shortened value. The settings that omit argument values also omit tool output. `/tracing status`
 reports prompt and tool-argument capture separately.
+
+Model replies are off by default. Set `AGENTPROF_RESPONSE_TEXT_CHARS` (for
+example `4096`, at most 65,536) to keep that many UTF-16 code units of each
+reply as `text` on its `response` span; `text_truncated` marks a shortened
+value. Only the reply's text parts are kept: reasoning is never recorded, and
+tool calls are recorded as tool arguments. A response that only calls tools has
+an empty `text`. The settings that omit argument values also omit replies.
 
 Interactive user-bash events (distinct from the agent's bash tool) record only a validated
 executable token plus command length; environment assignments, quoting,

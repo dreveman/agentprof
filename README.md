@@ -186,9 +186,10 @@ To try the extension from a local checkout without installing it, run
 Recordings include prompt text and tool arguments by default. Set
 `AGENTPROF_CAPTURE_CONTENTS=0` before launching any supported harness to keep
 content out of new recordings; timing, usage, IDs and metadata remain. Pi's
-legacy `PI_TRACING_CAPTURE_CONTENTS=0` continues to omit tool arguments and
-output only. Tool output is off by default; set `AGENTPROF_TOOL_OUTPUT_CHARS=4096`
-to keep the start of each tool result.
+legacy `PI_TRACING_CAPTURE_CONTENTS=0` continues to omit tool arguments,
+output and replies only. Tool output is off by default; set `AGENTPROF_TOOL_OUTPUT_CHARS=4096`
+to keep the start of each tool result. Pi can also keep the start of each model
+reply with `AGENTPROF_RESPONSE_TEXT_CHARS=4096`, likewise off by default.
 See each harness guide for raw-journal and native-export limitations.
 To record every session a script launches, set `AGENTPROF_AUTO_TRACE=1` and
 `AGENTPROF_TRACING_DIR=<folder>` in the environment those harnesses inherit:

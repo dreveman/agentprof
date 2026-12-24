@@ -414,7 +414,9 @@ hookTest('Pi hooks consolidate metadata, retain unknown-start completions, and p
           await emit('before_provider_request');
           await emit('after_provider_response', {status: 200});
           await emit('message_update', {message, assistantMessageEvent: {delta: 'abc'}});
-          await emit('message_end', {message});
+          await emit('message_end', {message: {...message, content: [
+            {type: 'thinking', thinking: 'PRIVATE_OUTPUT'}, {type: 'text', text: 'The reply '},
+            {type: 'toolCall', name: 'read', arguments: {path: 'PRIVATE_OUTPUT'}}, {type: 'text', text: 'was longer'}]}});
           const tool = {toolCallId: 'tool-1', toolName: 'read', args: {path: 'fixture'}};
           await emit('tool_execution_start', tool);
           await emit('tool_call', {...tool, input: tool.args});
@@ -448,6 +450,7 @@ hookTest('Pi hooks consolidate metadata, retain unknown-start completions, and p
           const hidden = {toolCallId: 'hidden-details', toolName: 'bash', args: {command: 'PRIVATE_COMMAND'}};
           await emit('tool_execution_start', hidden); await emit('tool_call', {...hidden, input: hidden.args});
           await emit('tool_execution_end', {...hidden, isError: false, result: {content: [{text: 'PRIVATE_OUTPUT'}]}});
+          await emit('message_end', {message: {...message, content: [{type: 'text', text: 'PRIVATE_OUTPUT'}]}});
           await commands.get('tracing').handler('categories contents on', ctx);
           await emit('tool_call', {toolCallId: 'typed', toolName: 'typed-tool',
             input: {count: -2, ratio: 1.25, enabled: false, labels: ['a', 'b']}});
@@ -496,6 +499,7 @@ hookTest('Pi hooks consolidate metadata, retain unknown-start completions, and p
       cwd: dir, encoding: 'utf8', timeout: 15000,
       env: {...process.env, PI_CODING_AGENT_DIR: dir, PI_TRACING: '0', PI_SUBAGENT_EXTENSIONS: '',
         PI_SUBAGENT_TYPE: 'test-child', PI_TRACING_CAPTURE_CONTENTS: undefined, AGENTPROF_TOOL_OUTPUT_CHARS: '4096',
+        AGENTPROF_RESPONSE_TEXT_CHARS: '14',
         PI_TRACING_PARENT_SESSION_ID: '11111111-1111-4111-8111-111111111111'},
     });
     expect(result.status, result.stderr).toBe(0);
@@ -539,9 +543,13 @@ hookTest('Pi hooks consolidate metadata, retain unknown-start completions, and p
       AND EXTRACT_ARG(arg_set_id, 'debug.parent_session') = '11111111-1111-4111-8111-111111111111'
       AND EXTRACT_ARG(arg_set_id, 'debug.subagent_type') = 'test-child') = 1`;
     // Tool END spans keep the text parts of the result while content capture is
-    // on, including parts after the 64th content block.
+    // on, including parts after the 64th content block. Responses keep the start
+    // of their text parts, without reasoning or tool calls.
     const outputs = traces.map(file => {
       const imported = spawnSync(processor!, [join(dir, 'pi-tracing', file), '-Q', `SELECT
+        (SELECT COUNT(*) FROM slice WHERE name = 'response'
+          AND EXTRACT_ARG(arg_set_id, 'debug.text') = 'The reply was '
+          AND EXTRACT_ARG(arg_set_id, 'debug.text_truncated') = 1) * 10000 +
         (SELECT COUNT(*) FROM slice WHERE EXTRACT_ARG(arg_set_id, 'debug.call_id') = 'many-details'
           AND EXTRACT_ARG(arg_set_id, 'debug.output') = '${'0123456789'.repeat(7)}') * 1000 +
         (SELECT COUNT(*) FROM slice WHERE name = 'edit'
@@ -552,7 +560,7 @@ hookTest('Pi hooks consolidate metadata, retain unknown-start completions, and p
       expect(imported.status, imported.stderr).toBe(0);
       return imported.stdout.trim().split('\n').at(-1);
     });
-    expect(outputs.sort()).toEqual(['0', '1100']);
+    expect(outputs.sort()).toEqual(['0', '11100']);
     query(traces[0]!, `SELECT CASE WHEN ${common} AND
       (SELECT COUNT(*) FROM slice WHERE name = 'compact'
         AND EXTRACT_ARG(arg_set_id, 'debug.context.stage') = 'post-compaction'

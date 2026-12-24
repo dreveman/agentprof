@@ -4,7 +4,7 @@ import { mkdir, copyFile, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { defaultConfig } from "../packages/pi-tracing/extensions/pi-tracing/config.ts";
 import { Recorder } from "../packages/pi-tracing/extensions/pi-tracing/tracer.ts";
-import { assistantAnnotations } from "../packages/pi-tracing/extensions/pi-tracing/annotations.ts";
+import { assistantAnnotations, responseTextAnnotations } from "../packages/pi-tracing/extensions/pi-tracing/annotations.ts";
 import {buildTracePacket, buildTrackEvent, framePacket, TRACK_EVENT_INSTANT} from
   "../packages/pi-tracing/extensions/pi-tracing/encoder.ts";
 import {convertObservations as convertCodex} from '../packages/codex-tracing/convert.ts';
@@ -67,8 +67,9 @@ recorder.emitEnd(fourth, {"is_error": false}, at(3000));
 recorder.recordContextTokens(400, at(3000));
 const thirdResponse = recorder.beginSlice({cat: "llm", trackUuid: tracks.responseUuid, name: "response", tNs: at(3000),
   annotations: {"kind": "assistant-message"}})!;
-recorder.emitEnd(thirdResponse, assistantAnnotations({model: "opus-5", provider: "synthetic", stopReason: "stop"},
-  {startNs: at(3000), firstUpdateNs: at(3100), updates: 3, bytes: 60}, at(3600)), at(3600));
+recorder.emitEnd(thirdResponse, {...assistantAnnotations({model: "opus-5", provider: "synthetic", stopReason: "stop"},
+  {startNs: at(3000), firstUpdateNs: at(3100), updates: 3, bytes: 60}, at(3600)),
+  ...responseTextAnnotations("All tests pass.\n\n1. Synthetic first fix\n2. Synthetic second fix", true, 40)}, at(3600));
 // Missing usage/estimates do not fabricate zero-valued samples.
 recorder.recordTokenUsage({}, at(3600));
 recorder.recordContextTokens(null, at(3650));

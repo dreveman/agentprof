@@ -33,6 +33,7 @@ function turnEventsSql(promptId: number): string {
   );
   if (!match) throw new Error('Missing dev_agentprof_turn_waterfall body');
   return match[1]!
+    .replace(/EXTRACT_ARG\(\s*s\.arg_set_id,\s*'([^']+)'\s*\)/g, (_, key) => `json_extract(s.args_json, '$."${key}"')`)
     .replaceAll('$target_prompt_id', String(promptId))
     .replaceAll('$max_rows', String(TURN_EVENT_LIMIT));
 }
@@ -111,6 +112,21 @@ test('human turn groups multiple response/tool cycles with unioned overlap and e
       display_end_ts: 20 * MS, models_only_ns: 7 * MS, tools_only_ns: 6 * MS,
       overlap_ns: MS, unattributed_ns: 6 * MS, prompt_text: 'User request'});
     expect((db.query(turnEventsSql(1)).all() as {id: number}[]).map(row => row.id)).toEqual([2,4,5,7,6]);
+  } finally {db.close();}
+});
+
+test('turn events carry reply text only for model responses that recorded it', () => {
+  const {db, add, setup} = fixture();
+  try {
+    add(1, 'prompt', 0, 20, {args: {'debug.text': 'User request'}});
+    add(2, 'assistant-message', 1, 2);
+    add(3, 'assistant-message', 4, 2, {args: {'debug.text': ''}});
+    add(4, 'assistant-message', 7, 2, {args: {'debug.text': 'All tests', 'debug.text_truncated': 1}});
+    add(5, 'tool-execution', 10, 2, {args: {'debug.text': 'not a reply'}});
+    setup();
+    const events = db.query(turnEventsSql(1)).all() as Record<string, unknown>[];
+    expect(events.map(row => [row.id, row.response_text, row.response_truncated])).toEqual([
+      [2, null, 0], [3, '', 0], [4, 'All tests', 1], [5, null, null]]);
   } finally {db.close();}
 });
 

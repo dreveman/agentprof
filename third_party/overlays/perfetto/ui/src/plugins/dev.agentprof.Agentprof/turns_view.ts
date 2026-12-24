@@ -114,10 +114,12 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       const kind = text(event.kind);
       const model = kind === "assistant-message";
       const responseId = number(event.id);
-      const expandable = model && event.inference_steps != null;
+      const inference = model && event.inference_steps != null;
+      const reply = typeof event.response_text === "string" ? event.response_text.trim() : "";
+      const expandable = inference || (model && reply.length > 0);
       const steps = number(event.inference_steps);
       const badge = `SGLang · ${steps} ${steps === 1 ? "step" : "steps"}`;
-      const hardware = expandable ? spanAcceleratorPresentation({
+      const hardware = inference ? spanAcceleratorPresentation({
         acceleratorLabels: JSON.parse(text(event.inference_devices) || "[]"),
       }) : undefined;
       const prefill = number(event.inference_prefill);
@@ -194,10 +196,10 @@ export class TurnsView implements m.ClassComponent<Attrs> {
                   : undefined,
             },
             expandable ? m(".ap-response-actions",
-              disclosureToggle(open, `${label}, ${badge}`, toggle, {
+              disclosureToggle(open, inference ? `${label}, ${badge}` : label, toggle, {
                 label, className: "ap-turn-event-link",
               }),
-              m("span.ap-response-engine", {title: hardware?.hardwareText},
+              inference && m("span.ap-response-engine", {title: hardware?.hardwareText},
                 hardware?.icons, m("span", badge),
               ),
               m(Button, {
@@ -231,6 +233,10 @@ export class TurnsView implements m.ClassComponent<Attrs> {
               {title: description},
               description.replace(/\s+/g, " ").slice(0, 240),
             ),
+            reply && !open && m(
+              "span.ap-turn-reply-excerpt",
+              reply.replace(/\s+/g, " ").slice(0, 240),
+            ),
             number(event.is_error) !== 0 && m("span.ap-turn-badge", "Error"),
             text(event.child_session).length > 0 &&
               m(
@@ -261,7 +267,14 @@ export class TurnsView implements m.ClassComponent<Attrs> {
             missing ? "Incomplete / unknown" : turnDuration(duration),
           ),
         ),
-        open && m(InferenceView, {
+        open && reply && m(
+          ".ap-turn-reply",
+          m(".ap-label", "Reply"),
+          m("p", reply),
+          number(event.response_truncated) !== 0 &&
+            m("span.ap-muted", "The recording kept only this start of the reply."),
+        ),
+        open && inference && m(InferenceView, {
           target: {messageId: responseId}, read, trace,
           explore: event.inference_span_ids == null ? undefined :
             () => exploreInference(Number(text(event.inference_span_ids).split(',')[0]), responseId),

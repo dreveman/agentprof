@@ -48,6 +48,20 @@ export async function checkTurns(page) {
   assert.ok(eventLabels.every(label => !label.includes('opus-5') && !label.includes('synthetic')),
     'Model/provider identity appears once in the turn header, not in response rows');
   assert.ok(eventLabels.some(label => label.includes('first content') && label.includes('output tokens')));
+  // The last response recorded a reply: one line when closed, all of it when open.
+  const excerpt = first.locator('.ap-turn-reply-excerpt');
+  assert.deepEqual(await excerpt.allTextContents(), ['All tests pass. 1. Synthetic first fix']);
+  const replyToggle = first.locator('.ap-turn-event', {has: page.locator('.ap-turn-reply-excerpt')}).getByRole('button', {name: 'Model response', exact: true});
+  assert.equal(await replyToggle.getAttribute('aria-expanded'), 'false');
+  await replyToggle.click();
+  const reply = first.locator('.ap-turn-reply');
+  assert.equal(await reply.locator('p').textContent(), 'All tests pass.\n\n1. Synthetic first fix');
+  assert.match(await reply.textContent(), /kept only this start of the reply/);
+  assert.equal(await excerpt.count(), 0, 'The open reply replaces its excerpt');
+  assert.equal(await first.locator('.ap-inference').count(), 0, 'A reply alone does not suggest inference data');
+  await page.screenshot({path: resolve(root, 'artifacts/screenshots/turns-reply.png'), fullPage: true});
+  await first.getByRole('button', {name: 'Model response', exact: true}).last().click();
+  await reply.waitFor({state: 'detached'});
   await first.locator('.ap-turn-details').hover({position: {x: 5, y: 5}});
   const expandedBackground = await summary.evaluate(element => getComputedStyle(element).backgroundColor);
   assert.notEqual(expandedBackground, normalBackground, 'An open summary stays highlighted');
