@@ -1320,62 +1320,8 @@ export async function loadProfilerSpans(
   // per-device busy time, kernel statistics, or operator aggregates.
   const metadata = await engine.query(`
     INCLUDE PERFETTO MODULE org.pytorch.workload;
-    WITH active_devices AS (
-      SELECT DISTINCT span_id, ugpu
-      FROM _org_pytorch_gpu_events
-      WHERE is_device_work
-    ), device_labels AS (
-      SELECT d.span_id, CASE
-        WHEN g.name IS NOT NULL AND instr(lower(g.name), lower(coalesce(g.vendor, ''))) > 0
-          THEN trim(g.name)
-        ELSE trim(coalesce(g.vendor, '') || ' ' || coalesce(g.name, ''))
-      END AS label
-      FROM active_devices d LEFT JOIN gpu g USING (ugpu)
-    ), unidentified_spans AS (
-      SELECT span_id FROM org_pytorch_spans
-      WHERE span_id NOT IN (SELECT span_id FROM device_labels WHERE label != '')
-    ), runtime_labels AS (
-      SELECT s.span_id, a.string_value AS label
-      FROM unidentified_spans u
-      JOIN _org_pytorch_cpu_slices s USING (span_id)
-      JOIN args a ON a.arg_set_id = s.arg_set_id AND a.key = 'gpu_api'
-      WHERE a.string_value != 'GPU_API_UNDEFINED'
-    ), hardware_labels AS (
-      SELECT span_id, label FROM device_labels WHERE label != ''
-      UNION
-      SELECT span_id, label FROM runtime_labels
-      UNION
-      SELECT span_id, 'Accelerator' AS label
-      FROM active_devices JOIN unidentified_spans USING (span_id)
-      WHERE span_id NOT IN (SELECT span_id FROM runtime_labels)
-    ), workload_types AS MATERIALIZED (
-      -- Like the overview summary, prefer benchmark metrics when present;
-      -- otherwise look for backward or optimizer work in this span.
-      SELECT s.span_id, CASE WHEN w.span_id IS NOT NULL THEN
-        w.samples_per_second IS NOT NULL
-        AND coalesce(w.output_token_throughput, w.input_token_throughput,
-          w.total_token_throughput, w.request_throughput,
-          w.mean_ttft_ms, w.mean_ttit_ms) IS NULL
-      ELSE EXISTS(
-        SELECT 1 FROM _org_pytorch_cpu_slices c
-        WHERE c.span_id = s.span_id AND c.category IN ('cpu_op', 'user_annotation')
-          AND (lower(c.name) GLOB '*backward*'
-            OR lower(c.name) GLOB '*autograd*'
-            OR (' ' || lower(c.name) || ' ') GLOB '*[^a-z0-9_]bwd[^a-z0-9_]*'
-            OR (c.category = 'user_annotation' AND (lower(c.name) LIKE '%optimizer.step%'
-              OR lower(c.name) GLOB '*optimizer.zero_grad*'
-              OR lower(c.name) GLOB '*##*optimizer*##*')))
-      ) OR EXISTS(
-        SELECT 1 FROM _org_pytorch_gpu_events g
-        WHERE g.span_id = s.span_id AND g.is_kernel
-          AND (lower(g.kernel_name) GLOB '*bw_*' OR lower(g.kernel_name) GLOB '*wgrad*'
-            OR lower(g.kernel_name) GLOB '*dgrad*' OR lower(g.kernel_name) GLOB '*backward*')
-      ) END AS is_training
-      FROM org_pytorch_spans s LEFT JOIN org_pytorch_workload_metrics w USING (span_id)
-    )
-    SELECT w.span_id, w.is_training, h.label
-    FROM workload_types w LEFT JOIN hardware_labels h USING (span_id)
-    ORDER BY w.span_id, h.label;`);
+    SELECT span_id, is_training, label FROM org_pytorch_span_labels
+    ORDER BY span_id, label;`);
   // These tables use the grouped span ID, including activity from its ranks.
   const bySpan = new Map<
     number,

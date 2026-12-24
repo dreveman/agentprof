@@ -98,7 +98,7 @@ test('Overview shows unfinished tools and scripts without inventing durations', 
   const db = new Database(':memory:');
   try {
     db.exec(`CREATE TABLE dev_agentprof_tool_call_details (
-      id INTEGER PRIMARY KEY, capture_id INTEGER, name TEXT, ts INTEGER, dur INTEGER, incomplete INTEGER,
+      id INTEGER PRIMARY KEY, capture_id INTEGER, session TEXT, call_id TEXT, name TEXT, ts INTEGER, dur INTEGER, incomplete INTEGER,
       is_error INTEGER, intent TEXT, arguments TEXT, args_truncated INTEGER, output TEXT, output_truncated INTEGER,
       kind TEXT, language TEXT, line_count INTEGER, provider TEXT, model TEXT, model_kind TEXT,
       question_count INTEGER, image_count INTEGER, question_ids TEXT, classifier_questions TEXT,
@@ -306,7 +306,7 @@ test('overviewQueryFor scopes every section to one profile including negative le
     const legacyScoped = overviewQueryFor(section, -5);
     expect(legacyScoped).toContain('-5');
   }
-  expect(overviewQueryFor('concurrency', 34)).toContain('WITH RECURSIVE');
+  expect(overviewQueryFor('concurrency', 34)).toContain('dev_agentprof_profile_tool_concurrency_bins');
   expect(turnsPageQuery(200, 34)).toContain('root_capture_id = 34');
   expect(() => overviewQueryFor('summary', Number.NaN)).toThrow();
 });

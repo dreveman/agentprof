@@ -97,7 +97,8 @@ class SkillsSqlTest(unittest.TestCase):
         self.empty.write_text('{"traceEvents": []}')
 
     def query(self, sql, trace=None):
-        result = subprocess.run([BINARY, "query", "--add-sql-package", PACKAGE_ARG, str(trace or self.empty)],
+        result = subprocess.run([BINARY, "query", "--add-sql-package", PACKAGE_ARG,
+                                 "--add-sql-package", PYTORCH_PACKAGE_ARG, str(trace or self.empty)],
                                 input=sql, text=True, capture_output=True, timeout=60)
         self.assertEqual(0, result.returncode, result.stderr[-4000:])
         return result.stdout
@@ -340,6 +341,84 @@ class SkillsSqlTest(unittest.TestCase):
           (SELECT COUNT(*) FROM result WHERE capture_id=3)=1
         """, _FIXTURE + additions)
 
+    def test_profile_views_roll_up_captures_once(self):
+        # Capture 1 holds two sessions, so the hierarchy lists it twice.
+        self.check("""
+          SELECT
+            (SELECT group_concat(root_capture_id || ':' || responses) FROM dev_agentprof_profile_models) AS models,
+            (SELECT group_concat(root_capture_id || ':' || turns || ':' || responses || ':' || tools)
+             FROM dev_agentprof_profile_summary) AS summary,
+            (SELECT count(*) FROM dev_agentprof_profile_unassigned_totals) AS unassigned
+        """, """
+          (SELECT models FROM result) = '1:5' AND (SELECT summary FROM result) = '1:1:5:3'
+          AND (SELECT unassigned FROM result) = 1
+        """, _FIXTURE + """
+          DROP TABLE dev_agentprof_capture_hierarchy;
+          CREATE TABLE dev_agentprof_capture_hierarchy(capture_id INTEGER, root_capture_id INTEGER);
+          INSERT INTO dev_agentprof_capture_hierarchy VALUES (1,1),(1,1),(2,1);
+          INCLUDE PERFETTO MODULE dev.agentprof.turns;
+        """)
+
+    def test_profile_views_match_trace_views_for_a_single_profile(self):
+        pairs = {
+            "recording_summary": ("profile_summary", "sessions, subagents, single_model, turns, responses, "
+                                  "scripts, tools, incomplete, unavailable_children, duration_ms, machines, clock_errors"),
+            "activity_summary": ("profile_activity_summary", "tools_only_ms, models_only_ms, overlap_ms, "
+                                 "scripts_only_ms, peak_tools, parallel_ms, tool_active_ms"),
+            "tool_concurrency_bins": ("profile_tool_concurrency_bins", "n, offset_ms, tools"),
+            "models": ("profile_models", "provider, model, responses, first_content_ms, duration_ms, output_tokens"),
+            "tools_overview": ("profile_tools", "tool, calls, work_ms, longest_ms, errors, outcomes, incomplete"),
+            "turn_unassigned_totals": ("profile_unassigned_totals", "events, responses, tools"),
+            "recording_health": ("profile_health", "metric_key, metric, value"),
+        }
+        for trace_view, (profile_view, columns) in pairs.items():
+            a = f"SELECT {columns} FROM dev_agentprof_{trace_view}"
+            b = f"SELECT {columns} FROM dev_agentprof_{profile_view}"
+            out = self.query(f"""
+              INCLUDE PERFETTO MODULE dev.agentprof.activity;
+              INCLUDE PERFETTO MODULE dev.agentprof.turns;
+              SELECT CASE WHEN (SELECT count(*) FROM ({a})) = (SELECT count(*) FROM ({b}))
+                AND NOT EXISTS (SELECT * FROM ({a}) EXCEPT SELECT * FROM ({b}))
+                THEN 'PROFILE_OK' ELSE 'FAILED' END AS result;
+            """, ROOT / "examples/pi-codemode/codemode.pftrace")
+            self.assertIn("PROFILE_OK", out, profile_view)
+
+    def test_inference_links_and_step_evidence_on_real_sglang_trace(self):
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;
+          SELECT CASE WHEN
+            (SELECT count(*) FROM dev_agentprof_linked_spans
+             WHERE matched_responses = 5 AND recorded_steps = 15 AND accelerator > 0) = 1
+            AND (SELECT count(*) FROM dev_agentprof_linked_spans) = 1
+            AND (SELECT count(*) FROM dev_agentprof_message_inference
+                 WHERE recorded_steps = 3 AND prefill_steps = 1 AND decode_steps = 2
+                   AND span_ids IS NOT NULL) = 5
+            AND (SELECT count(*) FROM dev_agentprof_message_steps WHERE step_id IS NOT NULL) = 15
+            AND (SELECT count(DISTINCT step_id) FROM dev_agentprof_profile_steps) = 15
+            AND (SELECT sum(kernels) FROM dev_agentprof_step_evidence) = 16211
+            AND (SELECT count(DISTINCT kernel_id) FROM dev_agentprof_step_evidence) = 16211
+            AND (SELECT sum(summed_gpu_ns) FROM dev_agentprof_profile_steps)
+              = (SELECT sum(gpu_ns) FROM dev_agentprof_step_evidence)
+          THEN 'LINKS_OK' ELSE 'FAILED' END AS result;
+        """, ROOT / 'examples/glimmer/glimmer-all-traces.tar')
+        self.assertIn('LINKS_OK', out, out)
+
+    def test_ui_modules_without_recorded_data(self):
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;
+          INCLUDE PERFETTO MODULE dev.agentprof.turn_system;
+          SELECT CASE WHEN
+            (SELECT count(*) FROM dev_agentprof_linked_spans)
+            + (SELECT count(*) FROM dev_agentprof_message_inference)
+            + (SELECT count(*) FROM dev_agentprof_profile_steps)
+            + (SELECT count(*) FROM dev_agentprof_step_evidence)
+            + (SELECT count(*) FROM dev_agentprof_turn_system_activity(NULL, 200))
+            + (SELECT count(*) FROM dev_agentprof_workspace_tracks)
+            + (SELECT count(*) FROM dev_agentprof_response_phases) = 0
+          THEN 'EMPTY_OK' ELSE 'FAILED' END AS result;
+        """)
+        self.assertIn('EMPTY_OK', out, out)
+
     def test_prompt_and_tool_payloads_are_not_materialized_on_base_tables(self):
         for directory in ("pi-opus-5", "claude-coding", "muse-coding"):
             source = ROOT / "examples" / directory
@@ -576,6 +655,7 @@ class PyTorchWorkflowSqlTest(unittest.TestCase):
               AND (SELECT count(*) FROM org_pytorch_memory_summary) = 1
               AND (SELECT count(*) FROM org_pytorch_accelerator_devices) = 1
               AND (SELECT count(*) FROM org_pytorch_kernels) = 1
+              AND (SELECT count(*) FROM org_pytorch_span_labels WHERE label IS NOT NULL) = 1
             THEN 'PYTORCH_SQL_OK' ELSE 'FAILED' END AS result;
             """,
             trace=fixture,

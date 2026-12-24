@@ -114,6 +114,43 @@ FROM _dev_agentprof_session_captures AS c
 LEFT JOIN roots AS r USING (capture_id)
 LEFT JOIN _dev_agentprof_capture_parents AS p USING (capture_id);
 
+-- Captures of each profile: a root capture and its descendants. The hierarchy
+-- can repeat a capture that recorded several sessions; this never does.
+CREATE PERFETTO VIEW _dev_agentprof_profile_captures AS
+SELECT DISTINCT root_capture_id, capture_id FROM dev_agentprof_capture_hierarchy;
+
+-- Response summary per profile, provider, and model.
+CREATE PERFETTO VIEW dev_agentprof_profile_models AS
+SELECT
+  p.root_capture_id,
+  m.provider,
+  m.model,
+  COUNT(*) AS responses,
+  AVG(m.first_ns) / 1e6 AS first_content_ms,
+  COUNT(m.first_ns) AS latency_samples,
+  AVG(m.message_ns) / 1e6 AS duration_ms,
+  SUM(m.input_tokens) AS input_tokens,
+  SUM(m.output_tokens) AS output_tokens,
+  SUM(m.cache_read_tokens) AS cache_read_tokens,
+  COUNT(m.input_tokens) AS input_samples,
+  COUNT(m.output_tokens) AS output_samples
+FROM dev_agentprof_messages AS m
+JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
+GROUP BY
+  p.root_capture_id,
+  m.provider,
+  m.model;
+
+-- Highest value of each diagnostic counter per profile.
+CREATE PERFETTO VIEW dev_agentprof_profile_health AS
+SELECT p.root_capture_id, h.metric_key, h.metric, MAX(h.value) AS value
+FROM dev_agentprof_capture_health AS h
+JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
+GROUP BY
+  p.root_capture_id,
+  h.metric_key,
+  h.metric;
+
 -- Track grouping and process-sharing metadata for the Agent Profiler workspace.
 CREATE PERFETTO VIEW dev_agentprof_tracks AS
 WITH
@@ -170,6 +207,101 @@ ORDER BY
   s.upid,
   s.capture_id,
   s.track_id;
+
+-- Workspace tracks with the facts that decide where each one is shown, such as
+-- whether it holds prompts, only capture markers, or a copy of the responses.
+CREATE PERFETTO VIEW dev_agentprof_workspace_tracks AS
+SELECT
+  t.*,
+  EXISTS (
+    SELECT 1
+    FROM dev_agentprof_slices AS s
+    WHERE
+      s.track_id = t.track_id
+      AND s.kind = 'prompt'
+  ) AS has_prompts,
+  NOT EXISTS (
+    SELECT 1
+    FROM dev_agentprof_slices AS s
+    WHERE
+      s.track_id = t.track_id
+      AND s.kind != 'capture'
+      AND s.name != 'run-configuration'
+  ) AS capture_only,
+  EXISTS (
+    SELECT 1
+    FROM dev_agentprof_slices AS s
+    WHERE
+      s.track_id = t.track_id
+      AND s.kind = 'turn'
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM dev_agentprof_slices AS s
+    WHERE
+      s.track_id = t.track_id
+      AND s.kind NOT IN ('turn', 'compaction-step')
+  ) AS steps_only,
+  EXISTS (
+    SELECT 1
+    FROM dev_agentprof_slices AS s
+    WHERE
+      s.track_id = t.track_id
+      AND s.kind = 'turn'
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM dev_agentprof_slices AS s
+    WHERE
+      s.track_id = t.track_id
+      AND NOT EXISTS (
+        SELECT 1
+        FROM dev_agentprof_slices AS r
+        WHERE
+          r.capture_id = s.capture_id
+          AND r.kind = 'assistant-message'
+          AND r.ts = s.ts
+          AND r.dur = s.dur
+      )
+  ) AS mirrors_responses,
+  -- Dispatch rows are worth showing only when they add over 50 ms.
+  EXISTS (
+    SELECT 1
+    FROM dev_agentprof_slices AS d
+    WHERE
+      d.track_id = t.track_id
+      AND d.kind = 'tool-dispatch'
+      AND (d.dur
+      - COALESCE(
+        (
+          SELECT MAX(ex.dur)
+          FROM dev_agentprof_slices AS ex
+          WHERE
+            ex.capture_id = d.capture_id
+            AND ex.kind = 'tool-execution'
+            AND EXTRACT_ARG(ex.arg_set_id, 'debug.call_id')
+            = EXTRACT_ARG(d.arg_set_id, 'debug.call_id')
+        ),
+        0
+      ))
+      > 50000000
+  ) AS dispatch_has_overhead,
+  EXISTS (
+    SELECT 1
+    FROM dev_agentprof_slices AS i
+    JOIN flow AS f ON f.slice_in = i.id
+    WHERE
+      i.track_id = t.track_id
+      AND i.name = 'prompt-input'
+  ) AS inputs_has_delegation,
+  (
+    SELECT COUNT(*)
+    FROM dev_agentprof_slices AS s
+    WHERE
+      s.track_id = t.track_id
+      AND s.name = 'run-configuration'
+  ) AS config_slice_count
+FROM dev_agentprof_tracks AS t;
 
 -- Cross-capture delegation and inter-agent flows (spawn, return delivery, peer message).
 CREATE PERFETTO VIEW dev_agentprof_delegation_flows AS

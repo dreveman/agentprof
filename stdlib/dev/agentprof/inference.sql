@@ -171,3 +171,21 @@ GROUP BY
 HAVING
   count(DISTINCT s.id) = 1
   AND count(DISTINCT launch.id) = 1;
+
+-- Recorded steps of each response with its server request. A response without a
+-- recorded step keeps one row, with a NULL forward_id.
+CREATE PERFETTO VIEW dev_agentprof_message_steps AS
+SELECT
+  c.message_id,
+  c.match_status,
+  r.prompt_tokens,
+  r.completion_tokens,
+  s.forward_id,
+  s.stage,
+  s.batch_size,
+  s.query_tokens,
+  s.kv_tokens,
+  s.step_id
+FROM dev_agentprof_inference_calls AS c
+LEFT JOIN dev_agentprof_inference_requests AS r USING (file_id, rid)
+LEFT JOIN dev_agentprof_inference_steps AS s USING (file_id, rid);

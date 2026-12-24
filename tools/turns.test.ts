@@ -63,6 +63,7 @@ function fixture() {
       language TEXT, line_count INTEGER, call_id TEXT, parent_call_id TEXT, is_error INTEGER);
     CREATE TABLE dev_agentprof_script_children(script_id INTEGER, id INTEGER, depth INTEGER);
     CREATE TABLE flow(slice_out INTEGER, slice_in INTEGER);
+    CREATE TABLE metadata(name TEXT, str_value TEXT);
     CREATE INDEX flow_out ON flow(slice_out); CREATE INDEX flow_in ON flow(slice_in);
     INSERT INTO dev_agentprof_capture_runs VALUES (1,0,100000000000000,'session-1'),(2,0,100000000000000,'session-2');`);
   function add(id: number, kind: string, start: number, duration: number, options: {capture?: number; parent?: number; incomplete?: boolean; args?: Record<string, unknown>} = {}) {
@@ -127,6 +128,9 @@ test('turn events carry reply text only for model responses that recorded it', (
     const events = db.query(turnEventsSql(1)).all() as Record<string, unknown>[];
     expect(events.map(row => [row.id, row.response_text, row.response_truncated])).toEqual([
       [2, null, 0], [3, '', 0], [4, 'All tests', 1], [5, null, null]]);
+    expect(events.every(row => row.has_inference === 0)).toBe(true);
+    db.exec("INSERT INTO metadata VALUES ('trace_attribute.sglang_requests', '[]')");
+    expect((db.query(turnEventsSql(1)).get() as Record<string, unknown>).has_inference).toBe(1);
   } finally {db.close();}
 });
 

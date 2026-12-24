@@ -1459,9 +1459,8 @@ try {
     const original = engine.query.bind(engine);
     window.lateInferenceQueries = 0;
     engine.query = sql => {
-      if (sql.includes('dev_agentprof_stage_work WHERE step_id') ||
-          sql.includes('coalesce(k.stage, \'Unattributed\')') ||
-          sql.includes('AS message_ids') || sql.includes('ORDER BY s.forward_id LIMIT')) {
+      if (sql.includes('dev_agentprof_step_evidence') || sql.includes('dev_agentprof_profile_steps') ||
+          sql.includes('dev_agentprof_message_steps')) {
         window.lateInferenceQueries++;
       }
       return original(sql);
