@@ -2,6 +2,20 @@
 
 export type RecordingAgent = 'pi' | 'claude' | 'codex' | 'muse';
 
+export interface Example {
+  readonly routeId: string;
+  readonly commandId: string;
+  readonly title: string;
+  readonly traceName: string;
+  readonly description: string;
+  readonly metadata: string;
+  readonly icon: string;
+  /** Agents in the recording, shown as logos on the front page. */
+  readonly harnesses: readonly RecordingAgent[];
+  /** Vendor of the accelerator, for recordings with inference data. */
+  readonly accelerator?: 'nvidia' | 'amd';
+}
+
 export const EXAMPLES = {
   endToEnd: {
     routeId: 'glimmer',
@@ -10,6 +24,7 @@ export const EXAMPLES = {
     traceName: 'glimmer-all-traces',
     description: 'Coding task fixing an LRU cache. Follow the prompt and each response through SGLang prefill and decode to GPU kernels.',
     metadata: 'Pi · Muse Glimmer 1.5 · High effort · SGLang · NVIDIA H100 · 1 session',
+    harnesses: ['pi'], accelerator: 'nvidia',
     icon: 'account_tree',
   },
   comparison: {
@@ -19,6 +34,7 @@ export const EXAMPLES = {
     traceName: 'pi-vs-claude-code',
     description: 'Coding task run with Pi codemode and Claude Code using the same prompt and model.',
     metadata: 'Pi and Claude Code · Anthropic Haiku 4.5 · Thinking off · 2 sessions',
+    harnesses: ['pi', 'claude'],
     icon: 'compare_arrows',
   },
   claude: {
@@ -28,6 +44,7 @@ export const EXAMPLES = {
     traceName: 'claude-code-coding',
     description: 'Coding task fixing interval calculations, adding regression tests, and checking the results.',
     metadata: 'Claude Code · Anthropic Haiku 4.5 · Thinking off · 1 session',
+    harnesses: ['claude'],
     icon: 'smart_toy',
   },
   codex: {
@@ -37,13 +54,14 @@ export const EXAMPLES = {
     traceName: 'codex-coding',
     description: 'Coding task using scripted tools to inspect files, fix interval calculations, and run regression tests.',
     metadata: 'Codex · OpenAI GPT-6-Luna · Low effort · 1 session',
+    harnesses: ['codex'],
     icon: 'smart_toy',
   },
   muse: {
     routeId: 'muse', commandId: 'dev.agentprof.Agentprof.OpenMuseExample',
     title: 'Open Muse Code example', traceName: 'muse-code-coding',
     description: 'Coding task fixing interval calculations, adding regression tests, and checking the results.',
-    metadata: 'Muse Code · Meta Muse Spark 1.3 Contributor · Low effort · 3 sessions', icon: 'smart_toy',
+    metadata: 'Muse Code · Meta Muse Spark 1.3 Contributor · Low effort · 3 sessions', harnesses: ['muse'], icon: 'smart_toy',
   },
   inference: {
     routeId: 'sglang',
@@ -52,6 +70,7 @@ export const EXAMPLES = {
     traceName: 'TP-0',
     description: 'Explore SGLang scheduler activity, CUDA graph replay, and GPU kernels.',
     metadata: 'SGLang · NVIDIA GeForce RTX 4070 · 1 rank',
+    harnesses: [], accelerator: 'nvidia',
     icon: 'developer_board',
   },
   workflow: {
@@ -61,10 +80,11 @@ export const EXAMPLES = {
     traceName: 'pi-workflow',
     description: 'Coding task with a primary agent, parallel implementation and test workers, and a reviewer.',
     metadata: 'Pi · Anthropic Opus 5 · High effort · 4 sessions',
+    harnesses: ['pi'],
     icon: 'smart_toy',
   },
-} as const;
+} as const satisfies Record<string, Example>;
 
-export function examplesForAgent(agent: RecordingAgent) {
+export function examplesForAgent(agent: RecordingAgent): readonly Example[] {
   return agent === 'pi' ? [EXAMPLES.endToEnd, EXAMPLES.comparison] : [EXAMPLES[agent]];
 }

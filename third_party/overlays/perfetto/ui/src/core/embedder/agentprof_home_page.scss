@@ -53,9 +53,12 @@
     flex-wrap: wrap;
     gap: 6px;
     .pf-button {
+      display: inline-flex;
+      align-items: center;
       padding: 8px 12px;
       border-radius: 6px;
       font: 500 13px var(--pf-font);
+      gap: 7px;
     }
   }
   &__step {
@@ -303,6 +306,49 @@
       outline: 2px solid var(--pf-color-primary);
       outline-offset: 2px;
     }
+  }
+  &__example-header {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 20px;
+  }
+  &__example-icons {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 8px;
+    color: var(--pf-color-text);
+  }
+  .ap-harness-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    svg {
+      width: 100%;
+      height: 100%;
+    }
+  }
+  // These logos leave a wide margin in their artwork. Match the others.
+  .ap-harness-icon[data-harness='pi'] svg,
+  .ap-harness-icon[data-harness='codex'] svg {
+    transform: scale(1.45);
+  }
+  &__agents .ap-harness-icon {
+    width: 16px;
+    height: 16px;
+  }
+  [data-vendor] {
+    display: inline-flex;
+    height: 20px;
+    svg {
+      width: auto;
+      height: 100%;
+    }
+  }
+  [data-vendor='amd'] {
+    height: 12px;
   }
   &__example-title {
     font-weight: 600;

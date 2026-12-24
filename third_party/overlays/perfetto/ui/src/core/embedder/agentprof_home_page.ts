@@ -9,7 +9,6 @@ import {
   tryGetTrace,
   type CachedTraceEntry,
 } from '../cache_manager';
-import {Button} from '../../widgets/button';
 import {HotkeyGlyphs} from '../../widgets/hotkey_glyphs';
 import {Icon} from '../../widgets/icon';
 import {AgentprofBrand} from './agentprof_brand';
@@ -23,8 +22,17 @@ import {
 import {
   EXAMPLES,
   examplesForAgent,
+  type Example,
   type RecordingAgent,
 } from '../../plugins/dev.agentprof.Agentprof/examples';
+import {
+  harnessIcon,
+  harnessName,
+} from '../../plugins/dev.agentprof.Agentprof/harness_icon';
+import {
+  detectAcceleratorVendor,
+  renderAcceleratorVendorIcon,
+} from '../../plugins/org.pytorch.PyTorchProfiler/accelerator_presentation';
 import {resolveActiveOverview} from './agentprof_topbar';
 import {
   closeSecondaryPane,
@@ -300,21 +308,20 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
         '.ap-home__agents',
         {role: 'group', 'aria-label': 'Recording agent'},
         (['pi', 'claude', 'codex', 'muse'] as const).map((agent) =>
-          m(Button, {
-            label:
-              agent === 'pi'
-                ? 'Pi'
-                : agent === 'codex'
-                  ? 'Codex'
-                  : agent === 'muse'
-                    ? 'Muse Code'
-                    : 'Claude Code',
-            active: this.agent === agent,
-            'aria-pressed': String(this.agent === agent),
-            onclick: () => {
-              this.agent = agent;
+          // Button takes only font icons, so give its markup the logo.
+          m(
+            'button.pf-button.pf-button--minimal',
+            {
+              'type': 'button',
+              'className': this.agent === agent ? 'pf-active' : undefined,
+              'aria-pressed': String(this.agent === agent),
+              'onclick': () => {
+                this.agent = agent;
+              },
             },
-          }),
+            harnessIcon(agent, true),
+            m('span.pf-button__label', harnessName(agent)),
+          ),
         ),
       ),
       step(
@@ -529,7 +536,7 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
           ),
         ),
       );
-    const examples = ios
+    const examples: ReadonlyArray<Example> = ios
       ? Object.values(EXAMPLES)
       : examplesForAgent(this.agent);
     return m(
@@ -564,7 +571,20 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
               'onclick': () =>
                 this.openExample(app, example.commandId, recentProvider),
             },
-            m('span.ap-home__example-title', example.title),
+            m(
+              'span.ap-home__example-header',
+              // The metadata line names what these logos show.
+              m(
+                'span.ap-home__example-icons',
+                {'aria-hidden': 'true'},
+                example.harnesses.map((harness) => harnessIcon(harness, true)),
+                example.accelerator !== undefined &&
+                  renderAcceleratorVendorIcon(
+                    detectAcceleratorVendor(example.accelerator),
+                  ),
+              ),
+              m('span.ap-home__example-title', example.title),
+            ),
             m('span', example.description),
             m(
               'span.ap-home__example-meta',
