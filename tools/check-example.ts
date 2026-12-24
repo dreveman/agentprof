@@ -34,14 +34,14 @@ const pytorchPackage = ['--add-sql-package', `${resolve('stdlib/org/pytorch')}@o
 const coverage = query(LINKED_SPANS_QUERY, glimmer, pytorchPackage);
 assert.equal(coverage.trim().split('\n').length, 2, coverage);
 const [root, span, , responses, steps] = coverage.trim().split('\n')[1]!.split(',');
-assert.equal(Number(responses), 6, coverage);
-assert.equal(Number(steps), 30, coverage);
+assert.equal(Number(responses), 7, coverage);
+assert.equal(Number(steps), 21, coverage);
 const linkedRoot = Number(root);
 const linkedSpan = Number(span);
 const stages = query(inferenceWindowQuery(linkedRoot, linkedSpan), glimmer, pytorchPackage);
 const stageRows = stages.trim().split('\n').slice(1).map(row => row.split(','));
-assert.equal(new Set(stageRows.filter(row => row[2] === '"EXTEND"').map(row => row[0])).size, 6);
-assert.equal(new Set(stageRows.filter(row => row[2] === '"DECODE"').map(row => row[0])).size, 24);
+assert.equal(new Set(stageRows.filter(row => row[2] === '"EXTEND"').map(row => row[0])).size, 7);
+assert.equal(new Set(stageRows.filter(row => row[2] === '"DECODE"').map(row => row[0])).size, 14);
 assert.match(query(`SELECT count(DISTINCT t.name) AS probe_tracks FROM counter_track t
   JOIN counter c ON c.track_id = t.id WHERE t.name IN ('Power', 'Temperature', 'Utilization');`, glimmer), /"probe_tracks"\s+3\b/);
 const unlinked = query(inferenceWindowQuery(-1, linkedSpan), glimmer, pytorchPackage);

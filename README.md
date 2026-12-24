@@ -39,13 +39,14 @@ context, improve cache reuse, or optimize a kernel.
 ### Follow a model response to the GPU
 
 In the [UI](https://ui.agentprof.dev/), choose **More options → Open end-to-end
-inference example**. This [Pi session running Muse Glimmer 1.5 on SGLang](examples/glimmer/README.md)
-links six agent responses to six prefill steps and 24 decode steps. The same
-archive includes GPU power, temperature, and utilization tracks.
+inference example**. This [Pi session running Muse Glimmer 1.5 on
+SGLang](examples/glimmer/README.md) links seven agent responses to seven
+prefill steps and 14 decode steps. The same archive includes GPU power,
+temperature, and utilization tracks.
 
 On **Summary**, choose **Explore in Turns** next to **SGLang inference**.
-Expand the turn and the first **Model response** marked **SGLang · 5 steps**.
-Open **Prefill (EXTEND) #2114**, then expand a stage and operation to see the
+Expand the turn and the first **Model response** marked **SGLang · 3 steps**.
+Open **Prefill (EXTEND) #1357**, then expand a stage and operation to see the
 kernels it launched across all layers. Select **Inference → Overview** to
 compare how summed GPU kernel time is distributed across prefill and decode.
 
