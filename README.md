@@ -45,7 +45,7 @@ archive includes GPU power, temperature, and utilization tracks.
 
 On **Summary**, choose **Explore in Turns** next to **SGLang inference**.
 Expand the turn and the first **Model response** marked **SGLang · 5 steps**.
-Open **Prefill (EXTEND) #2142**, then expand a stage, operation, and layer
+Open **Prefill (EXTEND) #1829**, then expand a stage, operation, and layer
 to see the kernels it launched. Select **Inference → Overview** to compare
 how summed GPU kernel time is distributed across prefill and decode.
 
