@@ -64,6 +64,7 @@ import {
   type ProfilerSpan,
   type ProfilerSpanData,
   type RankSummary,
+  pendingSpanLoadSteps,
   type SpanLoadProgress,
 } from './overview_data';
 import {
@@ -168,38 +169,65 @@ function getTraceSpanCache(trace: Trace): Map<number, ProfilerSpanData> {
   return cache;
 }
 
-// The embedded agent UI warms the same cache used by the standalone view.
+const WATERFALL_STEP: ProfileLoadStep = {
+  id: 'recording_waterfall',
+  label: 'Recording waterfall',
+  detail: 'Computing nested function depths and overlap with GPU kernels',
+  status: 'pending',
+};
+
+/** The steps of preloadProfilerSpan(), before any of them has run. */
+export function pendingProfilerSpanSteps(): ProfileLoadStep[] {
+  return [...pendingSpanLoadSteps(), WATERFALL_STEP];
+}
+
+// The embedded agent UI warms the same cache used by the standalone view, and
+// shows the same steps while it does.
 export async function preloadProfilerSpan(
   trace: Trace,
   span: ProfilerSpan,
-  observer?: {
-    onQueryProgress(progress: SpanLoadProgress): void;
-    onWaterfallProgress(step: ProfileLoadStep): void;
-  },
+  onProgress?: (steps: ReadonlyArray<ProfileLoadStep>) => void,
 ): Promise<void> {
-  const cache = getTraceSpanCache(trace);
-  let data = cache.get(span.id);
-  if (!data) {
-    data = await loadProfilerSpanData(trace.engine, span, observer?.onQueryProgress);
-    cache.set(span.id, data);
-  }
-  const waterfall = {
-    id: 'recording_waterfall',
-    label: 'Recording waterfall',
-    detail: 'Computing nested function depths and overlap with GPU kernels',
+  let steps: ReadonlyArray<ProfileLoadStep> = pendingProfilerSpanSteps();
+  const update = (next: ReadonlyArray<ProfileLoadStep>) => {
+    steps = next;
+    onProgress?.(steps);
   };
-  if (!data.functions.length) {
-    observer?.onWaterfallProgress({...waterfall, status: 'skipped'});
-    return;
-  }
-
-  const startedAtMs = performance.now();
-  observer?.onWaterfallProgress({...waterfall, status: 'running', startedAtMs});
+  const updateWaterfall = (state: Partial<ProfileLoadStep>) =>
+    update([...steps.slice(0, -1), {...WATERFALL_STEP, ...state}]);
   try {
+    const cache = getTraceSpanCache(trace);
+    let data = cache.get(span.id);
+    if (data) {
+      update([...(data.loadTimings ?? []), WATERFALL_STEP]);
+    } else {
+      data = await loadProfilerSpanData(trace.engine, span, (progress) =>
+        update([...progress.steps, WATERFALL_STEP]),
+      );
+      cache.set(span.id, data);
+    }
+    if (!data.functions.length) {
+      updateWaterfall({status: 'skipped'});
+      return;
+    }
+    const startedAtMs = performance.now();
+    updateWaterfall({status: 'running', startedAtMs});
     await preloadRecordingWaterfall(trace, span);
-    observer?.onWaterfallProgress({...waterfall, status: 'done', durationMs: performance.now() - startedAtMs});
+    updateWaterfall({
+      status: 'done',
+      durationMs: performance.now() - startedAtMs,
+    });
   } catch (error) {
-    observer?.onWaterfallProgress({...waterfall, status: 'failed', durationMs: performance.now() - startedAtMs});
+    // Don't leave a running step behind when a query fails.
+    update(
+      steps.map((step) =>
+        step.status === 'running'
+          ? {...step, status: 'failed'}
+          : step.status === 'pending'
+            ? {...step, status: 'skipped'}
+            : step,
+      ),
+    );
     throw error;
   }
 }
@@ -1075,7 +1103,6 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
         completed: prog.completedSteps,
         total: prog.totalSteps,
       },
-      showPercent: true,
     });
   }
 

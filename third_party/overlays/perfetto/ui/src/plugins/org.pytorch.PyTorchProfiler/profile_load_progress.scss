@@ -125,13 +125,6 @@
     }
   }
 
-  &__substeps {
-    margin: 0 0 4px 24px;
-    color: var(--pf-color-text-muted);
-
-    > summary { cursor: pointer; }
-  }
-
   &__step-body {
     flex: 1;
     min-width: 0;

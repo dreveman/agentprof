@@ -16,7 +16,13 @@
 import m from 'mithril';
 import {Time} from '../../base/time';
 import type {Trace} from '../../public/trace';
-import {PyTorchOverview, summarizeWorkload} from './overview';
+import {
+  pendingProfilerSpanSteps,
+  preloadProfilerSpan,
+  PyTorchOverview,
+  summarizeWorkload,
+} from './overview';
+import type {ProfileLoadStep} from './profile_load_progress';
 import {
   getLoadTimingsLabel,
   isOverviewCollapsed,
@@ -2120,6 +2126,50 @@ test('loading a span surfaces step-by-step progress and completed query timings'
     root.querySelector('.pf-pytorch-loading--timings')?.textContent,
   ).toContain('Total 850 ms across 2 steps');
   setLoadTimingsVisible(false);
+});
+
+test('preloading a span reports the same steps when it loads, fails, or is cached', async () => {
+  const pending = pendingProfilerSpanSteps();
+  const ids = pending.map((step) => step.id);
+  let steps: ReadonlyArray<ProfileLoadStep> = [];
+  const onProgress = (next: ReadonlyArray<ProfileLoadStep>) => {
+    steps = next;
+    expect(steps.map((step) => step.id)).toEqual(ids);
+  };
+  const loadTimings = overviewData
+    .pendingSpanLoadSteps()
+    .map((step) => ({...step, status: 'done' as const, durationMs: 1}));
+  const loader = vi
+    .spyOn(overviewData, 'loadProfilerSpanData')
+    .mockImplementationOnce(async (_engine, _span, report) => {
+      const [first, ...rest] = overviewData.pendingSpanLoadSteps();
+      report?.({
+        currentStepIndex: 0,
+        completedSteps: 0,
+        totalSteps: ids.length - 1,
+        currentStepLabel: first!.label,
+        currentStepDetail: first!.detail,
+        startedAtMs: 0,
+        elapsedMs: 0,
+        steps: [{...first!, status: 'running'}, ...rest],
+      });
+      throw new Error('query failed');
+    })
+    .mockResolvedValue({...data, loadTimings});
+  const trace = mockTrace();
+
+  await expect(preloadProfilerSpan(trace, span, onProgress)).rejects.toThrow(
+    'query failed',
+  );
+  expect(steps[0]!.status).toBe('failed');
+  expect(steps.slice(1).every((step) => step.status === 'skipped')).toBe(true);
+
+  await preloadProfilerSpan(trace, span);
+  await preloadProfilerSpan(trace, span, onProgress);
+  expect(loader).toHaveBeenCalledTimes(2);
+  expect(steps.slice(0, -1)).toEqual(loadTimings);
+  // The mocked span has no functions to draw.
+  expect(steps.at(-1)!.status).toBe('skipped');
 });
 
 test('data loaders query org.pytorch.* SQL modules directly and fail when modules are missing', async () => {

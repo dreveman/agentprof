@@ -1396,18 +1396,18 @@ export async function loadProfilerSpans(
   }));
 }
 
+/** The steps of loadProfilerSpanData(), before any of them has run. */
+export function pendingSpanLoadSteps(): SpanLoadStepTiming[] {
+  return SPAN_LOAD_STEP_DEFS.map((def) => ({...def, status: 'pending'}));
+}
+
 export async function loadProfilerSpanData(
   engine: Engine,
   span: ProfilerSpan,
   onProgress?: (progress: SpanLoadProgress) => void,
 ): Promise<ProfilerSpanData> {
   const startedAtMs = performance.now();
-  const steps: SpanLoadStepTiming[] = SPAN_LOAD_STEP_DEFS.map((def) => ({
-    id: def.id,
-    label: def.label,
-    detail: def.detail,
-    status: 'pending',
-  }));
+  const steps = pendingSpanLoadSteps();
 
   const emitProgress = (idx: number) => {
     if (!onProgress) return;
