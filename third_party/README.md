@@ -23,11 +23,10 @@ The plugin adds a session workspace and trace-analysis queries. Embedder hooks
 provide the home page, branding, and responsive top-bar navigation while keeping
 the upstream omnibox and trace-health controls.
 
-Patches `0015`–`0016` backport GPU `TrackDescriptor` dimension support that
-landed on upstream `main` after the pinned `v60.0` canary (`#8790`, `#9222`),
-and patches `0017`–`0018` carry pending upstream GPU `TrackDescriptor`
-render-stage placement changes; drop them on the next Perfetto rebase once the
-pinned revision includes them.
+Patches `0018`–`0021` carry pending upstream GPU `TrackDescriptor` changes: they
+materialize descriptors matched by GPU data-source tracks and place hardware
+queues, logical queues, and counters in the descriptor hierarchy. Drop each one
+on a later Perfetto rebase once the pinned revision includes it.
 
 When adapting upstream code, retain its copyright and license headers and include any applicable
 upstream notices.

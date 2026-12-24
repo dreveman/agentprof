@@ -1414,10 +1414,11 @@ try {
   page.setDefaultTimeout(120_000);
   await more();
   await page.getByRole('button', {name: 'Open end-to-end inference example'}).click();
-  await page.waitForURL(/#!\/agentprof\?.*agentprof_example=glimmer/);
+  // The route changes only once loading finishes, so check progress first.
   const loadProgress = page.locator('.ap-loading-profile .pf-pytorch-loading');
   await loadProgress.getByRole('progressbar').and(page.locator('[aria-valuenow]')).waitFor();
   await loadProgress.getByText(/Step \d+ of \d+/).waitFor();
+  await page.waitForURL(/#!\/agentprof\?.*agentprof_example=glimmer/);
   await overview().waitFor();
   await page.reload();
   await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));

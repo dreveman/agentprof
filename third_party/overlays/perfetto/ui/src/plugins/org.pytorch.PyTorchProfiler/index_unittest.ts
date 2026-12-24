@@ -38,7 +38,7 @@ afterEach(() => {
 
 test('AgentprofEmbedder keeps Agent Profiler branding and enables PyTorch and GPU plugins', () => {
   const embedder = new AgentprofEmbedder();
-  expect(embedder.title).toBe('Agent Profiler');
+  expect(embedder.branding.appTitle).toBe('Agent Profiler');
   expect(embedder.defaultPlugins).toContain('dev.agentprof.Agentprof');
   expect(embedder.defaultPlugins).toContain('org.pytorch.PyTorchProfiler');
   expect(embedder.defaultPlugins).toContain('dev.perfetto.Gpu');

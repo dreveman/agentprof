@@ -1,40 +1,41 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Sun, 27 Sep 2026 15:30:42 -0400
-Subject: [PATCH 05/20] Add embedder hooks for responsive top-bar navigation
+Subject: [PATCH 05/21] Add embedder hooks for responsive top-bar navigation
 
 ---
- ui/src/core/app_impl.ts          |  4 ++--
- ui/src/core/embedder/embedder.ts |  6 ++++++
- ui/src/frontend/topbar.scss      | 36 ++++++++++++++++++++++++++++++++
- ui/src/frontend/topbar.ts        |  4 ++++
- 4 files changed, 48 insertions(+), 2 deletions(-)
+ ui/src/core/app_impl.ts                   |  4 +--
+ ui/src/core/embedder/embedder.ts          |  6 ++++
+ ui/src/core/embedder/resolved_embedder.ts |  1 +
+ ui/src/frontend/topbar.scss               | 36 +++++++++++++++++++++++
+ ui/src/frontend/topbar.ts                 |  4 +++
+ 5 files changed, 49 insertions(+), 2 deletions(-)
 
 diff --git a/ui/src/core/app_impl.ts b/ui/src/core/app_impl.ts
-index 587093588d..74c3dab510 100644
+index 710bd5f473..53bc178f04 100644
 --- a/ui/src/core/app_impl.ts
 +++ b/ui/src/core/app_impl.ts
-@@ -178,11 +178,11 @@ export class AppImpl implements App {
+@@ -179,11 +179,11 @@ export class AppImpl implements App {
      this.testingMode =
        self.location !== undefined &&
        self.location.search.indexOf('testing=1') >= 0;
-+    this.embedder = createEmbedder();
++    this.embedder = resolveEmbedder(createEmbedder(this.testingMode));
      this.sidebar = new SidebarManagerImpl({
 -      disabled: this.embeddedMode,
 +      disabled: this.embeddedMode || this.embedder.topbar !== undefined,
        hidden: this.initialRouteArgs.hideSidebar,
      });
--    this.embedder = createEmbedder();
+-    this.embedder = resolveEmbedder(createEmbedder(this.testingMode));
      this.plugins = new PluginManagerImpl([
        ...this.embedder.defaultPlugins,
        ...this.policy.defaultPlugins,
 diff --git a/ui/src/core/embedder/embedder.ts b/ui/src/core/embedder/embedder.ts
-index f485a61693..8deef44734 100644
+index 87e278409d..926385644c 100644
 --- a/ui/src/core/embedder/embedder.ts
 +++ b/ui/src/core/embedder/embedder.ts
-@@ -54,6 +54,12 @@ export interface Embedder {
-   readonly title?: string;
-   readonly brandLogo?: {readonly src: string; readonly alt: string};
+@@ -83,6 +83,12 @@ export interface Branding {
+ export interface Embedder {
+   // Optional home page component replacing the default Perfetto home page.
    readonly homePage?: m.ComponentTypes<{app: App}>;
 +  // Optional deployment navigation replacing the persistent sidebar. The shell
 +  // retains the omnibox and trace-health controls between these two slots.
@@ -45,8 +46,20 @@ index f485a61693..8deef44734 100644
  
    // Returns the Google Analytics measurement ID, or undefined if analytics
    // should not be enabled for this embedder.
+diff --git a/ui/src/core/embedder/resolved_embedder.ts b/ui/src/core/embedder/resolved_embedder.ts
+index dc801f9297..14635d69ec 100644
+--- a/ui/src/core/embedder/resolved_embedder.ts
++++ b/ui/src/core/embedder/resolved_embedder.ts
+@@ -49,6 +49,7 @@ export function resolveEmbedder(raw: Embedder) {
+     extensionServer: raw.extensionServer,
+     defaultPlugins: raw.defaultPlugins,
+     homePage: raw.homePage,
++    topbar: raw.topbar,
+     documentationUrl: raw.documentationUrl ?? DEFAULT_DOCUMENTATION_URL,
+     defaultTheme: raw.defaultTheme ?? ('light' as const),
+     bugReportUrl(isInternalUser: boolean): string {
 diff --git a/ui/src/frontend/topbar.scss b/ui/src/frontend/topbar.scss
-index 1cf62a3251..b848b8f83a 100644
+index 9d394f2332..ec22db8171 100644
 --- a/ui/src/frontend/topbar.scss
 +++ b/ui/src/frontend/topbar.scss
 @@ -26,6 +26,42 @@

@@ -1,22 +1,22 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Fri, 16 Oct 2026 08:52:00 -0700
-Subject: [PATCH 08/20] ui: Allow embedders to provide their favicon
+Subject: [PATCH 08/21] ui: Support SVG favicons and linked image assets
 
-Select an optional embedder icon with a stock Perfetto fallback and copy SVG image assets into the UI distribution.
+Set the favicon MIME type from the resolved branding asset, copy SVG image
+assets into the UI distribution, and follow linked asset files.
 
 Tests: AgentProf build and browser favicon checks.
 ---
- ui/build.mjs                     | 7 +++++--
- ui/src/core/embedder/embedder.ts | 2 ++
- ui/src/frontend/index.ts         | 4 +++-
- 3 files changed, 10 insertions(+), 3 deletions(-)
+ ui/build.mjs             | 7 +++++--
+ ui/src/frontend/index.ts | 4 +++-
+ 2 files changed, 8 insertions(+), 3 deletions(-)
 
 diff --git a/ui/build.mjs b/ui/build.mjs
-index 260d7e20be..daed81bbb7 100644
+index 6c7bb4d07f..89de9252d7 100644
 --- a/ui/build.mjs
 +++ b/ui/build.mjs
-@@ -135,7 +135,7 @@ const RULES = [
+@@ -136,7 +136,7 @@ const RULES = [
      r: /ui\/src\/component_harness\/harness\.html$/,
      f: copyComponentHarnessHtml,
    },
@@ -25,7 +25,7 @@ index 260d7e20be..daed81bbb7 100644
    {r: /ui\/src\/assets\/(data_explorer\/base-page\.json)/, f: copyAssets},
    {r: /ui\/src\/assets\/(data_explorer\/examples\/(.*)[.]json)/, f: copyAssets},
    {r: /ui\/src\/assets\/(data_explorer\/node_info\/(.*)[.]md)/, f: copyAssets},
-@@ -1475,7 +1475,10 @@ function walk(dir, callback, skipRegex) {
+@@ -1492,7 +1492,10 @@ function walk(dir, callback, skipRegex) {
      if (skipRegex !== undefined && skipRegex.test(child)) continue;
      if (stat.isDirectory()) {
        walk(childPath, callback, skipRegex);
@@ -37,31 +37,18 @@ index 260d7e20be..daed81bbb7 100644
        callback(childPath);
      }
    }
-diff --git a/ui/src/core/embedder/embedder.ts b/ui/src/core/embedder/embedder.ts
-index 8deef44734..e8152aabb5 100644
---- a/ui/src/core/embedder/embedder.ts
-+++ b/ui/src/core/embedder/embedder.ts
-@@ -51,6 +51,8 @@ export interface BrandingBadge {
-  * vs a third-party embedding).
-  */
- export interface Embedder {
-+  // Icon asset relative to the serving root. Undefined keeps the Perfetto icon.
-+  readonly favicon?: {readonly src: string; readonly type: string};
-   readonly title?: string;
-   readonly brandLogo?: {readonly src: string; readonly alt: string};
-   readonly homePage?: m.ComponentTypes<{app: App}>;
 diff --git a/ui/src/frontend/index.ts b/ui/src/frontend/index.ts
-index fa0738692e..f55307fa01 100644
+index 3fac6405e1..0c170d829a 100644
 --- a/ui/src/frontend/index.ts
 +++ b/ui/src/frontend/index.ts
 @@ -342,7 +342,9 @@ function main() {
    css.onerror = (err) => cssLoadPromise.reject(err);
    const favicon = document.head.querySelector('#favicon');
    if (favicon instanceof HTMLLinkElement) {
--    favicon.href = assetSrc('assets/favicon.png');
-+    const icon = AppImpl.instance.embedder.favicon;
-+    favicon.href = assetSrc(icon?.src ?? 'assets/favicon.png');
-+    favicon.type = icon?.type ?? 'image/png';
+-    favicon.href = AppImpl.instance.embedder.branding.faviconUrl;
++    const {faviconUrl} = AppImpl.instance.embedder.branding;
++    favicon.href = faviconUrl;
++    favicon.type = faviconUrl.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
    }
    document.body.classList.add('pf-fonts-loading');
    document.head.append(css);

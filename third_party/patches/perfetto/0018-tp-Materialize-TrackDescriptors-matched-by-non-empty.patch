@@ -1,0 +1,446 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Agentprof <agentprof@localhost>
+Date: Fri, 18 Dec 2026 18:02:15 -0800
+Subject: [PATCH 18/21] tp: Materialize TrackDescriptors matched by non-empty
+ tracks at EOF
+
+TrackDescriptors defining well-known dimensions (such as GPU, domain, or
+hardware queue nodes) often organize tracks produced by other data
+sources (`GpuRenderStageEvent`, `GpuCounterEvent`) that associate via
+dimensions rather than `track_uuid`.
+
+At `OnEventsFullyExtracted()`, materialize uninterned `TrackDescriptor`s
+(and their `parent_uuid` ancestors) only when a non-empty track from
+another data source matches their well-known dimensions, keeping idle or
+unused descriptors unmaterialized.
+---
+ .../importers/proto/track_event_module.cc     |   1 +
+ .../importers/proto/track_event_tokenizer.cc  |   8 +-
+ .../importers/proto/track_event_tracker.cc    | 128 +++++++++++++++++-
+ .../importers/proto/track_event_tracker.h     |  16 ++-
+ .../diff_tests/parser/track_event/tests.py    |  99 ++++++++++++++
+ .../diff_tests/stdlib/viz/tests.py            |  66 +++++++++
+ 6 files changed, 314 insertions(+), 4 deletions(-)
+
+diff --git a/src/trace_processor/importers/proto/track_event_module.cc b/src/trace_processor/importers/proto/track_event_module.cc
+index b15abafcf7..85d3128421 100644
+--- a/src/trace_processor/importers/proto/track_event_module.cc
++++ b/src/trace_processor/importers/proto/track_event_module.cc
+@@ -107,6 +107,7 @@ void TrackEventModule::OnFirstPacketOnSequence(uint32_t packet_sequence_id) {
+ 
+ void TrackEventModule::OnEventsFullyExtracted() {
+   parser_.OnEventsFullyExtracted();
++  track_event_tracker_->OnEventsFullyExtracted();
+ }
+ 
+ }  // namespace perfetto::trace_processor
+diff --git a/src/trace_processor/importers/proto/track_event_tokenizer.cc b/src/trace_processor/importers/proto/track_event_tokenizer.cc
+index fe4a91c973..cc2bf798c8 100644
+--- a/src/trace_processor/importers/proto/track_event_tokenizer.cc
++++ b/src/trace_processor/importers/proto/track_event_tokenizer.cc
+@@ -421,9 +421,13 @@ ModuleResult TrackEventTokenizer::TokenizeTrackDescriptorPacket(
+   // Producers re-emit their descriptors (e.g. on every incremental state
+   // clear), so the errors of the dimensions are only recorded for the first
+   // reservation of a uuid.
++  std::optional<uint32_t> packet_sequence_id;
++  if (args.decoder.has_trusted_packet_sequence_id()) {
++    packet_sequence_id = args.decoder.trusted_packet_sequence_id();
++  }
+   auto reserve = [&]() {
+-    if (track_event_tracker_->ReserveDescriptorTrack(track.uuid(),
+-                                                     reservation)) {
++    if (track_event_tracker_->ReserveDescriptorTrack(track.uuid(), reservation,
++                                                     packet_sequence_id)) {
+       for (size_t stat : dimension_errors) {
+         RecordTokenizationErrorWithTrackUuid(stat, track.uuid(), args.packet);
+       }
+diff --git a/src/trace_processor/importers/proto/track_event_tracker.cc b/src/trace_processor/importers/proto/track_event_tracker.cc
+index bee6fab066..8719b4fd99 100644
+--- a/src/trace_processor/importers/proto/track_event_tracker.cc
++++ b/src/trace_processor/importers/proto/track_event_tracker.cc
+@@ -30,6 +30,7 @@
+ 
+ #include "perfetto/base/logging.h"
+ #include "perfetto/ext/base/murmur_hash.h"
++#include "perfetto/ext/base/string_utils.h"
+ #include "src/trace_processor/importers/common/args_tracker.h"
+ #include "src/trace_processor/importers/common/import_logs_tracker.h"
+ #include "src/trace_processor/importers/common/process_track_translation_table.h"
+@@ -44,6 +45,10 @@
+ #include "src/trace_processor/importers/proto/track_event_sequence_state.h"
+ #include "src/trace_processor/storage/stats.h"
+ #include "src/trace_processor/storage/trace_storage.h"
++#include "src/trace_processor/tables/counter_tables_py.h"
++#include "src/trace_processor/tables/metadata_tables_py.h"
++#include "src/trace_processor/tables/slice_tables_py.h"
++#include "src/trace_processor/tables/state_tables_py.h"
+ #include "src/trace_processor/tables/track_tables_py.h"
+ #include "src/trace_processor/types/trace_processor_context.h"
+ #include "src/trace_processor/types/variadic.h"
+@@ -222,7 +227,8 @@ uint64_t TrackEventTracker::DescriptorTrackReservation::HashDimensions(
+ 
+ bool TrackEventTracker::ReserveDescriptorTrack(
+     uint64_t uuid,
+-    const DescriptorTrackReservation& reservation) {
++    const DescriptorTrackReservation& reservation,
++    std::optional<uint32_t> packet_sequence_id) {
+   if (uuid == kDefaultDescriptorTrackUuid && reservation.parent_uuid) {
+     context_->import_logs_tracker->RecordAnalysisLog(
+         stats::track_descriptor_default_track_with_parent,
+@@ -236,6 +242,14 @@ bool TrackEventTracker::ReserveDescriptorTrack(
+   auto [it, inserted] = descriptor_tracks_state_.Insert(uuid, {reservation});
+   if (inserted) {
+     has_dimensions_ |= !reservation.dimensions.empty();
++    bool has_well_known_dimension = std::any_of(
++        reservation.dimensions.begin(), reservation.dimensions.end(),
++        [](const DescriptorTrackReservation::Dimension& d) {
++          return d.arg_key == d.name;
++        });
++    if (has_well_known_dimension) {
++      well_known_dimension_tracks_.push_back({uuid, packet_sequence_id});
++    }
+     return true;
+   }
+   if (!it->reservation.IsForSameTrack(reservation)) {
+@@ -706,6 +720,118 @@ void TrackEventTracker::OnFirstPacketOnSequence(uint32_t packet_sequence_id) {
+   sequences_with_first_packet_.insert(packet_sequence_id);
+ }
+ 
++void TrackEventTracker::OnEventsFullyExtracted() {
++  bool has_uninterned = false;
++  for (const auto& entry : well_known_dimension_tracks_) {
++    State* s = descriptor_tracks_state_.Find(entry.uuid);
++    if (s && s->resolved && !s->track_id_or_factory) {
++      has_uninterned = true;
++      break;
++    }
++  }
++  if (!has_uninterned) {
++    return;
++  }
++
++  const auto& storage = *context_->storage;
++  const auto& tracks = storage.track_table();
++  std::vector<uint32_t> candidate_tracks;
++  for (auto it = tracks.IterateRows(); it; ++it) {
++    if (!it.dimension_arg_set_id()) {
++      continue;
++    }
++    if (base::EndsWith(storage.GetString(it.type()).c_str(), "_track_event")) {
++      continue;
++    }
++    candidate_tracks.push_back(it.id().value);
++  }
++  if (candidate_tracks.empty()) {
++    return;
++  }
++
++  std::vector<bool> track_has_events(tracks.row_count(), false);
++  for (auto it = storage.slice_table().IterateRows(); it; ++it) {
++    if (it.track_id().value < track_has_events.size()) {
++      track_has_events[it.track_id().value] = true;
++    }
++  }
++  for (auto it = storage.counter_table().IterateRows(); it; ++it) {
++    if (it.track_id().value < track_has_events.size()) {
++      track_has_events[it.track_id().value] = true;
++    }
++  }
++  for (auto it = storage.state_table().IterateRows(); it; ++it) {
++    if (it.track_id().value < track_has_events.size()) {
++      track_has_events[it.track_id().value] = true;
++    }
++  }
++
++  std::unordered_set<uint32_t> seen_arg_sets;
++  std::vector<DimensionVec> active_dim_sets;
++  const auto& args = storage.arg_table();
++  for (uint32_t track_row : candidate_tracks) {
++    if (!track_has_events[track_row]) {
++      continue;
++    }
++    uint32_t arg_set_id = *tracks[track_row].dimension_arg_set_id();
++    if (!seen_arg_sets.insert(arg_set_id).second) {
++      continue;
++    }
++    DimensionVec dims;
++    for (uint32_t r = arg_set_id;
++         r < args.row_count() && args[r].arg_set_id() == arg_set_id; ++r) {
++      auto rr = args[r];
++      DescriptorTrackReservation::Dimension d;
++      d.name = rr.key();
++      d.arg_key = rr.key();
++      Variadic::Type type = *storage.GetVariadicTypeForId(rr.value_type());
++      if (type == Variadic::kInt || type == Variadic::kUint) {
++        d.int_value = rr.int_value();
++      } else if (type == Variadic::kString) {
++        d.string_value = rr.string_value();
++      } else {
++        continue;
++      }
++      dims.push_back(d);
++    }
++    active_dim_sets.push_back(std::move(dims));
++  }
++  if (active_dim_sets.empty()) {
++    return;
++  }
++
++  auto is_well_known_subset = [](const DimensionVec& required,
++                                 const DimensionVec& active) {
++    return std::all_of(required.begin(), required.end(), [&](const auto& req) {
++      if (req.arg_key != req.name) {
++        return true;
++      }
++      return std::any_of(active.begin(), active.end(), [&](const auto& act) {
++        return act.name == req.name && act.int_value == req.int_value &&
++               act.string_value == req.string_value;
++      });
++    });
++  };
++
++  for (const auto& entry : well_known_dimension_tracks_) {
++    State* s = descriptor_tracks_state_.Find(entry.uuid);
++    if (!s || !s->resolved || s->track_id_or_factory) {
++      continue;
++    }
++    const DimensionVec& resolved_dims = ResolveDimensions(entry.uuid);
++    bool matches = std::any_of(
++        active_dim_sets.begin(), active_dim_sets.end(),
++        [&](const DimensionVec& active) {
++          return is_well_known_subset(s->reservation.dimensions, active) &&
++                 is_well_known_subset(resolved_dims, active);
++        });
++    if (matches) {
++      InternDescriptorTrackForParent(entry.uuid, kNullStringId,
++                                     entry.packet_sequence_id);
++    }
++  }
++}
++
+ void TrackEventTracker::AddTrackArgs(
+     uint64_t uuid,
+     std::optional<uint32_t> packet_sequence_id,
+diff --git a/src/trace_processor/importers/proto/track_event_tracker.h b/src/trace_processor/importers/proto/track_event_tracker.h
+index 1d6adb52ea..4da9411c61 100644
+--- a/src/trace_processor/importers/proto/track_event_tracker.h
++++ b/src/trace_processor/importers/proto/track_event_tracker.h
+@@ -248,7 +248,10 @@ class TrackEventTracker {
+   // reservation for the same |uuid| already exists, verifies that the present
+   // reservation matches the new one. Returns whether this is the first
+   // reservation for |uuid|.
+-  bool ReserveDescriptorTrack(uint64_t uuid, const DescriptorTrackReservation&);
++  bool ReserveDescriptorTrack(
++      uint64_t uuid,
++      const DescriptorTrackReservation&,
++      std::optional<uint32_t> packet_sequence_id = std::nullopt);
+ 
+   // Resolves a descriptor track UUID to a `ResolvedDescriptorTrack` object.
+   // This object contains information about the track's scope (global, process,
+@@ -387,6 +390,11 @@ class TrackEventTracker {
+ 
+   void OnFirstPacketOnSequence(uint32_t packet_sequence_id);
+ 
++  // Materializes reserved TrackDescriptors (along with their parent_uuid
++  // ancestors) whose well-known dimensions match a non-empty track from another
++  // data source.
++  void OnEventsFullyExtracted();
++
+   std::optional<int64_t> range_of_interest_start_us() const {
+     return range_of_interest_start_us_;
+   }
+@@ -483,7 +491,13 @@ class TrackEventTracker {
+   // Helper to record analysis errors with track_uuid arg
+   void RecordTrackError(size_t stat_key, uint64_t track_uuid);
+ 
++  struct WellKnownDimensionTrack {
++    uint64_t uuid;
++    std::optional<uint32_t> packet_sequence_id;
++  };
++
+   base::FlatHashMap<uint64_t /* uuid */, State> descriptor_tracks_state_;
++  std::vector<WellKnownDimensionTrack> well_known_dimension_tracks_;
+ 
+   // Stores the descriptor uuid used for the primary process/thread track
+   // for the given upid / utid. Used for pid/tid reuse detection.
+diff --git a/test/trace_processor/diff_tests/parser/track_event/tests.py b/test/trace_processor/diff_tests/parser/track_event/tests.py
+index 3b7beb710b..e3ef381a5c 100644
+--- a/test/trace_processor/diff_tests/parser/track_event/tests.py
++++ b/test/trace_processor/diff_tests/parser/track_event/tests.py
+@@ -3417,3 +3417,102 @@ class TrackEvent(TestSuite):
+         "ParentA",10000,"ParentB",60000
+         "ParentB",60000,"ParentC",200000
+         """))
++
++  # TrackDescriptors with well-known dimensions (and their parent_uuid
++  # ancestors) materialize when another data source's track with matching
++  # dimensions has events, while idle queues/domains/GPUs and plain unused
++  # descriptors stay unmaterialized.
++  def test_track_event_gpu_descriptor_materialized_by_gpu_events(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet { trusted_packet_sequence_id: 1 timestamp: 0 incremental_state_cleared: true
++          track_descriptor { uuid: 1 name: "NVIDIA H100"
++            dimensions { name: "rank" int_value: 0 }
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 2 parent_uuid: 1 name: "Channels" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 3 parent_uuid: 2 name: "Channel #0"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { hw_queue_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 4 parent_uuid: 2 name: "Idle channel"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { hw_queue_id: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 5 parent_uuid: 1 name: "Idle group" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 6 parent_uuid: 5 name: "Idle group channel"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { hw_queue_id: 2 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 7 parent_uuid: 1 name: "SM #2"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_domain_id: 2 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 8 parent_uuid: 1 name: "Idle SM #3"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_domain_id: 3 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 9 parent_uuid: 1 name: "Unused plain" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 10 name: "Idle GPU 1"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 11 parent_uuid: 9999 name: "Broken parent"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 2 sequence_flags: 1
++          interned_data {
++            gpu_specifications { iid: 1 hw_queue_id: 0 name: "hw queue 0" }
++            gpu_specifications { iid: 2 name: "kernel" category: COMPUTE }
++            gpu_counter_descriptors {
++              iid: 1 gpu_id: 0 gpu_domain_id: 2
++              counter_descriptor { specs { counter_id: 1 name: "Power" } }
++            }
++            gpu_counter_descriptors {
++              iid: 2 gpu_id: 0 gpu_domain_id: 3
++              counter_descriptor { specs { counter_id: 1 name: "Power" } }
++            }
++          } }
++        packet { trusted_packet_sequence_id: 2 sequence_flags: 2 timestamp: 50
++          gpu_render_stage_event {
++            event_id: 1 duration: 10 gpu_id: 0 hw_queue_iid: 1 stage_iid: 2 } }
++        packet { trusted_packet_sequence_id: 2 timestamp: 60
++          gpu_counter_event { counter_descriptor_iid: 1
++            counters { counter_id: 1 int_value: 42 } } }
++        """),
++        query="""
++        SELECT
++          t.name,
++          p.name AS parent_name,
++          extract_arg(t.dimension_arg_set_id, 'gpu') AS gpu,
++          extract_arg(t.dimension_arg_set_id, 'gpu_domain') AS gpu_domain,
++          extract_arg(t.dimension_arg_set_id, 'gpu_hw_queue') AS gpu_hw_queue,
++          extract_arg(t.dimension_arg_set_id, 'custom_dimension.rank') AS rank,
++          (SELECT value FROM stats WHERE name = 'track_hierarchy_missing_uuid') AS missing_uuid
++        FROM track AS t
++        LEFT JOIN track AS p ON p.id = t.parent_id
++        WHERE t.type GLOB '*_track_event'
++        ORDER BY t.name;
++        """,
++        out=Csv("""
++        "name","parent_name","gpu","gpu_domain","gpu_hw_queue","rank","missing_uuid"
++        "Channel #0","Channels",0,"[NULL]",0,0,1
++        "Channels","NVIDIA H100",0,"[NULL]","[NULL]",0,1
++        "NVIDIA H100","[NULL]",0,"[NULL]","[NULL]",0,1
++        "SM #2","NVIDIA H100",0,2,"[NULL]",0,1
++        """))
++
++  # GpuTrackDescriptors stay unmaterialized when no events occur in the trace.
++  def test_track_event_gpu_descriptor_without_any_events(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet { trusted_packet_sequence_id: 1 timestamp: 0 incremental_state_cleared: true
++          track_descriptor { uuid: 1 name: "NVIDIA H100"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 2 parent_uuid: 1 name: "Channels" } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 3 parent_uuid: 2 name: "Channel #0"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { hw_queue_id: 0 } } }
++        """),
++        query="SELECT count(*) AS cnt FROM track;",
++        out=Csv("""
++        "cnt"
++        0
++        """))
+diff --git a/test/trace_processor/diff_tests/stdlib/viz/tests.py b/test/trace_processor/diff_tests/stdlib/viz/tests.py
+index 553a67f4c3..abaecc0a42 100644
+--- a/test/trace_processor/diff_tests/stdlib/viz/tests.py
++++ b/test/trace_processor/diff_tests/stdlib/viz/tests.py
+@@ -665,3 +665,69 @@ class Viz(TestSuite):
+           "C","Track C's description"
+         """),
+     )
++
++  def test_track_event_gpu_hierarchy_summary_with_gpu_events(self):
++    return DiffTestBlueprint(
++        trace=TextProto(r"""
++        packet { trusted_packet_sequence_id: 1 timestamp: 0 incremental_state_cleared: true
++          track_descriptor { uuid: 1 name: "NVIDIA H100"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 2 parent_uuid: 1 name: "Channels"
++            child_ordering: EXPLICIT } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 3 parent_uuid: 2 name: "Channel #1"
++            sibling_order_rank: 20
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { hw_queue_id: 1 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 4 parent_uuid: 2 name: "Channel #0"
++            sibling_order_rank: 10
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { hw_queue_id: 0 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 5 parent_uuid: 2 name: "Channel #2 (idle)"
++            sibling_order_rank: 30
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { hw_queue_id: 2 } } }
++        packet { trusted_packet_sequence_id: 1 timestamp: 0
++          track_descriptor { uuid: 6 parent_uuid: 1 name: "SM #0"
++            [perfetto.protos.GpuTrackDescriptorExtension.gpu_track] { gpu_domain_id: 0 } } }
++        packet { trusted_packet_sequence_id: 2 sequence_flags: 1
++          interned_data {
++            gpu_specifications { iid: 1 hw_queue_id: 0 name: "hw queue 0" }
++            gpu_specifications { iid: 2 hw_queue_id: 1 name: "hw queue 1" }
++            gpu_specifications { iid: 3 name: "kernel" category: COMPUTE }
++            gpu_counter_descriptors {
++              iid: 1 gpu_id: 0 gpu_domain_id: 0
++              counter_descriptor { specs { counter_id: 1 name: "Power" } }
++            }
++          } }
++        packet { trusted_packet_sequence_id: 2 sequence_flags: 2 timestamp: 50
++          gpu_render_stage_event {
++            event_id: 1 duration: 10 gpu_id: 0 hw_queue_iid: 1 stage_iid: 3 } }
++        packet { trusted_packet_sequence_id: 2 timestamp: 60
++          gpu_render_stage_event {
++            event_id: 2 duration: 10 gpu_id: 0 hw_queue_iid: 2 stage_iid: 3 } }
++        packet { trusted_packet_sequence_id: 2 timestamp: 70
++          gpu_counter_event { counter_descriptor_iid: 1
++            counters { counter_id: 1 int_value: 10 } } }
++        """),
++        query="""
++        INCLUDE PERFETTO MODULE viz.summary.track_event;
++        SELECT
++          g.name,
++          p.name AS parent_name,
++          g.has_data,
++          g.has_children,
++          g.order_id
++        FROM _track_event_tracks_ordered_groups AS g
++        LEFT JOIN track AS p ON p.id = g.parent_id
++        ORDER BY g.name;
++        """,
++        out=Csv("""
++          "name","parent_name","has_data","has_children","order_id"
++          "Channel #0","Channels",0,0,1
++          "Channel #1","Channels",0,0,2
++          "Channels","NVIDIA H100",0,1,1
++          "NVIDIA H100","[NULL]",0,1,1
++          "SM #0","NVIDIA H100",0,0,2
++        """),
++    )
