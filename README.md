@@ -38,15 +38,15 @@ context, improve cache reuse, or optimize a kernel.
 
 ### Follow a model response to the GPU
 
-In the [UI](https://ui.agentprof.dev/), choose **More options → Open end-to-end
-inference example**. This [Pi session running Muse Glimmer 1.5 on
-SGLang](examples/glimmer/README.md) links seven agent responses to seven
-prefill steps and 14 decode steps. The same archive includes GPU power,
-temperature, and utilization tracks.
+In the [UI](https://ui.agentprof.dev/), choose **Open end-to-end inference
+example** on the front page. This [Pi session running Muse Glimmer 1.5 on
+SGLang](examples/glimmer/README.md) links five agent responses to five
+prefill steps and 10 decode steps. The same archive includes GPU power,
+temperature, and utilization tracks, and the prompt, tool output and replies.
 
 On **Summary**, choose **Explore in Turns** next to **SGLang inference**.
 Expand the turn and the first **Model response** marked **SGLang · 3 steps**.
-Open **Prefill (EXTEND) #1357**, then expand a stage and operation to see the
+Open **Prefill (EXTEND) #1817**, then expand a stage and operation to see the
 kernels it launched across all layers. Select **Inference → Overview** to
 compare how summed GPU kernel time is distributed across prefill and decode.
 
@@ -270,13 +270,16 @@ implementation and test workers concurrently, then a reviewer. All four sessions
 are included, with parent/child identifiers and individual usage counters. Reloading reopens the bundled
 recordings, so you can iterate on the UI without uploading files each time.
 
-The front page offers an example for the selected harness: **Open Claude Code
-example** shows a [recorded coding task](examples/claude-coding/README.md), and
+The front page offers examples for the selected harness. It starts with Pi and
+**Open end-to-end inference example**, a [coding task served by
+SGLang](examples/glimmer/README.md) with the prompt, tool output, replies and GPU
+kernels in one recording. **Open Claude Code example** shows a
+[recorded coding task](examples/claude-coding/README.md), and
 **Open Codex example** shows a [coding task with scripted tools](examples/codex-coding/README.md).
-Each fixes interval calculations and adds regression tests. All examples remain
+Each of those two fixes interval calculations and adds regression tests. All examples remain
 available from the top bar's **More options** menu.
 
-Select Pi and choose **Open Pi vs Claude Code example** to compare the same coding task with
+With Pi selected, choose **Open Pi vs Claude Code example** to compare the same coding task with
 Pi codemode and Claude Code. This showcase pairs the fastest correct Pi codemode
 run from three trials with Claude Code from the same round. Both use Haiku 4.5
 with thinking off and passed independent correctness checks.

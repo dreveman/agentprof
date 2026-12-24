@@ -186,16 +186,16 @@ try {
   });
   await page.screenshot({path: 'artifacts/screenshots/agentprof-home-narrow.png'});
   const recordingAgent = page.getByRole('group', {name: 'Recording agent'});
-  assert.deepEqual(await recordingAgent.getByRole('button').allTextContents(), ['Claude Code', 'Codex', 'Muse Code', 'Pi']);
-  assert.equal(await recordingAgent.getByRole('button', {name: 'Claude Code', exact: true}).getAttribute('aria-pressed'), 'true');
-  assert.deepEqual(await page.locator('.ap-home__example-title').allTextContents(), ['Open Claude Code example']);
-  await recordingAgent.getByRole('button', {name: 'Pi', exact: true}).click();
+  assert.deepEqual(await recordingAgent.getByRole('button').allTextContents(), ['Pi', 'Claude Code', 'Codex', 'Muse Code']);
+  assert.equal(await recordingAgent.getByRole('button', {name: 'Pi', exact: true}).getAttribute('aria-pressed'), 'true');
   await page.getByText('pi --tracing', {exact: true}).waitFor();
-  assert.deepEqual(await page.locator('.ap-home__example-title').allTextContents(), ['Open Pi vs Claude Code example']);
+  assert.deepEqual(await page.locator('.ap-home__example-title').allTextContents(),
+    ['Open end-to-end inference example', 'Open Pi vs Claude Code example']);
   await recordingAgent.getByRole('button', {name: 'Claude Code', exact: true}).click();
   await page.getByText('claude plugin install agentprof@agentprof', {exact: true}).waitFor();
   assert.equal(await recordingAgent.getByRole('button', {name: 'Claude Code', exact: true}).getAttribute('aria-pressed'), 'true');
   assert.equal(await recordingAgent.getByRole('button', {name: 'Pi', exact: true}).getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(await page.locator('.ap-home__example-title').allTextContents(), ['Open Claude Code example']);
   const recordStep = page.locator('.ap-home__step').filter({has: page.getByRole('heading', {name: 'Record your agent', exact: true})});
   assert.match(await recordStep.innerText(), /Start Claude normally/);
   assert.equal(await recordStep.locator('code').first().innerText(), 'claude');
@@ -1277,6 +1277,7 @@ try {
   await iosPage.getByRole('heading', {name: 'Open agent recordings', exact: true}).waitFor();
   assert.equal(await iosPage.locator('.ap-home__shortcuts').count(), 0, 'Touch/iOS hides desktop shortcuts');
   assert.equal(await iosPage.locator('.ap-home__example').count(), 7, 'iOS home lists all bundled examples directly');
+  assert.equal(await iosPage.locator('.ap-home__example-title').first().textContent(), 'Open end-to-end inference example');
   assert.equal(await iosPage.locator('details.ap-home__cli-details').evaluate(el => el.open), false);
   await iosPage.locator('.ap-home__recent-open').first().click();
   assert.deepEqual(await iosPage.evaluate(() => window.__iosState.openedRecent), ['ios-1']);
@@ -1410,7 +1411,7 @@ try {
   await page.locator('.pf-pytorch-overview__actions').getByRole('button', {name: 'Close timeline'}).click();
   await page.waitForURL(/#!\/pytorch/);
 
-  // The Glimmer example opens three recordings and preloads seven responses.
+  // The Glimmer example opens three recordings and preloads five responses.
   page.setDefaultTimeout(120_000);
   await more();
   await page.getByRole('button', {name: 'Open end-to-end inference example'}).click();
@@ -1431,7 +1432,7 @@ try {
   const profileSummary = page.locator('.ap-card').filter({has: page.getByRole('heading',
     {name: 'What happened in this profile?', exact: true})});
   const inferenceSummary = profileSummary.getByRole('region', {name: 'SGLang inference'});
-  await inferenceSummary.getByText('7 matched responses · 21 recorded steps').waitFor();
+  await inferenceSummary.getByText('5 matched responses · 15 recorded steps').waitFor();
   const agentTimings = page.locator('.ap-profile-load-timings');
   await agentTimings.locator('summary').first().click();
   await agentTimings.getByRole('heading', {name: 'Profile query timings'}).waitFor();
@@ -1481,9 +1482,9 @@ try {
   assert.equal(inferenceHeadings[acceleration + 1], 'How was GPU work distributed across inference stages?');
   await page.getByRole('button', {name: 'Explore steps'}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/steps/);
-  await page.getByRole('button', {name: 'Prefill (EXTEND) #1357'}).waitFor();
+  await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 10);
-  await page.locator('.ap-engine-analysis').getByText('1–10 of 21').waitFor();
+  await page.locator('.ap-engine-analysis').getByText('1–10 of 15').waitFor();
   await inferenceTabs.getByText('Functions', {exact: true}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/functions/);
   await page.getByRole('heading', {name: 'Recorded functions', exact: true}).waitFor();
@@ -1497,22 +1498,27 @@ try {
   const models = page.getByRole('button', {name: 'Model response, SGLang · 3 steps', exact: true});
   const model = models.first();
   await model.waitFor();
-  assert.equal(await models.count(), 7);
+  assert.equal(await models.count(), 5);
   assert.equal(await model.getAttribute('aria-expanded'), 'false');
   const responseRow = page.locator('.ap-turn-event[data-row-action]').filter({has: models}).first();
   const inferencePreview = responseRow.locator('.ap-response-inference');
   const engineBadge = responseRow.locator('.ap-response-actions .ap-response-engine');
   await engineBadge.locator('[data-vendor="nvidia"] svg').waitFor();
   await inferencePreview.getByText('1 prefill · 2 decode', {exact: true}).waitFor();
-  await inferencePreview.getByText('Server: 1,803 in / 85 out', {exact: true}).waitFor();
+  await inferencePreview.getByText('Server: 1,784 in / 221 out', {exact: true}).waitFor();
+  // The prompt and the model's replies are part of the recording.
+  await page.getByText(/^Fix lru\.py so test_lru\.py passes\./).waitFor();
+  assert.deepEqual((await page.locator('.ap-turn-reply-excerpt').allTextContents()).map(text => text.slice(0, 16)),
+    ['Fixing your LRU ', 'Found three bugs', 'Fixed `lru.py` ('], 'Responses that only call tools show no reply');
   await checkDisclosure(responseRow);
   await responseRow.getByText('SGLang · 3 steps', {exact: true}).click();
+  await page.locator('.ap-turn-reply').getByText(/diagnosing why the tests fail/).waitFor();
   await page.getByRole('button', {name: 'Model response, SGLang · 3 steps', expanded: true}).waitFor();
   await page.getByRole('button', {name: 'Explore inference for this response'}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/steps/);
   const responseFilter = page.locator('.ap-engine-analysis select');
   assert.notEqual(await responseFilter.inputValue(), '');
-  await page.getByRole('button', {name: 'Prefill (EXTEND) #1357'}).waitFor();
+  await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 3);
   await hybridTabs.getByText('Turns', {exact: true}).click();
   await page.getByRole('button', {name: /^Expand turn /}).first().click();
@@ -1520,10 +1526,10 @@ try {
   await page.locator('.ap-inference-metric').filter({hasText: 'Matched by'}).getByText('Request ID', {exact: true}).waitFor();
   assert.equal(await page.locator('.ap-inference-step').count(), 3);
   const step = page.locator('.ap-inference-step').first();
-  const prefill = step.getByRole('button', {name: 'Prefill (EXTEND) #1357', exact: true});
+  const prefill = step.getByRole('button', {name: 'Prefill (EXTEND) #1817', exact: true});
   await checkDisclosure(step.locator('.ap-inference-summary').first());
   await prefill.click();
-  await step.getByRole('button', {name: 'Prefill (EXTEND) #1357', expanded: true}).waitFor();
+  await step.getByRole('button', {name: 'Prefill (EXTEND) #1817', expanded: true}).waitFor();
   assert.equal(await step.getByRole('button', {name: /Stage breakdown|linked kernels/}).count(), 0);
   const measured = step.locator('.ap-stage-section').first();
   await measured.getByText('Measured batch work', {exact: true}).waitFor();
@@ -1564,14 +1570,14 @@ try {
   await instance.locator('td').nth(2).click();
   await measured.getByRole('button', {name: 'Open CPU launch in timeline'}).waitFor();
   const decode = page.locator('.ap-inference-step').nth(1);
-  const decodeButton = decode.getByRole('button', {name: 'DECODE #1358', exact: true});
+  const decodeButton = decode.getByRole('button', {name: 'DECODE #1818', exact: true});
   await decodeButton.click();
   await decode.getByText('Attention', {exact: true}).click();
   await decode.getByText('radix_attention', {exact: true}).click();
   await decode.locator('.pf-pytorch-kernel-row').nth(3).waitFor();
   assert.equal(await decode.locator('.pf-pytorch-kernel-row').count(), 4);
   await decodeButton.click();
-  await decode.getByRole('button', {name: 'DECODE #1358', expanded: false}).waitFor();
+  await decode.getByRole('button', {name: 'DECODE #1818', expanded: false}).waitFor();
   const kernelId = Number(await instance.getAttribute('data-slice-id'));
   await instance.locator('.pf-pytorch-timeline-link').click();
   await page.waitForFunction(id => {

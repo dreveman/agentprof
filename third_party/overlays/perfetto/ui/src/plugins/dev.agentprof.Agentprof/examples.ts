@@ -1,8 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
-export type RecordingAgent = 'claude' | 'codex' | 'muse' | 'pi';
+export type RecordingAgent = 'pi' | 'claude' | 'codex' | 'muse';
 
 export const EXAMPLES = {
+  endToEnd: {
+    routeId: 'glimmer',
+    commandId: 'dev.agentprof.Agentprof.OpenEndToEndExample',
+    title: 'Open end-to-end inference example',
+    traceName: 'glimmer-all-traces',
+    description: 'Coding task fixing an LRU cache. Follow the prompt and each response through SGLang prefill and decode to GPU kernels.',
+    metadata: 'Pi · Muse Glimmer 1.5 · High effort · SGLang · NVIDIA H100 · 1 session',
+    icon: 'account_tree',
+  },
+  comparison: {
+    routeId: 'comparison',
+    commandId: 'dev.agentprof.Agentprof.OpenComparisonExample',
+    title: 'Open Pi vs Claude Code example',
+    traceName: 'pi-vs-claude-code',
+    description: 'Coding task run with Pi codemode and Claude Code using the same prompt and model.',
+    metadata: 'Pi and Claude Code · Anthropic Haiku 4.5 · Thinking off · 2 sessions',
+    icon: 'compare_arrows',
+  },
   claude: {
     routeId: 'claude',
     commandId: 'dev.agentprof.Agentprof.OpenClaudeExample',
@@ -27,24 +45,6 @@ export const EXAMPLES = {
     description: 'Coding task fixing interval calculations, adding regression tests, and checking the results.',
     metadata: 'Muse Code · Meta Muse Spark 1.3 Contributor · Low effort · 3 sessions', icon: 'smart_toy',
   },
-  comparison: {
-    routeId: 'comparison',
-    commandId: 'dev.agentprof.Agentprof.OpenComparisonExample',
-    title: 'Open Pi vs Claude Code example',
-    traceName: 'pi-vs-claude-code',
-    description: 'Coding task run with Pi codemode and Claude Code using the same prompt and model.',
-    metadata: 'Pi and Claude Code · Anthropic Haiku 4.5 · Thinking off · 2 sessions',
-    icon: 'compare_arrows',
-  },
-  endToEnd: {
-    routeId: 'glimmer',
-    commandId: 'dev.agentprof.Agentprof.OpenEndToEndExample',
-    title: 'Open end-to-end inference example',
-    traceName: 'glimmer-all-traces',
-    description: 'Follow Pi responses through SGLang prefill and decode to GPU kernels, alongside device telemetry.',
-    metadata: 'Pi · Muse Glimmer 1.5 · SGLang · NVIDIA H100',
-    icon: 'account_tree',
-  },
   inference: {
     routeId: 'sglang',
     commandId: 'dev.agentprof.Agentprof.OpenInferenceExample',
@@ -65,6 +65,6 @@ export const EXAMPLES = {
   },
 } as const;
 
-export function exampleForAgent(agent: RecordingAgent) {
-  return EXAMPLES[agent === 'pi' ? 'comparison' : agent];
+export function examplesForAgent(agent: RecordingAgent) {
+  return agent === 'pi' ? [EXAMPLES.endToEnd, EXAMPLES.comparison] : [EXAMPLES[agent]];
 }

@@ -1,16 +1,23 @@
 # Pi → Muse Glimmer 1.5 → SGLang and GPU telemetry
 
-Choose **More options → Open end-to-end inference example**, or open
+Choose **Open end-to-end inference example** on the front page, or open
 [glimmer-all-traces.tar](glimmer-all-traces.tar) in Agent Profiler.
 
+Pi fixes three bugs in a small [LRU cache](input/lru.py) until its
+[tests](input/test_lru.py) pass, then explains them. The [prompt](prompt.txt), tool
+arguments, tool output and the model's replies are recorded, so each step of the
+task can be read next to the inference work that produced it. The task files here
+add a license header to the ones Pi worked on.
+
 1. On **Summary**, find **SGLang inference**. The Pi capture has one turn with
-   seven responses matched by request ID to 21 server steps: seven prefill
-   steps (`EXTEND`) and 14 decode steps. Only the first three steps of each
+   five responses matched by request ID to 15 server steps: five prefill
+   steps (`EXTEND`) and 10 decode steps. Only the first three steps of each
    response were recorded.
-2. Choose **Explore in Turns**, expand the turn, then expand the first
-   **Model response** marked **SGLang · 3 steps**. Open **Prefill (EXTEND) #1357**
+2. Choose **Explore in Turns** and expand the turn to see the prompt, tool calls
+   and replies. Expand the first **Model response** marked **SGLang · 3 steps**
+   for its full reply and server steps. Open **Prefill (EXTEND) #1817**
    and expand a stage and operation to see the recorded GPU kernels.
-   Compare with **DECODE #1358**, or choose **Explore inference for this response**
+   Compare with **DECODE #1818**, or choose **Explore inference for this response**
    to filter **Inference → Steps** to just that request.
 3. In **Inference → Overview**, compare the distribution of summed GPU work in
    prefill and decode across the whole profile. These durations add up individual
@@ -22,6 +29,11 @@ Choose **More options → Open end-to-end inference example**, or open
 
 The TAR contains three recordings: `pi-agent.pftrace`, `sglang-kineto.pftrace`,
 and `gpu-probes.pftrace`. The SGLang recording stores its packets with Zstandard
-compression, which Perfetto decompresses on import, so the archive is 3.3 MiB
-instead of 22 MiB uncompressed. Each member keeps its original packets and clock
+compression, which Perfetto decompresses on import, so the archive is 2.4 MiB
+instead of 16 MiB uncompressed. Each member keeps its original packets and clock
 metadata. The [manifest](recording.json) records the SHA-256 of each member.
+
+Pi recorded with `AGENTPROF_TOOL_OUTPUT_CHARS=4096` and
+`AGENTPROF_RESPONSE_TEXT_CHARS=4096`. The model's reasoning is not recorded.
+Host details and the user name in a directory listing were replaced in the
+published files.
