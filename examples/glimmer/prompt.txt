@@ -1,0 +1,1 @@
+Fix lru.py so test_lru.py passes. Do not change the tests. Run python3 test_lru.py, then explain each bug and the complexity of your solution.

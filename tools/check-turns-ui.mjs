@@ -259,10 +259,10 @@ async function main() {
     page.on('console', message => {if (message.text().startsWith('Turns stress')) console.log(message.text());});
     await page.goto(url + '/?testing=1');
     await page.locator('.ap-home').waitFor();
-    for (const agent of ['Claude Code', 'Codex', 'Muse Code', 'Pi']) {
+    for (const agent of ['Pi', 'Claude Code', 'Codex', 'Muse Code']) {
       console.log('Checking Turns:', agent);
       await page.getByRole('group', {name: 'Recording agent'}).getByRole('button', {name: agent, exact: true}).click();
-      await page.locator('.ap-home__example').click();
+      await page.locator('.ap-home__example').first().click();
       // The summary can render before the initial example navigation finishes.
       await page.waitForURL(/#!\/agentprof\?.*agentprof_example=/);
       await page.locator('.ap-session-summary tbody tr').first().waitFor({timeout: 60000});

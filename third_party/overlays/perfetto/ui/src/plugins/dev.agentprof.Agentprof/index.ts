@@ -96,11 +96,11 @@ export default class implements PerfettoPlugin {
       app.navigate(exampleHref(route, id));
     };
     const examples = [
+      {...EXAMPLES.endToEnd, base64: GLIMMER_EXAMPLE_TRACE_BASE64},
+      {...EXAMPLES.comparison, base64: COMPARISON_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.claude, base64: CLAUDE_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.codex, base64: CODEX_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.muse, base64: MUSE_EXAMPLE_TRACE_BASE64},
-      {...EXAMPLES.comparison, base64: COMPARISON_EXAMPLE_TRACE_BASE64},
-      {...EXAMPLES.endToEnd, base64: GLIMMER_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.inference, base64: SGLANG_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.workflow, base64: EXAMPLE_TRACE_BASE64},
     ];

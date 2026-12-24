@@ -22,7 +22,7 @@ import {
 } from './agentprof_open_trace';
 import {
   EXAMPLES,
-  exampleForAgent,
+  examplesForAgent,
   type RecordingAgent,
 } from '../../plugins/dev.agentprof.Agentprof/examples';
 import {resolveActiveOverview} from './agentprof_topbar';
@@ -170,7 +170,7 @@ export interface HomePageAttrs {
 }
 
 export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
-  private agent: RecordingAgent = 'claude';
+  private agent: RecordingAgent = 'pi';
   private recentTraces: ReadonlyArray<RecentTraceItem> = [];
   private recentExpanded = false;
   private loadingRecentId?: string;
@@ -299,7 +299,7 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
       m(
         '.ap-home__agents',
         {role: 'group', 'aria-label': 'Recording agent'},
-        (['claude', 'codex', 'muse', 'pi'] as const).map((agent) =>
+        (['pi', 'claude', 'codex', 'muse'] as const).map((agent) =>
           m(Button, {
             label:
               agent === 'pi'
@@ -531,7 +531,7 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
       );
     const examples = ios
       ? Object.values(EXAMPLES)
-      : [exampleForAgent(this.agent)];
+      : examplesForAgent(this.agent);
     return m(
       'main.ap-home',
       m(
