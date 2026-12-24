@@ -191,8 +191,15 @@ try {
   await page.getByText('pi --tracing', {exact: true}).waitFor();
   assert.deepEqual(await page.locator('.ap-home__example-title').allTextContents(),
     ['Open end-to-end inference example', 'Open Pi vs Claude Code example']);
+  // Tabs carry their harness logo; examples show who was recorded and the GPU vendor.
+  const logos = scope => scope.locator('[data-harness], [data-vendor]').evaluateAll(icons => icons
+    .map(icon => icon.querySelector('svg') && (icon.dataset.harness ?? icon.dataset.vendor)));
+  assert.deepEqual(await logos(recordingAgent), ['pi', 'claude', 'codex', 'muse']);
+  assert.deepEqual(await logos(page.locator('.ap-home__example').nth(0)), ['pi', 'nvidia']);
+  assert.deepEqual(await logos(page.locator('.ap-home__example').nth(1)), ['pi', 'claude']);
   await recordingAgent.getByRole('button', {name: 'Claude Code', exact: true}).click();
   await page.getByText('claude plugin install agentprof@agentprof', {exact: true}).waitFor();
+  assert.deepEqual(await logos(page.locator('.ap-home__example')), ['claude']);
   assert.equal(await recordingAgent.getByRole('button', {name: 'Claude Code', exact: true}).getAttribute('aria-pressed'), 'true');
   assert.equal(await recordingAgent.getByRole('button', {name: 'Pi', exact: true}).getAttribute('aria-pressed'), 'false');
   assert.deepEqual(await page.locator('.ap-home__example-title').allTextContents(), ['Open Claude Code example']);
