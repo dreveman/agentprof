@@ -146,7 +146,7 @@ All event timestamps use `CLOCK_BOOTTIME` (never wall-clock `REALTIME`), while
 The mapping is refreshed every 60 seconds. On Linux without suspend, boot time
 tracks nanosecond `process.hrtime.bigint()`; after suspend it reads fractional
 boot time from `/proc/uptime`. Separately recorded traces can be opened together
-with Agent Profiler's **Open trace file** in the top bar or packaged as a
+with **Open recordings** on Agent Profiler's front page or packaged as a
 multi-trace TAR. Cross-machine alignment uses the `REALTIME` snapshots and
 depends on the hosts' clock synchronization.
 

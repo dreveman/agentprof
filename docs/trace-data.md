@@ -502,7 +502,8 @@ Trace Processor's `REALTIME` rendezvous. Both native Trace Processor and the
 browser merge path are tested; a synthetic cross-machine test uses unrelated
 `BOOTTIME` epochs and verifies the expected real-time offsets.
 
-Use **Open trace file** in the top bar in Agent Profiler and open the shared-timeline
+Use **Open recordings** on the front page of Agent Profiler, or **More options →
+Open trace files**, and open the shared-timeline
 merge (the upstream modal calls this **At the same time**). Automatic alignment
 uses the recorded clocks. Sessions captured at different times retain those offsets;
 comparison metrics include each capture's subagents, without normalizing to a common start time. The

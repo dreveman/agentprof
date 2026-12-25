@@ -6,7 +6,7 @@ recorded user interactions; expand a turn for a simplified model/tool timeline.
 **Tools** and **Sessions** provide detail tables. Select an operation to reveal it
 in the timeline; **Open timeline** opens the default workspace, where grouped
 agent tracks appear alongside native inference, GPU, and system tracks. The command palette (`Ctrl+Shift+P`) provides the `Agent Profiler:` SQL
-queries for additional investigation; **More options → Query (SQL)** supports custom queries.
+queries for additional investigation; **Query (SQL)** in the top bar supports custom queries.
 
 Opening or switching an agent profile prepares the built-in tabs before showing
 content. The loading screen names the active phase and shows its elapsed time.
@@ -124,7 +124,7 @@ launch names its layer. Sort by **Duration** to find slow ones. The timeline
 icon next to a launch number selects the GPU event. Expand the instance and
 choose **Open CPU launch in timeline** to inspect its host submission.
 
-For programmatic analysis or **More options → Query (SQL)**, use the [coverage query](../ai/skills/dev.agentprof/workflows/agentprof/investigate_agent_run.md#follow-a-model-call-into-sglang)
+For programmatic analysis or **Query (SQL)** in the top bar, use the [coverage query](../ai/skills/dev.agentprof/workflows/agentprof/investigate_agent_run.md#follow-a-model-call-into-sglang)
 to find a matched assistant message. Then replace `18101` below with its `message_id`:
 
 ```sql
@@ -251,7 +251,8 @@ subagent sessions.
 Context usage compares each capture's peak context with its recorded model limit
 and is unavailable when that limit changes during a capture.
 
-Use **Open trace file** in the top bar, select the recordings, and choose **Open Traces**
+Use **Open recordings** on the front page or **More options → Open trace files**,
+select the recordings, and choose **Open Traces**
 on the **At the same time** tab. Automatic clock alignment preserves their wall-time
 offsets, including for sequential runs. The table shows each session's
 harness icon, provider and model together, effort, reported input/output tokens,
