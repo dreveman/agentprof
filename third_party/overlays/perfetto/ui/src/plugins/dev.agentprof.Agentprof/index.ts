@@ -205,6 +205,7 @@ export default class implements PerfettoPlugin {
     const workspace = trace.defaultWorkspace;
     const nativeNodes = new Map(workspace.flatTracks.flatMap(node =>
       node.uri ? [[node.uri, node] as const] : []));
+    const nativeGroups = workspace.flatTracks.filter(node => node.isSummary && node.hasChildren);
     const reusedNode = (uri: string, name: string, sortOrder?: number) => {
       const node = nativeNodes.get(uri) ?? new TrackNode({uri, name});
       node.name = name;
@@ -383,10 +384,13 @@ export default class implements PerfettoPlugin {
     for (const [uri, node] of nativeNodes) {
       const ids = trace.tracks.getTrack(uri)?.tags?.trackIds;
       if (node.children.length === 0 && ids?.length && ids.every(id => replacedTracks.has(id))) {
-        const parent = node.parent;
         node.remove();
-        if (parent?.name === 'agentprof.capture' && parent.children.length === 0) parent.remove();
       }
+    }
+    // Moving rows into agent groups can leave their recorded groups empty.
+    // Go from the innermost group outward, because removing one can empty its parent.
+    for (const node of nativeGroups.reverse()) {
+      if (!node.hasChildren) node.remove();
     }
     for (const node of nativeNodes.values()) {
       if (node.parent && node.name === 'agentprof.capture') {
