@@ -83,6 +83,20 @@ JOIN names AS n
   AND t.name = 'Context size (est.)')
 JOIN dev_agentprof_track_process AS m ON m.track_id = t.id;
 
+-- Counter tracks with at least one sample, grouped as the timeline shows them.
+CREATE PERFETTO VIEW dev_agentprof_sampled_counter_tracks AS
+SELECT
+  t.id,
+  t.display_name AS name,
+  CASE
+    WHEN t.name IN ('llm.tokens.input', 'llm.tokens.output') THEN 'Token usage'
+    ELSE t.group_name
+  END AS group_name,
+  t.capture_id
+FROM dev_agentprof_counter_tracks AS t
+WHERE
+  EXISTS (SELECT 1 FROM counter AS c WHERE c.track_id = t.id);
+
 -- OS thread tracks are shared across captures and have no capture parent. Join
 -- their capture spans to the generic capture track using its recorded UUID.
 CREATE PERFETTO TABLE dev_agentprof_capture_markers AS
@@ -456,6 +470,33 @@ GROUP BY
   t.display_name
 ORDER BY
   t.id;
+
+-- Highest value of each diagnostic counter across the whole trace.
+CREATE PERFETTO VIEW dev_agentprof_recording_health AS
+SELECT metric_key, metric, MAX(value) AS value
+FROM dev_agentprof_capture_health
+GROUP BY
+  metric_key,
+  metric;
+
+-- Turn, provider-request, and tool totals per capture. Durations count
+-- completed operations only.
+CREATE PERFETTO VIEW dev_agentprof_operation_summary AS
+SELECT
+  capture_id,
+  session,
+  kind,
+  COUNT(*) AS events,
+  SUM(incomplete) AS incomplete,
+  SUM(CASE WHEN NOT incomplete THEN dur END) / 1e6 AS completed_work_ms,
+  MAX(CASE WHEN NOT incomplete THEN dur END) / 1e6 AS longest_completed_ms
+FROM dev_agentprof_slices
+WHERE
+  kind IN ('turn', 'provider-request', 'tool-execution')
+GROUP BY
+  capture_id,
+  session,
+  kind;
 
 -- Per-capture coverage and health inventory (no raw prompt or tool payloads).
 CREATE PERFETTO VIEW dev_agentprof_inventory AS

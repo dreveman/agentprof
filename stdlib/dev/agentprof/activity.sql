@@ -9,35 +9,37 @@ INCLUDE PERFETTO MODULE dev.agentprof.models;
 
 INCLUDE PERFETTO MODULE dev.agentprof.sessions;
 
+-- Completed measured spans, each adding one to its kind while it runs.
+CREATE PERFETTO VIEW _dev_agentprof_activity_intervals AS
+SELECT capture_id, ts, ts + dur AS end_ts, 1 AS tools, 0 AS models, 0 AS scripts
+FROM dev_agentprof_slices
+WHERE
+  kind = 'tool-execution'
+  AND NOT incomplete
+  AND dur > 0
+UNION ALL
+SELECT capture_id, message_start_ts, message_start_ts + message_ns, 0, 1, 0
+FROM dev_agentprof_messages
+WHERE
+  message_ns > 0
+  AND NOT incomplete
+UNION ALL
+SELECT capture_id, ts, ts + dur, 0, 0, 1
+FROM dev_agentprof_slices
+WHERE
+  kind IN ('script', 'model-call')
+  AND NOT incomplete
+  AND dur > 0;
+
 -- Sweep interval boundaries together across the recording so coincident
 -- starts/ends never inflate concurrency. Only completed measured spans count.
 CREATE PERFETTO TABLE dev_agentprof_activity AS
 WITH
-  intervals AS (
-    SELECT ts, ts + dur AS end_ts, 1 AS tools, 0 AS models, 0 AS scripts
-    FROM dev_agentprof_slices
-    WHERE
-      kind = 'tool-execution'
-      AND NOT incomplete
-      AND dur > 0
-    UNION ALL
-    SELECT message_start_ts, message_start_ts + message_ns, 0, 1, 0
-    FROM dev_agentprof_messages
-    WHERE
-      message_ns > 0
-      AND NOT incomplete
-    UNION ALL
-    SELECT ts, ts + dur, 0, 0, 1
-    FROM dev_agentprof_slices
-    WHERE
-      kind IN ('script', 'model-call')
-      AND NOT incomplete
-      AND dur > 0
-  ),
   boundaries AS (
-    SELECT ts, tools, models, scripts FROM intervals
+    SELECT ts, tools, models, scripts FROM _dev_agentprof_activity_intervals
     UNION ALL
-    SELECT end_ts, -tools, -models, -scripts FROM intervals
+    SELECT end_ts, -tools, -models, -scripts
+    FROM _dev_agentprof_activity_intervals
   ),
   deltas AS (
     SELECT
@@ -57,6 +59,78 @@ SELECT
   SUM(scripts) OVER (ORDER BY ts) AS scripts
 FROM deltas;
 
+-- The same sweep for each profile on its own: a root capture and its subagents.
+CREATE PERFETTO TABLE dev_agentprof_profile_activity AS
+WITH
+  intervals AS (
+    SELECT p.root_capture_id, i.*
+    FROM _dev_agentprof_activity_intervals AS i
+    JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
+  ),
+  boundaries AS (
+    SELECT root_capture_id, ts, tools, models, scripts FROM intervals
+    UNION ALL
+    SELECT root_capture_id, end_ts, -tools, -models, -scripts FROM intervals
+  ),
+  deltas AS (
+    SELECT
+      root_capture_id,
+      ts,
+      SUM(tools) AS tools,
+      SUM(models) AS models,
+      SUM(scripts) AS scripts
+    FROM boundaries
+    GROUP BY
+      root_capture_id,
+      ts
+  )
+SELECT
+  root_capture_id,
+  ts,
+  LEAD(ts) OVER (PARTITION BY root_capture_id ORDER BY ts) - ts AS dur,
+  SUM(tools) OVER (PARTITION BY root_capture_id ORDER BY ts) AS tools,
+  SUM(models) OVER (PARTITION BY root_capture_id ORDER BY ts) AS models,
+  SUM(scripts) OVER (PARTITION BY root_capture_id ORDER BY ts) AS scripts
+FROM deltas;
+
+-- Provider and model named by each response or configuration record.
+CREATE PERFETTO VIEW _dev_agentprof_model_identities AS
+SELECT DISTINCT
+  capture_id,
+  COALESCE(
+    EXTRACT_ARG(arg_set_id, 'debug.provider'),
+    EXTRACT_ARG(arg_set_id, 'debug.agentprof_llm_provider')
+  ) AS provider,
+  COALESCE(
+    EXTRACT_ARG(arg_set_id, 'debug.model'),
+    EXTRACT_ARG(arg_set_id, 'debug.agentprof_llm_model')
+  ) AS model
+FROM dev_agentprof_slices
+WHERE
+  kind = 'assistant-message'
+  OR (category IN (
+    'pi.metadata',
+    'claude.metadata',
+    'codex.metadata',
+    'muse.metadata',
+    'agentprof.metadata'
+  )
+  AND (name IN ('tracing', 'tracing-start', 'run-configuration')
+  OR name GLOB 'profile ([0-9]*)'));
+
+-- Clock problems that make timestamps in the trace unreliable.
+CREATE PERFETTO VIEW _dev_agentprof_clock_errors AS
+SELECT COALESCE(SUM(value), 0) AS clock_errors
+FROM stats
+WHERE
+  name IN (
+    'clock_sync_failure_no_path',
+    'clock_sync_failure_undeferrable_packet_loss',
+    'clock_sync_unrelatable_clock_domains',
+    'trace_sorter_negative_timestamp_dropped',
+    'invalid_clock_snapshots'
+  );
+
 -- Trace-wide recording counts, machine count, and clock-sync error total.
 CREATE PERFETTO VIEW dev_agentprof_recording_summary AS
 SELECT
@@ -67,29 +141,7 @@ SELECT
   ) AS subagents,
   (
     SELECT COUNT(*) = 1 AND MIN(model IS NOT NULL AND model != '')
-    FROM (
-      SELECT DISTINCT
-        COALESCE(
-          EXTRACT_ARG(arg_set_id, 'debug.provider'),
-          EXTRACT_ARG(arg_set_id, 'debug.agentprof_llm_provider')
-        ) AS provider,
-        COALESCE(
-          EXTRACT_ARG(arg_set_id, 'debug.model'),
-          EXTRACT_ARG(arg_set_id, 'debug.agentprof_llm_model')
-        ) AS model
-      FROM dev_agentprof_slices
-      WHERE
-        kind = 'assistant-message'
-        OR (category IN (
-          'pi.metadata',
-          'claude.metadata',
-          'codex.metadata',
-          'muse.metadata',
-          'agentprof.metadata'
-        )
-        AND (name IN ('tracing', 'tracing-start', 'run-configuration')
-        OR name GLOB 'profile ([0-9]*)'))
-    )
+    FROM (SELECT DISTINCT provider, model FROM _dev_agentprof_model_identities)
   ) AS single_model,
   SUM(kind = 'prompt') AS turns,
   SUM(kind = 'assistant-message') AS responses,
@@ -113,19 +165,80 @@ SELECT
     WHERE
       p.capture_id IN (SELECT capture_id FROM dev_agentprof_slices)
   ) AS machines,
-  (
-    SELECT COALESCE(SUM(value), 0)
-    FROM stats
-    WHERE
-      name IN (
-        'clock_sync_failure_no_path',
-        'clock_sync_failure_undeferrable_packet_loss',
-        'clock_sync_unrelatable_clock_domains',
-        'trace_sorter_negative_timestamp_dropped',
-        'invalid_clock_snapshots'
-      )
-  ) AS clock_errors
+  (SELECT clock_errors FROM _dev_agentprof_clock_errors) AS clock_errors
 FROM dev_agentprof_slices;
+
+-- Recording counts, machine count, and clock errors for each profile.
+CREATE PERFETTO VIEW dev_agentprof_profile_summary AS
+WITH
+  models AS (
+    SELECT
+      root_capture_id,
+      COUNT(*) = 1
+      AND MIN(model IS NOT NULL AND model != '') AS single_model
+    FROM (
+      SELECT DISTINCT p.root_capture_id, i.provider, i.model
+      FROM _dev_agentprof_model_identities AS i
+      JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
+    )
+    GROUP BY
+      root_capture_id
+  ),
+  machines AS (
+    SELECT
+      p.root_capture_id,
+      COUNT(DISTINCT COALESCE(t.machine_id, 0)) AS machines
+    FROM track AS t
+    JOIN dev_agentprof_track_process AS tp ON tp.track_id = t.id
+    JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
+    GROUP BY
+      p.root_capture_id
+  ),
+  totals AS (
+    SELECT
+      p.root_capture_id,
+      SUM(s.kind = 'prompt') AS turns,
+      SUM(s.kind = 'assistant-message') AS responses,
+      SUM(s.kind = 'script') AS scripts,
+      SUM(s.kind = 'tool-execution') AS tools,
+      SUM(s.incomplete) AS incomplete,
+      SUM(
+        CASE
+          WHEN s.kind = 'capture' THEN COALESCE(
+            EXTRACT_ARG(s.arg_set_id, 'debug.unavailable_child_sessions'),
+            0
+          )
+          ELSE 0
+        END
+      ) AS unavailable_children,
+      (MAX(s.ts + MAX(s.dur, 0)) - MIN(s.ts)) / 1e6 AS duration_ms
+    FROM dev_agentprof_slices AS s
+    JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
+    GROUP BY
+      p.root_capture_id
+  )
+SELECT
+  t.root_capture_id,
+  1 AS sessions,
+  (
+    SELECT SUM(h.capture_id != h.root_capture_id)
+    FROM dev_agentprof_capture_hierarchy AS h
+    WHERE
+      h.root_capture_id = t.root_capture_id
+  ) AS subagents,
+  COALESCE(m.single_model, 0) AS single_model,
+  t.turns,
+  t.responses,
+  t.scripts,
+  t.tools,
+  t.incomplete,
+  t.unavailable_children,
+  t.duration_ms,
+  COALESCE(mc.machines, 0) AS machines,
+  (SELECT clock_errors FROM _dev_agentprof_clock_errors) AS clock_errors
+FROM totals AS t
+LEFT JOIN models AS m USING (root_capture_id)
+LEFT JOIN machines AS mc USING (root_capture_id);
 
 -- Trace-wide headline metrics for the Summary tab.
 CREATE PERFETTO VIEW dev_agentprof_recording_headline AS
@@ -197,6 +310,82 @@ WHERE
 GROUP BY
   w.n
 ORDER BY
+  w.n;
+
+-- Activity split and tool concurrency summary per profile. A profile without
+-- measured activity keeps its row, with NULL values.
+CREATE PERFETTO VIEW dev_agentprof_profile_activity_summary AS
+WITH
+  totals AS (
+    SELECT
+      root_capture_id,
+      SUM(CASE WHEN tools > 0 AND models = 0 THEN dur ELSE 0 END) / 1e6 AS tools_only_ms,
+      SUM(CASE WHEN models > 0 AND tools = 0 THEN dur ELSE 0 END) / 1e6 AS models_only_ms,
+      SUM(CASE WHEN models > 0 AND tools > 0 THEN dur ELSE 0 END) / 1e6 AS overlap_ms,
+      SUM(
+        CASE WHEN scripts > 0 AND tools = 0 AND models = 0 THEN dur ELSE 0 END
+      )
+      / 1e6 AS scripts_only_ms,
+      MAX(tools) AS peak_tools,
+      SUM(CASE WHEN tools > 1 THEN dur ELSE 0 END) / 1e6 AS parallel_ms,
+      SUM(CASE WHEN tools > 0 THEN dur ELSE 0 END) / 1e6 AS tool_active_ms
+    FROM dev_agentprof_profile_activity
+    WHERE
+      dur > 0
+    GROUP BY
+      root_capture_id
+  )
+SELECT
+  p.root_capture_id,
+  t.tools_only_ms,
+  t.models_only_ms,
+  t.overlap_ms,
+  t.scripts_only_ms,
+  t.peak_tools,
+  t.parallel_ms,
+  t.tool_active_ms
+FROM (SELECT DISTINCT root_capture_id FROM dev_agentprof_capture_hierarchy) AS p
+LEFT JOIN totals AS t USING (root_capture_id);
+
+-- Peak concurrent completed tools across 40 equal windows of each profile's
+-- measured activity.
+CREATE PERFETTO VIEW dev_agentprof_profile_tool_concurrency_bins AS
+WITH RECURSIVE
+  bins(n) AS (
+    SELECT 0
+    UNION ALL
+    SELECT n + 1 FROM bins WHERE n < 39
+  ),
+  bounds AS (
+    SELECT root_capture_id, MIN(ts) AS start_ts, MAX(ts + dur) AS end_ts
+    FROM dev_agentprof_profile_activity
+    WHERE
+      dur > 0
+    GROUP BY
+      root_capture_id
+  ),
+  windows AS (
+    SELECT
+      root_capture_id,
+      n,
+      start_ts + (end_ts - start_ts) * n / 40 AS ts,
+      start_ts + (end_ts - start_ts) * (n + 1) / 40 AS end_ts,
+      start_ts
+    FROM bins
+    CROSS JOIN bounds
+  )
+SELECT
+  w.root_capture_id,
+  w.n,
+  (w.ts - w.start_ts) / 1e6 AS offset_ms,
+  COALESCE(MAX(a.tools), 0) AS tools
+FROM windows AS w
+LEFT JOIN dev_agentprof_profile_activity AS a
+  ON a.root_capture_id = w.root_capture_id
+  AND a.ts < w.end_ts
+  AND a.ts + a.dur > w.ts
+GROUP BY
+  w.root_capture_id,
   w.n;
 
 -- Per-capture interval-union occupancy, unattributed gap time, tool concurrency,

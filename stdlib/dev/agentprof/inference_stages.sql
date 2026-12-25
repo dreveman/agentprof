@@ -257,3 +257,123 @@ FROM dev_agentprof_stage_work
 GROUP BY
   step_id,
   stage;
+
+-- Everything recorded about one step: annotated CPU time per stage and
+-- operation, each linked GPU kernel, and the kernels of replayed graphs. Each
+-- source keeps its own grain. CPU intervals are never joined to individual
+-- kernels, and graph nodes are not multiplied by the number of replays. A step
+-- without unattributed work has an empty Unattributed row.
+CREATE PERFETTO VIEW dev_agentprof_step_evidence AS
+SELECT
+  step_id,
+  NULL AS graph_key,
+  coalesce(stage, 'Unattributed') AS stage,
+  op,
+  NULL AS layer_id,
+  sum(cpu_self_ns) AS cpu_ns,
+  NULL AS gpu_ns,
+  0 AS kernels,
+  NULL AS kernel_id,
+  NULL AS launch_id,
+  NULL AS kernel_name,
+  NULL AS ts,
+  name = 'sglang.graph_replay' AS replay,
+  CASE
+    WHEN name = 'sglang.graph_replay' THEN 'unresolved_graph_node'
+    WHEN stage IS NULL THEN 'missing_stage_label'
+  END AS gap,
+  NULL AS segment,
+  NULL AS idx,
+  NULL AS gpu_idx
+FROM dev_agentprof_stage_scopes
+WHERE
+  step_id IS NOT NULL
+GROUP BY
+  step_id,
+  stage,
+  op,
+  replay,
+  gap
+UNION ALL
+SELECT
+  k.step_id,
+  NULL,
+  coalesce(k.stage, 'Unattributed'),
+  k.op,
+  k.layer_id,
+  NULL,
+  CASE WHEN k.dur >= 0 THEN k.dur END,
+  1,
+  k.kernel_id,
+  k.launch_id,
+  i.kernel_name,
+  k.ts,
+  coalesce(a.name = 'sglang.graph_replay', 0),
+  CASE WHEN k.stage IS NULL THEN k.attribution_gap END,
+  NULL,
+  NULL,
+  NULL
+FROM dev_agentprof_stage_kernels AS k
+JOIN dev_agentprof_inference_kernels AS i USING (step_id, kernel_id)
+LEFT JOIN dev_agentprof_stage_scopes AS a ON a.id = k.scope_id
+UNION ALL
+SELECT
+  s.step_id,
+  NULL,
+  'Unattributed',
+  NULL,
+  NULL,
+  NULL,
+  NULL,
+  0,
+  NULL,
+  NULL,
+  NULL,
+  NULL,
+  0,
+  NULL,
+  NULL,
+  NULL,
+  NULL
+FROM _dev_agentprof_sglang_steps AS s
+WHERE
+  s.step_id IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM dev_agentprof_stage_work AS w
+    WHERE
+      w.step_id = s.step_id
+      AND w.stage IS NULL
+      AND (w.kernels > 0 OR w.cpu_self_ns IS NOT NULL)
+  )
+UNION ALL
+SELECT
+  s.step_id,
+  n.graph_key,
+  coalesce(n.stage, 'Unattributed'),
+  n.op,
+  n.layer_id,
+  NULL,
+  NULL,
+  1,
+  NULL,
+  NULL,
+  NULL,
+  NULL,
+  0,
+  NULL,
+  n.segment,
+  n.idx,
+  n.gpu_idx
+FROM dev_agentprof_stage_steps AS s
+JOIN dev_agentprof_graph_nodes AS n ON n.file_id = s.file_id
+WHERE
+  n.node_type = 'kernel'
+  AND (s.graph_key IS NULL OR s.graph_key = n.graph_key)
+  AND EXISTS (
+    SELECT 1
+    FROM dev_agentprof_stage_replays AS r
+    WHERE
+      r.step_id = s.step_id
+      AND r.graph_key = n.graph_key
+  );

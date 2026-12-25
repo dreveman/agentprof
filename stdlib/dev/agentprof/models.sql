@@ -64,6 +64,49 @@ FROM dev_agentprof_slices
 WHERE
   kind = 'assistant-message';
 
+-- Response latency in milliseconds with reported usage, one row per response.
+CREATE PERFETTO VIEW dev_agentprof_responses AS
+SELECT
+  id,
+  capture_id,
+  ts,
+  session,
+  provider,
+  model,
+  first_ns / 1e6 AS first_content_ms,
+  message_ns / 1e6 AS duration_ms,
+  input_tokens,
+  output_tokens,
+  cache_read_tokens,
+  cache_write_tokens,
+  stop_reason
+FROM dev_agentprof_messages;
+
+-- Slices of a Responses track, plus time-to-first-token and streaming phases
+-- nested below each response that recorded its first content. A phase has no
+-- slice of its own, so its ID is the response ID plus 1000000000 (TTFT) or
+-- 2000000000 (streaming).
+CREATE PERFETTO VIEW dev_agentprof_response_phases AS
+SELECT id, track_id, ts, dur, name, 0 AS depth FROM dev_agentprof_slices
+UNION ALL
+SELECT 1000000000 + id, track_id, ts, CAST(first_ns AS INTEGER), 'TTFT', 1
+FROM dev_agentprof_messages
+WHERE
+  first_ns > 0
+  AND dur > first_ns
+UNION ALL
+SELECT
+  2000000000 + id,
+  track_id,
+  ts + CAST(first_ns AS INTEGER),
+  dur - CAST(first_ns AS INTEGER),
+  'Streaming',
+  1
+FROM dev_agentprof_messages
+WHERE
+  first_ns > 0
+  AND dur > first_ns;
+
 -- Recorded provider-request / request-to-headers spans.
 CREATE PERFETTO VIEW dev_agentprof_provider_requests AS
 SELECT

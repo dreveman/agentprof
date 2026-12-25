@@ -7,6 +7,8 @@ INCLUDE PERFETTO MODULE dev.agentprof.captures;
 
 INCLUDE PERFETTO MODULE dev.agentprof.models;
 
+INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+
 INCLUDE PERFETTO MODULE dev.agentprof.tools;
 
 DROP TABLE IF EXISTS dev_agentprof_turns;
@@ -630,6 +632,20 @@ FROM dev_agentprof_turn_events
 WHERE
   prompt_id IS NULL;
 
+-- Unassigned operation counts per profile. Every profile has a row.
+CREATE PERFETTO VIEW dev_agentprof_profile_unassigned_totals AS
+SELECT
+  p.root_capture_id,
+  COUNT(e.id) AS events,
+  SUM(e.kind = 'assistant-message') AS responses,
+  SUM(e.kind = 'tool-execution') AS tools
+FROM _dev_agentprof_profile_captures AS p
+LEFT JOIN dev_agentprof_turn_events AS e
+  ON e.capture_id = p.capture_id
+  AND e.prompt_id IS NULL
+GROUP BY
+  p.root_capture_id;
+
 -- Detailed operation rows for one expanded turn in the Turns UI waterfall.
 CREATE PERFETTO FUNCTION dev_agentprof_turn_waterfall(
   -- Slice ID of the prompt turn to expand.
@@ -667,7 +683,8 @@ RETURNS TABLE(
   response_text STRING,
   response_truncated LONG,
   child_prompt_id LONG,
-  depth LONG
+  depth LONG,
+  has_inference LONG
 )
 AS
 SELECT
@@ -735,7 +752,15 @@ SELECT
         WHERE
           prompt_id = $target_prompt_id
       )
-  ) AS depth
+  ) AS depth,
+  -- 1 when the trace holds inference server requests to match responses with.
+  -- It does not say that this event has a match.
+  EXISTS (
+    SELECT 1
+    FROM metadata AS md
+    WHERE
+      md.name = 'trace_attribute.sglang_requests'
+  ) AS has_inference
 FROM (
   SELECT *, COUNT(*) OVER () AS total_events
   FROM dev_agentprof_turn_events

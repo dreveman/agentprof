@@ -33,10 +33,12 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
   - \`dev_agentprof_models(provider, model, responses, first_content_ms, duration_ms, input_tokens, output_tokens, cache_read_tokens, latency_samples, input_samples, output_samples)\`
   - \`dev_agentprof_model_cohorts\` — per-capture/provider/model scorecard with mean/median/p95 duration and first-content latency
   - \`dev_agentprof_provider_requests\` — provider request spans through response headers (not full stream latency)
+  - \`dev_agentprof_responses(id, capture_id, ts, session, provider, model, first_content_ms, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, stop_reason)\` — messages with latency already in milliseconds
 - \`INCLUDE PERFETTO MODULE dev.agentprof.tools;\`
   - \`dev_agentprof_tool_calls(id, capture_id, ts, dur, name, kind, call_id, parent_call_id, is_error, timing, provider, model, model_kind, question_count, image_count, stop_reason, input_tokens, output_tokens, total_tokens, cost_usd, incomplete, start_not_recorded)\` — kind is 'tool-execution', 'script' (codemode), or 'model-call' (models.classify / models.generateImages from codemode). Tool durations are nanoseconds here; use dur/1e6 for ms. Model-call durations may be NULL when the start was never observed (start_not_recorded=1).
   - \`dev_agentprof_tool_call_details\` — tool_calls plus intent, JSON-grouped arguments, and output/output_truncated (the start of each tool result when the recording kept tool output)
   - \`dev_agentprof_tools_overview(tool, calls, work_ms, longest_ms, errors, outcomes, incomplete)\` — completed tool-execution work only; script and model-call time is excluded
+  - \`dev_agentprof_tool_executions(id, capture_id, session, ts, dur, tool, duration_ms, incomplete, is_error, intent, arguments, args_truncated, output, output_truncated, call_id, ...)\` — tool executions with payloads; duration_ms is NULL for unfinished calls
   - \`dev_agentprof_tool_summary(capture_id, kind, operation, timing, calls, incomplete, duration_samples, summed_work_ms, longest_ms, errors)\`
   - \`dev_agentprof_scripts\` and \`dev_agentprof_script_calls\` — codemode scripts and their nested calls
   - \`dev_agentprof_model_calls\` — classifier/image-model calls with question_count, classifier_questions, classifier_answers, usage, and cost
@@ -46,6 +48,7 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
 - \`INCLUDE PERFETTO MODULE dev.agentprof.activity;\`
   - \`dev_agentprof_recording_summary(sessions, subagents, ...)\`, \`dev_agentprof_recording_headline\`, \`dev_agentprof_activity_summary\` — trace-wide totals, activity split, and model-busy time
   - \`dev_agentprof_capture_occupancy\` and \`dev_agentprof_session_activity_bins\` — per-capture activity over time
+  - Per-profile versions, filtered by \`root_capture_id\`: \`dev_agentprof_profile_summary\`, \`dev_agentprof_profile_activity_summary\`, and \`dev_agentprof_profile_tool_concurrency_bins\` here, \`dev_agentprof_profile_models\` in dev.agentprof.sessions, \`dev_agentprof_profile_tools\` in dev.agentprof.tools
 - \`INCLUDE PERFETTO MODULE dev.agentprof.context;\`
   - \`dev_agentprof_context_latest\`, \`dev_agentprof_context_observations\`, \`dev_agentprof_context_history\`, \`dev_agentprof_context_summary\` (with \`baseline_tokens\` / \`baseline_categories\` for Turn-1 overhead), \`dev_agentprof_skills\` (per-skill token attribution) — estimated context composition (character-based estimates, not provider-measured prompt tokens)
   - \`dev_agentprof_compactions\` — compaction events with before/after context estimates and \`reclaimed_tokens\`
@@ -56,6 +59,11 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
 - \`INCLUDE PERFETTO MODULE dev.agentprof.system;\`
   - \`dev_agentprof_system_coverage\`, \`dev_agentprof_system_profile_summary\`, \`dev_agentprof_system_host_summary\` — companion Linux system-trace coverage, host CPU/iowait/memory/page faults, and per-profile CPU/runnable/D-state rollups
   - \`dev_agentprof_capture_process_tree\`, \`dev_agentprof_system_process_summary\`, \`dev_agentprof_system_thread_summary\`, \`dev_agentprof_tool_system_activity\` — harness + descendant tool process tree, thread scheduling states, peak RSS, and tool-level system activity (always check \`dev_agentprof_system_coverage\` first)
+- \`INCLUDE PERFETTO MODULE dev.agentprof.turn_system;\`
+  - \`dev_agentprof_turn_system_activity(root_capture_id, max_turns)\` — CPU, scheduling, memory, and spawned processes per turn; pass NULL for every profile
+- \`INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;\` (recordings with a linked SGLang/PyTorch trace)
+  - \`dev_agentprof_linked_spans\`, \`dev_agentprof_message_inference\`, and \`dev_agentprof_message_steps\` — profiler spans of each profile, and the recorded prefill/decode steps of each response
+  - \`dev_agentprof_profile_steps(root_capture_id, span_id, step_id, forward_id, stage, batch_size, ts, message_ids, query_tokens, kv_tokens, component, summed_gpu_ns)\` — one row per step and model stage; \`dev_agentprof_step_evidence\` — annotated CPU time and individual kernels of a step
 Guidance: alias every selected expression with \`AS <col>\`, never invent columns, and prefer the *_ms / summary views above over raw \`slice\` rows. Durations from \`slice.dur\` are nanoseconds. Token counts are reported usage only; missing usage stays NULL. Do not present unattributed time, script/model-call intervals, or response-header time as waiting or as full request latency. Include \`slice_id\` (or \`id\` + \`ts\`/\`dur\`) if card rows or bars should link to timeline slices on click.
 `.trim();
 

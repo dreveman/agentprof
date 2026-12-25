@@ -135,6 +135,12 @@ into the pinned Perfetto skill (`workflows/agentprof/` and
 ordered patch. Reuse shared Perfetto references and packaging instead of copying
 them.
 
+Keep query logic in these modules and in `stdlib/org/pytorch/`, not in the UI.
+UI queries may pick columns, filter by ID, sort, and page. Joins, aggregates, and
+derived values belong in a module, so that workflows return the same numbers as
+the UI. `tools/ui-sql.test.ts` checks this. List a new module in the plugin's
+`sql_package.ts`.
+
 Format `stdlib/dev/agentprof/*.sql` with Perfetto's pinned SQL formatter; CI
 checks them with `check-skills-format`.
 

@@ -5,6 +5,8 @@
 
 INCLUDE PERFETTO MODULE dev.agentprof.captures;
 
+INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+
 -- Older recordings kept tool metadata on preflight rather than execution spans.
 CREATE PERFETTO TABLE _dev_agentprof_tool_preflights AS
 SELECT
@@ -178,6 +180,25 @@ GROUP BY
 ORDER BY
   work_ms DESC;
 
+-- Tool execution summary per profile.
+CREATE PERFETTO VIEW dev_agentprof_profile_tools AS
+SELECT
+  p.root_capture_id,
+  t.name AS tool,
+  COUNT(*) AS calls,
+  SUM(CASE WHEN NOT t.incomplete THEN t.dur END) / 1e6 AS work_ms,
+  MAX(CASE WHEN NOT t.incomplete THEN t.dur END) / 1e6 AS longest_ms,
+  SUM(t.is_error = 1) AS errors,
+  COUNT(t.is_error) AS outcomes,
+  SUM(t.incomplete) AS incomplete
+FROM dev_agentprof_tool_calls AS t
+JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
+WHERE
+  t.kind = 'tool-execution'
+GROUP BY
+  p.root_capture_id,
+  t.name;
+
 -- Per-capture, kind, operation, and timing summary for analysis workflows.
 CREATE PERFETTO VIEW dev_agentprof_tool_summary AS
 SELECT
@@ -338,3 +359,29 @@ ORDER BY
   c.script_id,
   t.ts,
   t.id;
+
+-- Tool executions with their payloads. Duration is NULL for a call that never
+-- finished, so that it is not mistaken for a fast one.
+CREATE PERFETTO VIEW dev_agentprof_tool_executions AS
+SELECT
+  id,
+  capture_id,
+  session,
+  ts,
+  dur,
+  name AS tool,
+  CASE WHEN dur >= 0 THEN dur / 1e6 END AS duration_ms,
+  incomplete,
+  is_error,
+  intent,
+  arguments,
+  args_truncated,
+  output,
+  output_truncated,
+  call_id,
+  kind,
+  language,
+  line_count
+FROM dev_agentprof_tool_call_details
+WHERE
+  kind = 'tool-execution';
