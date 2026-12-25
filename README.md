@@ -47,8 +47,14 @@ temperature, and utilization tracks, and the prompt, tool output and replies.
 On **Summary**, choose **Explore in Turns** next to **SGLang inference**.
 Expand the turn and the first **Model response** marked **SGLang · 3 steps**.
 Open **Prefill (EXTEND) #1817**, then expand a stage and operation to see the
-kernels it launched across all layers. Select **Inference → Overview** to
-compare how summed GPU kernel time is distributed across prefill and decode.
+kernels it launched across all layers.
+
+![Model response expanded to its reply, server tokens, prefill step, stages, operations and GPU kernels](docs/images/inference-kernels.png)
+
+Select **Inference → Overview** to compare how summed GPU kernel time is
+distributed across prefill and decode.
+
+![Summed GPU work per stage, compared between five prefill steps and 10 decode steps](docs/images/inference-stages.png)
 
 Kernel durations can overlap. Use **Inference → Accelerator** to inspect
 launch instances and **Timeline** to see how they line up with the CPU work
@@ -57,9 +63,11 @@ and GPU telemetry before drawing conclusions about request latency.
 ### More examples of performance evidence
 
 **What happened after the prompt?** Expand a turn in **Turns** to see
-how model responses and tool calls fit together on a simplified timeline.
+how model responses and tool calls fit together on a simplified timeline. When
+a [system trace](docs/investigating-agents.md#inspect-companion-system-traces) was recorded alongside the agent,
+the turn also shows CPU time, scheduling delay and memory.
 
-![Expanded Claude Code turn showing model responses and tool calls on a timeline](docs/images/recorded-turns.png)
+![Expanded Claude Code turn showing system activity, and model responses and tool calls on a timeline](docs/images/recorded-turns.png)
 
 **Where did the time go?** In this [Claude Code run](examples/claude-coding/README.md),
 model responses alone account for 21.15 of 21.75 seconds of measured activity.
@@ -79,6 +87,11 @@ To explore this separate CUDA graph recording, choose **More options →
 Open inference serving example** and expand **Profile timeline** in **Summary**.
 
 ## Explore a recording
+
+An agent recording opens on **Summary**. **Turns** follows each prompt through
+its model responses and tool calls. **Tools**, **Context** and **Sessions** give
+details across the profile, and **System** appears when a system trace is
+open too.
 
 When a model request links an agent or one of its subagents to a PyTorch
 profiling window, the **Inference** tab brings the engine details into that
@@ -261,7 +274,7 @@ session. Estimates and unavailable categories are identified explicitly; see
 context breakdowns for each harness.
 Use the overview tabs for details or **Open timeline** to see agent, inference,
 and native Perfetto tracks together in the default workspace. Use
-**More options → Query (SQL)** for custom analysis or use the
+**Query (SQL)** in the top bar for custom analysis or use the
 command palette (`Ctrl+Shift+P`) to run the built-in `Agent Profiler:` queries.
 
 Choose **More options → Open workflow example** to explore a real delegated
@@ -274,10 +287,12 @@ The front page offers examples for the selected harness. It starts with Pi and
 **Open end-to-end inference example**, a [coding task served by
 SGLang](examples/glimmer/README.md) with the prompt, tool output, replies and GPU
 kernels in one recording. **Open Claude Code example** shows a
-[recorded coding task](examples/claude-coding/README.md), and
-**Open Codex example** shows a [coding task with scripted tools](examples/codex-coding/README.md).
-Each of those two fixes interval calculations and adds regression tests. All examples remain
-available from the top bar's **More options** menu.
+[recorded coding task](examples/claude-coding/README.md),
+**Open Codex example** shows a [coding task with scripted tools](examples/codex-coding/README.md),
+and **Open Muse Code example** shows a [coding task recorded from Muse Code](examples/muse-coding/README.md).
+Each of those three fixes interval calculations and adds regression tests. All examples remain
+available from the top bar's **More options** menu. The front page also lists
+recordings you opened recently.
 
 With Pi selected, choose **Open Pi vs Claude Code example** to compare the same coding task with
 Pi codemode and Claude Code. This showcase pairs the fastest correct Pi codemode
@@ -306,7 +321,7 @@ The earlier CI audit is retained as an offline fixture at
 `artifacts/examples/agentprof-codemode-example.pftrace`.
 The original recordings, task, prompt, and provenance are in
 [examples/pi-opus-5](examples/pi-opus-5/README.md). Open its `workflow-*.pftrace` files
-with **Open trace file** to compare independent file import with the unified example.
+with **Open recordings** to compare independent file import with the unified example.
 
 To record another real run with your configured Pi credentials:
 
