@@ -20,8 +20,8 @@ SELECT
   MIN(CASE WHEN t.name = 'runtime.cpu' OR c.value > 0 THEN c.value END) AS minimum,
   MAX(CASE WHEN t.name = 'runtime.cpu' OR c.value > 0 THEN c.value END) AS maximum,
   CASE WHEN t.name = 'runtime.cpu' THEN SUM(c.value) END AS sampled_cpu_us
-FROM counter AS c
-JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
+FROM dev_agentprof_counter_tracks AS t
+CROSS JOIN counter AS c ON c.track_id = t.id
 WHERE
   t.name IN ('runtime.rss', 'runtime.heap', 'runtime.cpu')
 GROUP BY
@@ -45,7 +45,7 @@ SELECT
     WHEN t.name = 'runtime.cpu' THEN 'us consumed since previous sample'
     ELSE 'bytes'
   END AS unit
-FROM counter AS c
-JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
+FROM dev_agentprof_counter_tracks AS t
+CROSS JOIN counter AS c ON c.track_id = t.id
 WHERE
   t.name IN ('runtime.rss', 'runtime.heap', 'runtime.cpu');

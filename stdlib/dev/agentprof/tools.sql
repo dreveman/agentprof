@@ -82,25 +82,34 @@ LEFT JOIN dev_agentprof_slices AS p ON p.id = pf.id
 WHERE
   s.kind IN ('tool-execution', 'script', 'model-call');
 
+CREATE PERFETTO INDEX _dev_agentprof_tool_calls_id ON dev_agentprof_tool_calls(
+  id
+);
+
+CREATE PERFETTO INDEX _dev_agentprof_tool_calls_parent ON dev_agentprof_tool_calls(
+  parent_call_id
+);
+
 -- Transitive nested calls executed inside agent-written scripts (depth <= 32).
 CREATE PERFETTO TABLE dev_agentprof_script_children AS
 WITH RECURSIVE
   children(script_id, id, depth) AS (
     SELECT p.id, c.id, 1
     FROM dev_agentprof_tool_calls AS p
-    JOIN dev_agentprof_tool_calls AS c
-      ON c.capture_id = p.capture_id
-      AND c.parent_call_id = p.call_id
+    -- CROSS JOIN keeps the order in which both indexes are used.
+    CROSS JOIN dev_agentprof_tool_calls AS c
+      ON c.parent_call_id = p.call_id
+      AND c.capture_id = p.capture_id
     WHERE
       p.kind = 'script'
       AND c.id != p.id
     UNION ALL
     SELECT c.script_id, next.id, c.depth + 1
     FROM children AS c
-    JOIN dev_agentprof_tool_calls AS p ON p.id = c.id
-    JOIN dev_agentprof_tool_calls AS next
-      ON next.capture_id = p.capture_id
-      AND next.parent_call_id = p.call_id
+    CROSS JOIN dev_agentprof_tool_calls AS p ON p.id = c.id
+    CROSS JOIN dev_agentprof_tool_calls AS next
+      ON next.parent_call_id = p.call_id
+      AND next.capture_id = p.capture_id
     WHERE
       next.id != p.id
       AND c.depth < 32
@@ -191,8 +200,8 @@ SELECT
   SUM(t.is_error = 1) AS errors,
   COUNT(t.is_error) AS outcomes,
   SUM(t.incomplete) AS incomplete
-FROM dev_agentprof_tool_calls AS t
-JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
+FROM _dev_agentprof_profile_captures AS p
+CROSS JOIN dev_agentprof_tool_calls AS t USING (capture_id)
 WHERE
   t.kind = 'tool-execution'
 GROUP BY
