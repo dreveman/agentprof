@@ -38,3 +38,26 @@ WITH
 SELECT s.*, b.stage AS component, b.summed_gpu_ns
 FROM steps AS s
 LEFT JOIN dev_agentprof_step_stages AS b USING (step_id);
+
+-- One row per recorded step of each profile, with its duration on the CPU and all
+-- of its GPU work.
+CREATE PERFETTO VIEW dev_agentprof_profile_step_totals AS
+SELECT
+  p.root_capture_id,
+  p.span_id,
+  p.step_id,
+  p.forward_id,
+  p.stage,
+  p.batch_size,
+  p.query_tokens,
+  p.kv_tokens,
+  p.message_ids,
+  p.ts,
+  s.dur AS step_ns,
+  sum(p.summed_gpu_ns) AS summed_gpu_ns
+FROM dev_agentprof_profile_steps AS p
+JOIN dev_agentprof_stage_steps AS s USING (step_id)
+GROUP BY
+  p.root_capture_id,
+  p.span_id,
+  p.step_id;

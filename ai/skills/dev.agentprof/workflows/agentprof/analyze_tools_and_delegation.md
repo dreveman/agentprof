@@ -27,6 +27,22 @@ ORDER BY incomplete DESC, duration_ms DESC, id
 LIMIT 50;
 ```
 
+For a script with many calls, list what it called, in order. This query takes the
+script with the most calls:
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.tools;
+SELECT script_id, id, ts, tool, depth, kind, duration_ms, is_error, incomplete
+FROM dev_agentprof_script_calls
+WHERE script_id = (SELECT id FROM dev_agentprof_scripts ORDER BY calls DESC, id LIMIT 1)
+ORDER BY ts, id
+LIMIT 200;
+```
+
+Calls that start one after the other could often run in parallel, but only if none
+needs the result of an earlier one. For a run with subagents,
+`dev_agentprof_profile_tools` adds up each tool over the whole profile.
+
 `dev_agentprof_tool_summary` groups capture, operation kind/name and timing
 semantics. It reports calls, incomplete and duration sample counts, summed
 completed work, longest completed call, error and outcome counts. NULL outcomes
@@ -70,6 +86,21 @@ SELECT
 FROM dev_agentprof_child_launches
 LIMIT 100;
 ```
+
+To compare the agents of a run, such as which one took the time or the tokens:
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+SELECT capture_id, root_capture_id, parent_capture_id, role, harness, model,
+  duration_ms, turns, responses, tools, incomplete, model_busy_ms, tokens_per_s,
+  input_tokens, output_tokens, peak_context, context_share
+FROM dev_agentprof_session_details
+ORDER BY root_capture_id, capture_id
+LIMIT 100;
+```
+
+`dev_agentprof_root_sessions` has one row for each whole run. Both also have
+`prompt_text`: select it only when the question needs it.
 
 `dev_agentprof_delegation` returns capture/root/parent IDs, subagent status,
 harness, retained bounds, `parent_child_extent_overlap_ms`, and — when return

@@ -9,7 +9,7 @@ Subject: [PATCH 09/19] ai: Route AgentProf capture workflow
  2 files changed, 4 insertions(+), 3 deletions(-)
 
 diff --git a/ai/skills/perfetto/SKILL-template.md b/ai/skills/perfetto/SKILL-template.md
-index 02eec6267e..c06096e0f0 100644
+index 02a4315e0b..bbd87f0b99 100644
 --- a/ai/skills/perfetto/SKILL-template.md
 +++ b/ai/skills/perfetto/SKILL-template.md
 @@ -34,6 +34,7 @@ trace.
@@ -19,7 +19,7 @@ index 02eec6267e..c06096e0f0 100644
 +   - No recording yet, or install the recording plugins: [Capture a run]($SKILL_ROOT/workflows/agentprof/capture_an_agent_run.md).
     - Slow run or unfamiliar recording: [Investigate a run]($SKILL_ROOT/workflows/agentprof/investigate_agent_run.md).
     - Response latency and token throughput: [Model performance]($SKILL_ROOT/workflows/agentprof/analyze_model_performance.md).
-    - Slow tools, scripts or child agents: [Tools and delegation]($SKILL_ROOT/workflows/agentprof/analyze_tools_and_delegation.md).
+    - Inference steps and GPU work of the model server (SGLang) behind an agent: [Agent inference]($SKILL_ROOT/workflows/agentprof/analyze_agent_inference.md).
 diff --git a/ai/skills/perfetto/environment-references/cli.md b/ai/skills/perfetto/environment-references/cli.md
 index e4e963f0bd..858c9b1bab 100644
 --- a/ai/skills/perfetto/environment-references/cli.md

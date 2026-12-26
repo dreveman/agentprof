@@ -7,16 +7,16 @@ Add domain routes for agent recordings without changing the shared skill bootstr
 
 Tests: AgentProf workflow packaging and deterministic trace-query checks.
 ---
- ai/skills/perfetto/SKILL-template.md             | 11 ++++++++++-
+ ai/skills/perfetto/SKILL-template.md             | 12 +++++++++++-
  ai/skills/perfetto/environment-references/cli.md |  6 ++++--
  ai/skills/perfetto/environment-references/ui.md  |  4 +++-
- 3 files changed, 17 insertions(+), 4 deletions(-)
+ 3 files changed, 18 insertions(+), 4 deletions(-)
 
 diff --git a/ai/skills/perfetto/SKILL-template.md b/ai/skills/perfetto/SKILL-template.md
-index c0fc21890c..02eec6267e 100644
+index c0fc21890c..02a4315e0b 100644
 --- a/ai/skills/perfetto/SKILL-template.md
 +++ b/ai/skills/perfetto/SKILL-template.md
-@@ -33,7 +33,16 @@ trace.
+@@ -33,7 +33,17 @@ trace.
     - Which GPUs are in the trace: [gpu_info.md]($SKILL_ROOT/workflows/gpu/gpu_info.md)
     - Busy vs idle timeline, idle-gap attribution: [timeline_occupancy.md]($SKILL_ROOT/workflows/gpu/timeline_occupancy.md)
  
@@ -24,6 +24,7 @@ index c0fc21890c..02eec6267e 100644
 +4. **Agent profiling** (AgentProf recordings from Pi, Claude Code, Codex or Muse)
 +   - Slow run or unfamiliar recording: [Investigate a run]($SKILL_ROOT/workflows/agentprof/investigate_agent_run.md).
 +   - Response latency and token throughput: [Model performance]($SKILL_ROOT/workflows/agentprof/analyze_model_performance.md).
++   - Inference steps and GPU work of the model server (SGLang) behind an agent: [Agent inference]($SKILL_ROOT/workflows/agentprof/analyze_agent_inference.md).
 +   - Slow tools, scripts or child agents: [Tools and delegation]($SKILL_ROOT/workflows/agentprof/analyze_tools_and_delegation.md).
 +   - Context growth or compaction: [Context pressure]($SKILL_ROOT/workflows/agentprof/analyze_context_pressure.md).
 +   - Before/after or harness/model comparisons: [Compare runs]($SKILL_ROOT/workflows/agentprof/compare_agent_runs.md).

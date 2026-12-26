@@ -63,7 +63,8 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
   - \`dev_agentprof_turn_system_activity(root_capture_id, max_turns)\` — CPU, scheduling, memory, and spawned processes per turn; pass NULL for every profile
 - \`INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;\` (recordings with a linked SGLang/PyTorch trace)
   - \`dev_agentprof_linked_spans\`, \`dev_agentprof_message_inference\`, and \`dev_agentprof_message_steps\` — profiler spans of each profile, and the recorded prefill/decode steps of each response
-  - \`dev_agentprof_profile_steps(root_capture_id, span_id, step_id, forward_id, stage, batch_size, ts, message_ids, query_tokens, kv_tokens, component, summed_gpu_ns)\` — one row per step and model stage; \`dev_agentprof_step_evidence\` — annotated CPU time and individual kernels of a step
+  - \`dev_agentprof_profile_steps(root_capture_id, span_id, step_id, forward_id, stage, batch_size, ts, message_ids, query_tokens, kv_tokens, component, summed_gpu_ns)\` — one row per step and componentl stage; \`dev_agentprof_step_evidence\` — annotated CPU time and individual kernels of a step
+  - \`dev_agentprof_profile_step_totals(root_capture_id, span_id, step_id, forward_id, stage, batch_size, query_tokens, kv_tokens, message_ids, ts, step_ns, summed_gpu_ns)\` — one row per step with all of its GPU work
 Guidance: alias every selected expression with \`AS <col>\`, never invent columns, and prefer the *_ms / summary views above over raw \`slice\` rows. Durations from \`slice.dur\` are nanoseconds. Token counts are reported usage only; missing usage stays NULL. Do not present unattributed time, script/model-call intervals, or response-header time as waiting or as full request latency. Include \`slice_id\` (or \`id\` + \`ts\`/\`dur\`) if card rows or bars should link to timeline slices on click.
 `.trim();
 

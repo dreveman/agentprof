@@ -26,6 +26,17 @@ configured/effective window, compaction threshold, omitted changes and category
 composition. Show the snapshot timestamp: it may be stale relative to the peak.
 Do not present latest composition as the composition at peak pressure.
 
+For that, read the largest snapshots. For how the context grew, read its counter:
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.context;
+SELECT event_id, capture_id, ts, stage, basis, coverage, estimated_tokens, reported_tokens, window_tokens, categories
+FROM dev_agentprof_context_snapshots
+ORDER BY estimated_tokens DESC, ts
+LIMIT 20;
+SELECT * FROM dev_agentprof_context_history ORDER BY capture_id, ts LIMIT 500;
+```
+
 No snapshots (`snapshots = 0`) means detailed context composition is unavailable.
 A recorded context counter peak can still be useful; NULL is not an empty context.
 Estimated tokens may be character-based and are not tokenizer-exact.

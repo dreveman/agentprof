@@ -85,6 +85,24 @@ SELECT * FROM org_pytorch_kernel_instances ORDER BY dur DESC, ts LIMIT 50;
 SELECT * FROM org_pytorch_kernel_instance_metrics((SELECT id FROM org_pytorch_kernel_instances ORDER BY dur DESC LIMIT 1));
 ```
 
+To compare how the heaviest kernels were launched, and what the hardware counters
+showed, without choosing an instance first, read both for the sample launch of each
+kernel (mirrors **Launch Statistics** of an expanded kernel):
+
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.kernels;
+SELECT ugpu, name, key, value
+FROM org_pytorch_kernel_launch_args
+WHERE name IN (SELECT name FROM org_pytorch_kernels ORDER BY total DESC LIMIT 5)
+ORDER BY span_id, ugpu, name, key
+LIMIT 300;
+SELECT * FROM org_pytorch_kernel_counters ORDER BY span_id, ugpu, name, counter_name LIMIT 300;
+```
+
+`org_pytorch_kernel_counters` needs a counter sample while the kernel ran. No rows
+means none was recorded, or that the kernels are shorter than the time between
+samples. A counter is for the whole device, not only for this kernel.
+
 ## 4. Inspect CUDA or HIP graph replays
 
 When graph launches (`cudaGraphLaunch` or `hipGraphLaunch`) are present in
