@@ -1436,6 +1436,47 @@ try {
   await page.waitForFunction(() => Boolean(window.app.trace && !window.app.isLoadingTrace));
   await page.waitForURL(/#!\/agentprof\?.*agentprof_example=glimmer/);
   await overview().waitFor();
+  // GPU data must reach the rows that the recording describes, whichever of
+  // the GPU and TrackEvent plugins loads first.
+  const gpuTracks = await page.evaluate(() => {
+    const {trace} = window.app;
+    const gpu = trace.defaultWorkspace.tracks.children.find(node => node.name === 'NVIDIA H100');
+    return gpu?.children.map(node => [node.name, node.children.filter(child =>
+      trace.tracks.getTrack(child.uri)?.tags?.trackIds?.length).length]);
+  });
+  assert.deepEqual(gpuTracks, [['Frequency', 0], ['Memory', 0], ['Channels', 3], ['Counters', 4]]);
+  // Each CUDA stream shows its annotations and GPU events in one row, and
+  // selecting either one leads to a visible row.
+  const streams = await page.evaluate(async () => {
+    const {trace} = window.app;
+    const rows = [];
+    for (const node of trace.defaultWorkspace.flatTracks) {
+      if (!node.name.startsWith('Stream #')) continue;
+      const dataset = trace.tracks.getTrack(node.uri).renderer.getDataset();
+      const result = await trace.engine.query(`SELECT COUNT(*) AS slices,
+        SUM(category = 'gpu_user_annotation') AS annotations,
+        MIN(CASE WHEN category = 'gpu_user_annotation' THEN id END) AS annotation,
+        MIN(CASE WHEN category IS NOT 'gpu_user_annotation' THEN id END) AS event
+        FROM (${dataset.query()})`);
+      const row = result.iter({});
+      const visible = [];
+      for (const column of ['annotation', 'event']) {
+        const id = row.get(column);
+        const match = id === null ? undefined : await trace.selection.resolveSqlEvent('slice', Number(id));
+        visible.push(match !== undefined && trace.defaultWorkspace.getTrackByUri(match.trackUri) !== undefined);
+      }
+      rows.push([node.name, node.children.length, Number(row.get('annotations')), Number(row.get('slices')), ...visible]);
+    }
+    return rows;
+  });
+  assert.deepEqual(streams, [
+    ['Stream #13', 0, 10024, 26642, true, true],
+    ['Stream #33', 0, 15, 30, true, true],
+    ['Stream #25', 0, 29, 159, true, true],
+  ]);
+  // Groups that lost all rows to the agent groups must not stay behind.
+  assert.deepEqual(await page.evaluate(() => window.app.trace.defaultWorkspace.flatTracks
+    .filter(node => node.isSummary && !node.hasChildren).map(node => node.fullPath.join(' / '))), []);
   const profileSummary = page.locator('.ap-card').filter({has: page.getByRole('heading',
     {name: 'What happened in this profile?', exact: true})});
   const inferenceSummary = profileSummary.getByRole('region', {name: 'SGLang inference'});

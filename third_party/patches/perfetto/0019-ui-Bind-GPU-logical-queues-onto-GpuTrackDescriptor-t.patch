@@ -1,0 +1,2239 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Agentprof <agentprof@localhost>
+Date: Fri, 25 Dec 2026 08:29:29 -0800
+Subject: [PATCH 19/19] ui: Bind GPU logical queues onto GpuTrackDescriptor
+ tracks
+
+Connect per-process `gpu_logical_queue` `TrackDescriptor` tracks with
+`gpu_slice.logical_queue_id` in `dev.perfetto.Gpu` and
+`dev.perfetto.GpuByProcess`:
+
+- Index process-scoped `(upid, ugpu, gpu_logical_queue)` and GPU-agnostic
+  `(upid, *, gpu_logical_queue)` descriptor targets in `dev.perfetto.Gpu`.
+- Bind `SliceTrack`s in `GpuPlugin` across matching `gpu_slice` rows
+  using a single precomputed layout table, visually merging software
+  `TrackEvent` slices and GPU slices into one row via `internal_layout`
+  when both occupy the same slice descriptor.
+- Skip already-bound `logical_queue_id` slices in `GpuByProcessPlugin` while
+  preserving fallback per-process tracks for unclaimed slices.
+---
+ .../dev.perfetto.Gpu/gpu_track_targets.ts     | 131 ++-
+ .../gpu_track_targets_unittest.ts             | 433 +++++++++-
+ ui/src/plugins/dev.perfetto.Gpu/index.ts      | 283 +++++-
+ .../dev.perfetto.GpuByProcess/index.ts        |  53 +-
+ .../index_unittest.ts                         | 817 ++++++++++++++++++
+ 5 files changed, 1686 insertions(+), 31 deletions(-)
+ create mode 100644 ui/src/plugins/dev.perfetto.GpuByProcess/index_unittest.ts
+
+diff --git a/ui/src/plugins/dev.perfetto.Gpu/gpu_track_targets.ts b/ui/src/plugins/dev.perfetto.Gpu/gpu_track_targets.ts
+index ce4f7cb73e..64ab848235 100644
+--- a/ui/src/plugins/dev.perfetto.Gpu/gpu_track_targets.ts
++++ b/ui/src/plugins/dev.perfetto.Gpu/gpu_track_targets.ts
+@@ -13,6 +13,7 @@
+ // limitations under the License.
+ 
+ import {ThreadSliceDetailsPanel} from '../../components/details/thread_slice_details_tab';
++import type {TrackEventDetailsPanel} from '../../public/details_panel';
+ import type {Trace} from '../../public/trace';
+ import type {Track} from '../../public/track';
+ import {SLICE_TRACK_KIND} from '../../public/track_kinds';
+@@ -34,6 +35,7 @@ export interface GpuDescriptorDimensions {
+   readonly ugpu: number | null;
+   readonly gpuDomain: bigint | null;
+   readonly gpuHwQueue: bigint | null;
++  readonly gpuLogicalQueue: bigint | null;
+ }
+ 
+ export interface GpuHwQueueTarget {
+@@ -44,13 +46,37 @@ export interface GpuHwQueueTarget {
+   ): Promise<void> | void;
+ }
+ 
++export interface GpuLogicalQueueBindContext {
++  readonly uri: string;
++  readonly description: string | null;
++  readonly trackEventTrackIds: ReadonlyArray<number>;
++  readonly upid: number;
++  readonly utid: number | null;
++  readonly hasCallstacks: boolean;
++  readonly createDetailsPanel?: () => TrackEventDetailsPanel;
++}
++
++export interface GpuLogicalQueueTarget {
++  readonly mergeableTrackEventIds: ReadonlyArray<number>;
++  bindLogicalQueueTrack(
++    createTrack: (bindCtx: GpuLogicalQueueBindContext) => Track,
++  ): void;
++}
++
+ export interface GpuDescriptorTargets<
+   TNode = TrackNode,
+   THwQueue = GpuHwQueueTarget,
++  TLogicalQueue = GpuLogicalQueueTarget,
+ > {
+   getGpuNode(ugpu: number): TNode | undefined;
+   getGpuDomainNode(ugpu: number, gpuDomain: bigint): TNode | undefined;
+   getGpuHwQueueTarget(ugpu: number, gpuHwQueue: bigint): THwQueue | undefined;
++  hasLogicalQueueTargets(): boolean;
++  getGpuLogicalQueueTarget(
++    upid: number,
++    ugpu: number | null,
++    gpuLogicalQueue: bigint,
++  ): TLogicalQueue | undefined;
+ }
+ 
+ export interface StagedGpuDescriptorTargets {
+@@ -106,11 +132,16 @@ function resolveCandidate<T>(
+ export class GpuDescriptorTargetsBuilder<
+   TNode = TrackNode,
+   THwQueue = GpuHwQueueTarget,
++  TLogicalQueue = GpuLogicalQueueTarget,
+ > {
+   private readonly dimsByTrackId = new Map<number, GpuDescriptorDimensions>();
+   private readonly gpuNodes = new Map<number, TNode | null>();
+   private readonly domainNodes = new Map<string, ScopedSlot<TNode>>();
+   private readonly hwQueueTargets = new Map<string, ScopedSlot<THwQueue>>();
++  private readonly logicalQueueTargets = new Map<
++    string,
++    TLogicalQueue | null
++  >();
+ 
+   addTrack(args: {
+     readonly trackId: number;
+@@ -121,6 +152,7 @@ export class GpuDescriptorTargetsBuilder<
+     readonly dims: GpuDescriptorDimensions;
+     readonly node: TNode;
+     readonly createHwQueueTarget: () => THwQueue;
++    readonly createLogicalQueueTarget?: () => TLogicalQueue;
+   }): void {
+     const {
+       trackId,
+@@ -131,6 +163,7 @@ export class GpuDescriptorTargetsBuilder<
+       dims,
+       node,
+       createHwQueueTarget,
++      createLogicalQueueTarget,
+     } = args;
+     this.dimsByTrackId.set(trackId, dims);
+     if (trackIds !== undefined) {
+@@ -139,14 +172,32 @@ export class GpuDescriptorTargetsBuilder<
+       }
+     }
+ 
+-    if (dims.ugpu === null) {
+-      return;
+-    }
+-
+     const parentDims =
+       parentId !== null ? this.dimsByTrackId.get(parentId) : undefined;
+     const isGlobal = upid === null && utid === null;
+ 
++    if (dims.gpuLogicalQueue !== null) {
++      if (
++        createLogicalQueueTarget !== undefined &&
++        upid !== null &&
++        utid === null &&
++        (parentDims?.gpuLogicalQueue !== dims.gpuLogicalQueue ||
++          parentDims?.ugpu !== dims.ugpu)
++      ) {
++        const gpuPart = dims.ugpu !== null ? `${dims.ugpu}` : '*';
++        addUniqueCandidate(
++          this.logicalQueueTargets,
++          `${upid}:${gpuPart}:${dims.gpuLogicalQueue}`,
++          createLogicalQueueTarget(),
++        );
++      }
++      return;
++    }
++
++    if (dims.ugpu === null) {
++      return;
++    }
++
+     if (dims.gpuHwQueue !== null) {
+       if (
+         parentDims?.ugpu !== dims.ugpu ||
+@@ -176,8 +227,11 @@ export class GpuDescriptorTargetsBuilder<
+     }
+   }
+ 
+-  build(): GpuDescriptorTargets<TNode, THwQueue> {
+-    const {gpuNodes, domainNodes, hwQueueTargets} = this;
++  build(): GpuDescriptorTargets<TNode, THwQueue, TLogicalQueue> {
++    const {gpuNodes, domainNodes, hwQueueTargets, logicalQueueTargets} = this;
++    const hasLogicalQueues = [...logicalQueueTargets.values()].some(
++      (v) => v !== null,
++    );
+     return {
+       getGpuNode(ugpu: number): TNode | undefined {
+         return gpuNodes.get(ugpu) ?? undefined;
+@@ -191,6 +245,24 @@ export class GpuDescriptorTargetsBuilder<
+       ): THwQueue | undefined {
+         return resolveCandidate(hwQueueTargets, `${ugpu}:${gpuHwQueue}`);
+       },
++      hasLogicalQueueTargets(): boolean {
++        return hasLogicalQueues;
++      },
++      getGpuLogicalQueueTarget(
++        upid: number,
++        ugpu: number | null,
++        gpuLogicalQueue: bigint,
++      ): TLogicalQueue | undefined {
++        if (ugpu !== null) {
++          const exactKey = `${upid}:${ugpu}:${gpuLogicalQueue}`;
++          if (logicalQueueTargets.has(exactKey)) {
++            return logicalQueueTargets.get(exactKey) ?? undefined;
++          }
++        }
++        return (
++          logicalQueueTargets.get(`${upid}:*:${gpuLogicalQueue}`) ?? undefined
++        );
++      },
+     };
+   }
+ }
+@@ -218,6 +290,7 @@ interface RawGpuDescriptorRow {
+   readonly ugpu: number | null;
+   readonly gpuDomain: bigint | null;
+   readonly gpuHwQueue: bigint | null;
++  readonly gpuLogicalQueue: bigint | null;
+ }
+ 
+ function sortRowsTopologically(
+@@ -261,7 +334,7 @@ export async function loadGpuDescriptorTargets(
+   const hasAnyGpuDims = await ctx.engine.query(`
+     select 1
+     from args
+-    where key in ('ugpu', 'gpu_domain', 'gpu_hw_queue')
++    where key in ('ugpu', 'gpu_domain', 'gpu_hw_queue', 'gpu_logical_queue')
+     limit 1
+   `);
+   if (hasAnyGpuDims.numRows() === 0) {
+@@ -295,7 +368,8 @@ export async function loadGpuDescriptorTargets(
+       m.label_index as machineLabelIndex,
+       extract_arg(t.dimension_arg_set_id, 'ugpu') as ugpu,
+       extract_arg(t.dimension_arg_set_id, 'gpu_domain') as gpuDomain,
+-      extract_arg(t.dimension_arg_set_id, 'gpu_hw_queue') as gpuHwQueue
++      extract_arg(t.dimension_arg_set_id, 'gpu_hw_queue') as gpuHwQueue,
++      extract_arg(t.dimension_arg_set_id, 'gpu_logical_queue') as gpuLogicalQueue
+     from _track_event_tracks_ordered_groups g
+     join track t on t.id = g.min_track_id
+     left join process p on p.upid = g.upid
+@@ -309,6 +383,7 @@ export async function loadGpuDescriptorTargets(
+         ugpu is not null
+         or gpuDomain is not null
+         or gpuHwQueue is not null
++        or gpuLogicalQueue is not null
+       )
+     order by minTrackId
+   `);
+@@ -337,6 +412,7 @@ export async function loadGpuDescriptorTargets(
+     ugpu: NUM_NULL,
+     gpuDomain: LONG_NULL,
+     gpuHwQueue: LONG_NULL,
++    gpuLogicalQueue: LONG_NULL,
+   });
+   for (; it.valid(); it.next()) {
+     rawRows.push({
+@@ -362,6 +438,7 @@ export async function loadGpuDescriptorTargets(
+       ugpu: it.ugpu,
+       gpuDomain: it.gpuDomain,
+       gpuHwQueue: it.gpuHwQueue,
++      gpuLogicalQueue: it.gpuLogicalQueue,
+     });
+   }
+ 
+@@ -430,6 +507,7 @@ export async function loadGpuDescriptorTargets(
+         ugpu: row.ugpu,
+         gpuDomain: row.gpuDomain,
+         gpuHwQueue: row.gpuHwQueue,
++        gpuLogicalQueue: row.gpuLogicalQueue,
+       },
+       node: stagingNode,
+       createHwQueueTarget: () => ({
+@@ -487,6 +565,43 @@ export async function loadGpuDescriptorTargets(
+           };
+         },
+       }),
++      createLogicalQueueTarget: () => {
++        let childSeq = 0;
++        const canMergeOnce = () => canMerge && entry.mergedTrack === undefined;
++        return {
++          get mergeableTrackEventIds(): ReadonlyArray<number> {
++            return canMergeOnce() && row.hasData ? row.trackIds : [];
++          },
++          bindLogicalQueueTrack: (createTrack) => {
++            if (!canMergeOnce()) {
++              const childUri = `/gpu_logical_queue_${row.upid ?? 0}_${row.minTrackId}_${childSeq++}`;
++              const childTrack = createTrack({
++                uri: childUri,
++                description: null,
++                trackEventTrackIds: [],
++                upid: row.upid ?? 0,
++                utid: row.utid,
++                hasCallstacks: false,
++              });
++              ctx.tracks.registerTrack(childTrack);
++              entry.extraChildTracks.push(childTrack);
++              return;
++            }
++            entry.mergedTrack = createTrack({
++              uri,
++              description: row.description,
++              trackEventTrackIds: row.hasData ? row.trackIds : [],
++              upid: row.upid ?? 0,
++              utid: row.utid,
++              hasCallstacks: row.hasCallstacks,
++              createDetailsPanel:
++                row.hasData || row.hasCallstacks
++                  ? createDetailsPanel
++                  : undefined,
++            });
++          },
++        };
++      },
+     });
+   }
+ 
+diff --git a/ui/src/plugins/dev.perfetto.Gpu/gpu_track_targets_unittest.ts b/ui/src/plugins/dev.perfetto.Gpu/gpu_track_targets_unittest.ts
+index 498b06b7d1..dac3ce83fe 100644
+--- a/ui/src/plugins/dev.perfetto.Gpu/gpu_track_targets_unittest.ts
++++ b/ui/src/plugins/dev.perfetto.Gpu/gpu_track_targets_unittest.ts
+@@ -38,13 +38,14 @@ function dims(
+   ugpu: number | null,
+   gpuDomain: bigint | null = null,
+   gpuHwQueue: bigint | null = null,
++  gpuLogicalQueue: bigint | null = null,
+ ): GpuDescriptorDimensions {
+-  return {ugpu, gpuDomain, gpuHwQueue};
++  return {ugpu, gpuDomain, gpuHwQueue, gpuLogicalQueue};
+ }
+ 
+ describe('GpuDescriptorTargetsBuilder', () => {
+   test('indexes GPU, domain, and queue roots without letting children overwrite ancestors', () => {
+-    const builder = new GpuDescriptorTargetsBuilder<string, string>();
++    const builder = new GpuDescriptorTargetsBuilder<string, string, string>();
+     builder.addTrack({
+       trackId: 1,
+       parentId: null,
+@@ -53,6 +54,7 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0),
+       node: 'NVIDIA H100',
+       createHwQueueTarget: () => 'queue:H100',
++      createLogicalQueueTarget: () => 'lq:H100',
+     });
+     // Organizational subgroup inherits ugpu=0 from parent 1.
+     builder.addTrack({
+@@ -63,6 +65,7 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0),
+       node: 'Channels',
+       createHwQueueTarget: () => 'queue:Channels',
++      createLogicalQueueTarget: () => 'lq:Channels',
+     });
+     builder.addTrack({
+       trackId: 3,
+@@ -72,6 +75,7 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0, null, 0n),
+       node: 'Channel #0',
+       createHwQueueTarget: () => 'queue:Channel #0',
++      createLogicalQueueTarget: () => 'lq:Channel #0',
+     });
+     builder.addTrack({
+       trackId: 4,
+@@ -81,6 +85,7 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0, 2n, null),
+       node: 'SM #2',
+       createHwQueueTarget: () => 'queue:SM #2',
++      createLogicalQueueTarget: () => 'lq:SM #2',
+     });
+     // Subgroup under SM #2 inherits (ugpu=0, gpuDomain=2n).
+     builder.addTrack({
+@@ -91,19 +96,21 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0, 2n, null),
+       node: 'Warp Schedulers',
+       createHwQueueTarget: () => 'queue:Warp Schedulers',
++      createLogicalQueueTarget: () => 'lq:Warp Schedulers',
+     });
+ 
+     const targets = builder.build();
+     expect(targets.getGpuNode(0)).toBe('NVIDIA H100');
+     expect(targets.getGpuDomainNode(0, 2n)).toBe('SM #2');
+     expect(targets.getGpuHwQueueTarget(0, 0n)).toBe('queue:Channel #0');
++    expect(targets.hasLogicalQueueTargets()).toBe(false);
+     expect(targets.getGpuNode(1)).toBeUndefined();
+     expect(targets.getGpuDomainNode(0, 3n)).toBeUndefined();
+     expect(targets.getGpuHwQueueTarget(0, 1n)).toBeUndefined();
+   });
+ 
+   test('does not treat a standalone leaf queue or domain descriptor as a GPU-wide container', () => {
+-    const builder = new GpuDescriptorTargetsBuilder<string, string>();
++    const builder = new GpuDescriptorTargetsBuilder<string, string, string>();
+     builder.addTrack({
+       trackId: 1,
+       parentId: null,
+@@ -112,6 +119,7 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0, null, 7n),
+       node: 'Compute Queue 7',
+       createHwQueueTarget: () => 'queue:7',
++      createLogicalQueueTarget: () => 'lq:7',
+     });
+     builder.addTrack({
+       trackId: 2,
+@@ -121,6 +129,7 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0, 4n, null),
+       node: 'SM #4',
+       createHwQueueTarget: () => 'queue:SM #4',
++      createLogicalQueueTarget: () => 'lq:SM #4',
+     });
+ 
+     const targets = builder.build();
+@@ -130,7 +139,11 @@ describe('GpuDescriptorTargetsBuilder', () => {
+   });
+ 
+   test('keeps GPU-wide containers global while resolving scoped queues/domains', () => {
+-    const withProcessDevice = new GpuDescriptorTargetsBuilder<string, string>();
++    const withProcessDevice = new GpuDescriptorTargetsBuilder<
++      string,
++      string,
++      string
++    >();
+     // Per-process CUDA -> Device #0 container must not capture global GPU 0
+     // tracks when no global GPU 0 descriptor is present.
+     withProcessDevice.addTrack({
+@@ -141,10 +154,15 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0),
+       node: 'Process 1 Device #0',
+       createHwQueueTarget: () => 'p1',
++      createLogicalQueueTarget: () => 'lq:p1',
+     });
+     expect(withProcessDevice.build().getGpuNode(0)).toBeUndefined();
+ 
+-    const withGlobal = new GpuDescriptorTargetsBuilder<string, string>();
++    const withGlobal = new GpuDescriptorTargetsBuilder<
++      string,
++      string,
++      string
++    >();
+     withGlobal.addTrack({
+       trackId: 10,
+       parentId: null,
+@@ -153,6 +171,7 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0),
+       node: 'Process 1 Device #0',
+       createHwQueueTarget: () => 'p1',
++      createLogicalQueueTarget: () => 'lq:p1',
+     });
+     withGlobal.addTrack({
+       trackId: 20,
+@@ -162,10 +181,15 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0),
+       node: 'Global GPU 0',
+       createHwQueueTarget: () => 'global',
++      createLogicalQueueTarget: () => 'lq:global',
+     });
+     expect(withGlobal.build().getGpuNode(0)).toBe('Global GPU 0');
+ 
+-    const singleScopedQueue = new GpuDescriptorTargetsBuilder<string, string>();
++    const singleScopedQueue = new GpuDescriptorTargetsBuilder<
++      string,
++      string,
++      string
++    >();
+     singleScopedQueue.addTrack({
+       trackId: 10,
+       parentId: null,
+@@ -174,10 +198,12 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0, null, 3n),
+       node: 'Process 1 Queue 3',
+       createHwQueueTarget: () => 'p1:q3',
++      createLogicalQueueTarget: () => 'lq:p1:q3',
+     });
+     expect(singleScopedQueue.build().getGpuHwQueueTarget(0, 3n)).toBe('p1:q3');
+ 
+     const ambiguousScopedQueue = new GpuDescriptorTargetsBuilder<
++      string,
+       string,
+       string
+     >();
+@@ -189,6 +215,7 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0, null, 3n),
+       node: 'Rank 0 Queue 3',
+       createHwQueueTarget: () => 'r0:q3',
++      createLogicalQueueTarget: () => 'lq:r0:q3',
+     });
+     ambiguousScopedQueue.addTrack({
+       trackId: 20,
+@@ -198,6 +225,7 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0, null, 3n),
+       node: 'Rank 1 Queue 3',
+       createHwQueueTarget: () => 'r1:q3',
++      createLogicalQueueTarget: () => 'lq:r1:q3',
+     });
+     expect(
+       ambiguousScopedQueue.build().getGpuHwQueueTarget(0, 3n),
+@@ -254,8 +282,177 @@ describe('GpuDescriptorTargetsBuilder', () => {
+     expect(builtAmbiguousGlobal.getGpuHwQueueTarget(0, 3n)).toBeUndefined();
+   });
+ 
++  test('indexes process-scoped logical queues per (upid, ugpu) and GPU-agnostic fallback', () => {
++    const builder = new GpuDescriptorTargetsBuilder<string, string, string>();
++    const streamId = 9007199254740993n;
++
++    // Process 1: Device #0 -> Stream and Device #1 -> Stream with the same
++    // logical_queue_id, plus a child track inheriting Stream's dimensions.
++    builder.addTrack({
++      trackId: 10,
++      parentId: null,
++      upid: 1,
++      utid: null,
++      dims: dims(0),
++      node: 'Device #0',
++      createHwQueueTarget: () => 'hw:d0',
++      createLogicalQueueTarget: () => 'lq:d0',
++    });
++    builder.addTrack({
++      trackId: 11,
++      parentId: 10,
++      upid: 1,
++      utid: null,
++      dims: dims(0, null, null, streamId),
++      node: 'Device #0 Stream',
++      createHwQueueTarget: () => 'hw:d0s',
++      createLogicalQueueTarget: () => 'lq:p1:g0:stream',
++    });
++    builder.addTrack({
++      trackId: 12,
++      parentId: 11,
++      upid: 1,
++      utid: null,
++      dims: dims(0, null, null, streamId),
++      node: 'Subtrack under Stream',
++      createHwQueueTarget: () => 'hw:sub',
++      createLogicalQueueTarget: () => 'lq:sub',
++    });
++    builder.addTrack({
++      trackId: 13,
++      parentId: null,
++      upid: 1,
++      utid: null,
++      dims: dims(1),
++      node: 'Device #1',
++      createHwQueueTarget: () => 'hw:d1',
++      createLogicalQueueTarget: () => 'lq:d1',
++    });
++    builder.addTrack({
++      trackId: 14,
++      parentId: 13,
++      upid: 1,
++      utid: null,
++      dims: dims(1, null, null, streamId),
++      node: 'Device #1 Stream',
++      createHwQueueTarget: () => 'hw:d1s',
++      createLogicalQueueTarget: () => 'lq:p1:g1:stream',
++    });
++
++    // Process 1: GPU-agnostic logical queue (ugpu === null).
++    builder.addTrack({
++      trackId: 15,
++      parentId: null,
++      upid: 1,
++      utid: null,
++      dims: dims(null, null, null, 9n),
++      node: 'Process Queue #9',
++      createHwQueueTarget: () => 'hw:q9',
++      createLogicalQueueTarget: () => 'lq:p1:*:9',
++    });
++
++    // Invalid global and thread-scoped logical queue descriptors are ignored.
++    builder.addTrack({
++      trackId: 20,
++      parentId: null,
++      upid: null,
++      utid: null,
++      dims: dims(0, null, null, 42n),
++      node: 'Global Logical Queue',
++      createHwQueueTarget: () => 'hw:glq',
++      createLogicalQueueTarget: () => 'lq:global:42',
++    });
++    builder.addTrack({
++      trackId: 21,
++      parentId: null,
++      upid: 1,
++      utid: 5,
++      dims: dims(0, null, null, 43n),
++      node: 'Thread Logical Queue',
++      createHwQueueTarget: () => 'hw:tlq',
++      createLogicalQueueTarget: () => 'lq:thread:43',
++    });
++
++    // Duplicate unmerged logical queue descriptors in Process 2 are rejected,
++    // and do not fall through to a wildcard descriptor for the same queue.
++    builder.addTrack({
++      trackId: 29,
++      parentId: null,
++      upid: 2,
++      utid: null,
++      dims: dims(null, null, null, 7n),
++      node: 'Wildcard 7',
++      createHwQueueTarget: () => 'hw:w',
++      createLogicalQueueTarget: () => 'lq:p2:*:7',
++    });
++    builder.addTrack({
++      trackId: 30,
++      parentId: null,
++      upid: 2,
++      utid: null,
++      dims: dims(0, null, null, 7n),
++      node: 'Dup A',
++      createHwQueueTarget: () => 'hw:a',
++      createLogicalQueueTarget: () => 'lq:dupA',
++    });
++    builder.addTrack({
++      trackId: 31,
++      parentId: null,
++      upid: 2,
++      utid: null,
++      dims: dims(0, null, null, 7n),
++      node: 'Dup B',
++      createHwQueueTarget: () => 'hw:b',
++      createLogicalQueueTarget: () => 'lq:dupB',
++    });
++
++    const targets = builder.build();
++    expect(targets.hasLogicalQueueTargets()).toBe(true);
++    expect(targets.getGpuLogicalQueueTarget(1, 0, streamId)).toBe(
++      'lq:p1:g0:stream',
++    );
++    expect(targets.getGpuLogicalQueueTarget(1, 1, streamId)).toBe(
++      'lq:p1:g1:stream',
++    );
++    expect(targets.getGpuLogicalQueueTarget(1, 2, streamId)).toBeUndefined();
++    expect(targets.getGpuLogicalQueueTarget(1, 0, 9n)).toBe('lq:p1:*:9');
++    expect(targets.getGpuLogicalQueueTarget(1, 1, 9n)).toBe('lq:p1:*:9');
++    expect(targets.getGpuLogicalQueueTarget(1, null, 9n)).toBe('lq:p1:*:9');
++    expect(targets.getGpuLogicalQueueTarget(1, 0, 42n)).toBeUndefined();
++    expect(targets.getGpuLogicalQueueTarget(1, 0, 43n)).toBeUndefined();
++    expect(targets.getGpuLogicalQueueTarget(2, 0, 7n)).toBeUndefined();
++    expect(targets.getGpuLogicalQueueTarget(2, 1, 7n)).toBe('lq:p2:*:7');
++
++    const duplicateOnly = new GpuDescriptorTargetsBuilder<
++      string,
++      string,
++      string
++    >();
++    duplicateOnly.addTrack({
++      trackId: 1,
++      parentId: null,
++      upid: 1,
++      utid: null,
++      dims: dims(0, null, null, 7n),
++      node: 'Dup 1',
++      createHwQueueTarget: () => 'hw:1',
++      createLogicalQueueTarget: () => 'lq:1',
++    });
++    duplicateOnly.addTrack({
++      trackId: 2,
++      parentId: null,
++      upid: 1,
++      utid: null,
++      dims: dims(0, null, null, 7n),
++      node: 'Dup 2',
++      createHwQueueTarget: () => 'hw:2',
++      createLogicalQueueTarget: () => 'lq:2',
++    });
++    expect(duplicateOnly.build().hasLogicalQueueTargets()).toBe(false);
++  });
++
+   test('preserves 64-bit queue and domain IDs beyond JS number precision', () => {
+-    const builder = new GpuDescriptorTargetsBuilder<string, string>();
++    const builder = new GpuDescriptorTargetsBuilder<string, string, string>();
+     const q1 = 9007199254740992n;
+     const q2 = 9007199254740993n;
+     builder.addTrack({
+@@ -266,6 +463,7 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0, null, q1),
+       node: 'Q1',
+       createHwQueueTarget: () => 'target:q1',
++      createLogicalQueueTarget: () => 'lq:q1',
+     });
+     builder.addTrack({
+       trackId: 2,
+@@ -275,6 +473,7 @@ describe('GpuDescriptorTargetsBuilder', () => {
+       dims: dims(0, null, q2),
+       node: 'Q2',
+       createHwQueueTarget: () => 'target:q2',
++      createLogicalQueueTarget: () => 'lq:q2',
+     });
+ 
+     const targets = builder.build();
+@@ -306,6 +505,7 @@ interface FakeDescriptorRow {
+   readonly ugpu: number | null;
+   readonly gpuDomain: bigint | null;
+   readonly gpuHwQueue: bigint | null;
++  readonly gpuLogicalQueue: bigint | null;
+ }
+ 
+ function makeFakeQueryResult<T extends object>(
+@@ -420,6 +620,7 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+         ugpu: 0,
+         gpuDomain: null,
+         gpuHwQueue: null,
++        gpuLogicalQueue: null,
+       },
+       {
+         minTrackId: 11,
+@@ -444,6 +645,7 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+         ugpu: 0,
+         gpuDomain: null,
+         gpuHwQueue: 0n,
++        gpuLogicalQueue: null,
+       },
+       {
+         // Sibling-merged group where trackIds[0] (14) != minTrackId (12):
+@@ -469,6 +671,7 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+         ugpu: 0,
+         gpuDomain: null,
+         gpuHwQueue: 1n,
++        gpuLogicalQueue: null,
+       },
+       {
+         minTrackId: 15,
+@@ -493,6 +696,7 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+         ugpu: 0,
+         gpuDomain: null,
+         gpuHwQueue: 98n,
++        gpuLogicalQueue: null,
+       },
+       {
+         minTrackId: 16,
+@@ -517,6 +721,7 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+         ugpu: 0,
+         gpuDomain: null,
+         gpuHwQueue: 3n,
++        gpuLogicalQueue: null,
+       },
+       {
+         minTrackId: 20,
+@@ -541,6 +746,109 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+         ugpu: 0,
+         gpuDomain: null,
+         gpuHwQueue: 2n,
++        gpuLogicalQueue: null,
++      },
++      {
++        minTrackId: 22,
++        rawTrackIds: '22',
++        parentId: 21,
++        orderId: 1,
++        upid: 1,
++        utid: null,
++        name: 'Device #0',
++        description: null,
++        isCounter: 0,
++        isState: 0,
++        hasData: 0,
++        hasChildren: 1,
++        hasCallstacks: 0,
++        threadName: null,
++        tid: null,
++        pid: 100n,
++        processName: 'worker',
++        machineName: null,
++        machineLabelIndex: null,
++        ugpu: 0,
++        gpuDomain: null,
++        gpuHwQueue: null,
++        gpuLogicalQueue: null,
++      },
++      {
++        minTrackId: 23,
++        rawTrackIds: '23',
++        parentId: 22,
++        orderId: 1,
++        upid: 1,
++        utid: null,
++        name: 'Stream #7',
++        description: 'CUDA stream',
++        isCounter: 0,
++        isState: 0,
++        hasData: 0,
++        hasChildren: 0,
++        hasCallstacks: 0,
++        threadName: null,
++        tid: null,
++        pid: 100n,
++        processName: 'worker',
++        machineName: null,
++        machineLabelIndex: null,
++        ugpu: 0,
++        gpuDomain: null,
++        gpuHwQueue: null,
++        gpuLogicalQueue: 7n,
++      },
++      {
++        // Annotated logical queue with sibling-merged trackIds ('25,24'):
++        minTrackId: 24,
++        rawTrackIds: '25,24',
++        parentId: 22,
++        orderId: 2,
++        upid: 1,
++        utid: null,
++        name: 'Stream #13',
++        description: 'Annotated stream',
++        isCounter: 0,
++        isState: 0,
++        hasData: 1,
++        hasChildren: 1,
++        hasCallstacks: 1,
++        threadName: null,
++        tid: null,
++        pid: 100n,
++        processName: 'worker',
++        machineName: null,
++        machineLabelIndex: null,
++        ugpu: 0,
++        gpuDomain: null,
++        gpuHwQueue: null,
++        gpuLogicalQueue: 13n,
++      },
++      {
++        // Annotated logical queue with no matching GPU slices:
++        minTrackId: 26,
++        rawTrackIds: '26',
++        parentId: 22,
++        orderId: 3,
++        upid: 1,
++        utid: null,
++        name: 'Stream #99',
++        description: 'Annotation-only stream',
++        isCounter: 0,
++        isState: 0,
++        hasData: 1,
++        hasChildren: 0,
++        hasCallstacks: 0,
++        threadName: null,
++        tid: null,
++        pid: 100n,
++        processName: 'worker',
++        machineName: null,
++        machineLabelIndex: null,
++        ugpu: 0,
++        gpuDomain: null,
++        gpuHwQueue: null,
++        gpuLogicalQueue: 99n,
+       },
+       {
+         minTrackId: 31,
+@@ -565,10 +873,14 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+         ugpu: 0,
+         gpuDomain: null,
+         gpuHwQueue: 99n,
++        gpuLogicalQueue: null,
+       },
+     ];
+ 
+     const originalCh2Renderer = {render: () => {}} as unknown as TrackRenderer;
++    const originalStream99Renderer = {
++      render: () => {},
++    } as unknown as TrackRenderer;
+     const originalCounterRenderer = {
+       render: () => {},
+     } as unknown as TrackRenderer;
+@@ -680,6 +992,58 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+         }),
+       );
+ 
++      const cudaGroup = new TrackNode({
++        uri: '/track_event_21',
++        name: 'CUDA',
++        sortOrder: 2,
++        isSummary: true,
++      });
++      processGroup1.addChildInOrder(cudaGroup);
++
++      const device0Group = new TrackNode({
++        uri: '/track_event_22',
++        name: 'Device #0',
++        sortOrder: 1,
++        isSummary: true,
++      });
++      cudaGroup.addChildInOrder(device0Group);
++
++      ctx.tracks.registerTrack({
++        uri: '/track_event_25',
++        description: 'Annotated stream',
++        renderer: {render: () => {}} as unknown as TrackRenderer,
++      });
++      const stream13Node = new TrackNode({
++        uri: '/track_event_25',
++        name: 'Stream #13',
++        sortOrder: 2,
++        isSummary: false,
++        subtitle: 'kineto',
++        chips: ['cuda'],
++      });
++      stream13Node.addChildInOrder(
++        new TrackNode({
++          uri: '/track_event_25_child',
++          name: 'Stream Subtrack',
++          sortOrder: 1,
++        }),
++      );
++      device0Group.addChildInOrder(stream13Node);
++
++      ctx.tracks.registerTrack({
++        uri: '/track_event_26',
++        description: 'Annotation-only stream',
++        renderer: originalStream99Renderer,
++      });
++      device0Group.addChildInOrder(
++        new TrackNode({
++          uri: '/track_event_26',
++          name: 'Stream #99',
++          sortOrder: 3,
++          isSummary: false,
++        }),
++      );
++
+       const idleCuda = new TrackNode({
+         uri: '/track_event_30',
+         name: 'Idle CUDA',
+@@ -708,6 +1072,34 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+       await staged.targets
+         .getGpuHwQueueTarget(0, 3n)!
+         .bindSliceTracks([53], 1, 'hw3');
++      staged.targets
++        .getGpuLogicalQueueTarget(1, 0, 7n)!
++        .bindLogicalQueueTrack(({uri, description, upid}) => ({
++          uri,
++          description: description ?? undefined,
++          tags: {kinds: ['SliceTrack'], upid},
++          renderer: {render: () => {}} as unknown as TrackRenderer,
++        }));
++      const stream13Target = staged.targets.getGpuLogicalQueueTarget(
++        1,
++        0,
++        13n,
++      )!;
++      expect(stream13Target.mergeableTrackEventIds).toEqual([25, 24]);
++      stream13Target.bindLogicalQueueTrack(
++        ({uri, description, trackEventTrackIds, upid, hasCallstacks}) => ({
++          uri,
++          description: description ?? undefined,
++          tags: {
++            kinds: ['SliceTrack'],
++            upid,
++            trackIds: trackEventTrackIds,
++            trackEvent: true,
++            hasCallstacks,
++          },
++          renderer: {render: () => {}} as unknown as TrackRenderer,
++        }),
++      );
+       staged.completeTraceLoad();
+     };
+ 
+@@ -721,6 +1113,7 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+     await onTraceReady.notify();
+ 
+     const ch1Node = defaultWorkspace.getTrackByUri('/track_event_14');
++    const s13Node = defaultWorkspace.getTrackByUri('/track_event_25');
+     return {
+       tree: snapshotTree(defaultWorkspace.tracks),
+       registeredUris: [...registeredTracks.keys()].sort(),
+@@ -729,9 +1122,17 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+       ch1Tags: registeredTracks.get('/track_event_14')?.tags,
+       ch1Subtitle: ch1Node?.subtitle,
+       ch1Chips: ch1Node?.chips,
++      s7Desc: registeredTracks.get('/track_event_23')?.description,
++      s13Desc: registeredTracks.get('/track_event_25')?.description,
++      s13Tags: registeredTracks.get('/track_event_25')?.tags,
++      s13Subtitle: s13Node?.subtitle,
++      s13Chips: s13Node?.chips,
+       ch2Untouched:
+         registeredTracks.get('/track_event_15')?.renderer ===
+         originalCh2Renderer,
++      s99Untouched:
++        registeredTracks.get('/track_event_26')?.renderer ===
++        originalStream99Renderer,
+       counterUntouched:
+         registeredTracks.get('/track_event_16')?.renderer ===
+         originalCounterRenderer,
+@@ -746,6 +1147,12 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+     expect(gpuFirst.tree).toEqual([
+       'worker 100 [summary=true, uri=/process_1]',
+       '  Direct Queue [summary=false, uri=/track_event_20]',
++      '  CUDA [summary=true, uri=/track_event_21]',
++      '    Device #0 [summary=true, uri=/track_event_22]',
++      '      Stream #7 [summary=false, uri=/track_event_23]',
++      '      Stream #13 [summary=false, uri=/track_event_25]',
++      '        Stream Subtrack [summary=false, uri=/track_event_25_child]',
++      '      Stream #99 [summary=false, uri=/track_event_26]',
+       'NVIDIA H100 [summary=true, uri=/track_event_9]',
+       '  Frequency [summary=false, uri=/gpu_freq_0]',
+       '  Channels [summary=true, uri=/track_event_10]',
+@@ -769,7 +1176,19 @@ describe('loadGpuDescriptorTargets plugin load order', () => {
+     });
+     expect(gpuFirst.ch1Subtitle).toBe('annotated');
+     expect(gpuFirst.ch1Chips).toEqual(['custom']);
++    expect(gpuFirst.s7Desc).toBe('CUDA stream');
++    expect(gpuFirst.s13Desc).toBe('Annotated stream');
++    expect(gpuFirst.s13Tags).toEqual({
++      kinds: ['SliceTrack'],
++      upid: 1,
++      trackIds: [25, 24],
++      trackEvent: true,
++      hasCallstacks: true,
++    });
++    expect(gpuFirst.s13Subtitle).toBe('kineto');
++    expect(gpuFirst.s13Chips).toEqual(['cuda']);
+     expect(gpuFirst.ch2Untouched).toBe(true);
++    expect(gpuFirst.s99Untouched).toBe(true);
+     expect(gpuFirst.counterUntouched).toBe(true);
+   });
+ });
+diff --git a/ui/src/plugins/dev.perfetto.Gpu/index.ts b/ui/src/plugins/dev.perfetto.Gpu/index.ts
+index f8b1f21f99..fd032f0310 100644
+--- a/ui/src/plugins/dev.perfetto.Gpu/index.ts
++++ b/ui/src/plugins/dev.perfetto.Gpu/index.ts
+@@ -12,20 +12,30 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
++import m from 'mithril';
++import {exists} from '../../base/utils';
++import {getColorForSlice} from '../../components/colorizer';
++import {ThreadSliceDetailsPanel} from '../../components/details/thread_slice_details_tab';
+ import {Gpu} from '../../components/gpu';
++import {SliceTrack, renderTooltip} from '../../components/tracks/slice_track';
+ import type {PerfettoPlugin} from '../../public/plugin';
+ import type {Trace} from '../../public/trace';
+ import {COUNTER_TRACK_KIND, SLICE_TRACK_KIND} from '../../public/track_kinds';
+ import {getMachineCount, getTrackName} from '../../public/utils';
+ import {TrackNode} from '../../public/workspace';
++import {SourceDataset} from '../../trace_processor/dataset';
+ import {
++  LONG,
+   LONG_NULL,
+   NUM,
+   NUM_NULL,
+   STR,
+   STR_NULL,
+ } from '../../trace_processor/query_result';
+-import {createPerfettoTable} from '../../trace_processor/sql_utils';
++import {
++  createPerfettoIndex,
++  createPerfettoTable,
++} from '../../trace_processor/sql_utils';
+ import ProcessThreadGroupsPlugin from '../dev.perfetto.ProcessThreadGroups';
+ import StandardGroupsPlugin from '../dev.perfetto.StandardGroups';
+ import TraceProcessorTrackPlugin from '../dev.perfetto.TraceProcessorTrack';
+@@ -33,6 +43,7 @@ import {TraceProcessorCounterTrack} from '../dev.perfetto.TraceProcessorTrack/tr
+ import {createTraceProcessorSliceTrack} from '../dev.perfetto.TraceProcessorTrack/trace_processor_slice_track';
+ import {
+   type GpuDescriptorTargets,
++  type GpuLogicalQueueTarget,
+   loadGpuDescriptorTargets,
+ } from './gpu_track_targets';
+ 
+@@ -175,6 +186,11 @@ export default class GpuPlugin implements PerfettoPlugin {
+   private groups = new Map<string, TrackNode>();
+   private gpuCount = 0;
+   private numMachines = 0;
++  private claimedLogicalQueuesTable?: string;
++
++  getClaimedLogicalQueuesTable(): string | undefined {
++    return this.claimedLogicalQueuesTable;
++  }
+ 
+   async onTraceLoad(ctx: Trace): Promise<void> {
+     const gpuCountResult = await ctx.engine.query(`
+@@ -187,6 +203,7 @@ export default class GpuPlugin implements PerfettoPlugin {
+     await this.addGpuFreq(ctx, stagedTargets.targets);
+     await this.addCounters(ctx, stagedTargets.targets);
+     await this.addSlices(ctx, stagedTargets.targets);
++    await this.addLogicalQueues(ctx, stagedTargets.targets);
+ 
+     stagedTargets.completeTraceLoad();
+   }
+@@ -845,4 +862,268 @@ export default class GpuPlugin implements PerfettoPlugin {
+       );
+     }
+   }
++
++  private async addLogicalQueues(ctx: Trace, gpuTargets: GpuDescriptorTargets) {
++    if (!gpuTargets.hasLogicalQueueTargets()) {
++      return;
++    }
++
++    const distinctQueues = await ctx.engine.query(`
++      select
++        d.upid,
++        d.track_id as trackId,
++        d.logical_queue_id as logicalQueueId,
++        extract_arg(t.dimension_arg_set_id, 'ugpu') as ugpu
++      from (
++        select distinct upid, track_id, logical_queue_id
++        from gpu_slice
++        where upid is not null and logical_queue_id is not null
++      ) d
++      left join track t on t.id = d.track_id
++      order by d.upid, d.track_id, d.logical_queue_id
++    `);
++    const it = distinctQueues.iter({
++      upid: NUM,
++      trackId: NUM,
++      logicalQueueId: LONG,
++      ugpu: NUM_NULL,
++    });
++
++    const targets: GpuLogicalQueueTarget[] = [];
++    const targetIdxByTarget = new Map<GpuLogicalQueueTarget, number>();
++    const claimedValues: string[] = [];
++    const trackEventValues: string[] = [];
++    for (; it.valid(); it.next()) {
++      const target = gpuTargets.getGpuLogicalQueueTarget(
++        it.upid,
++        it.ugpu,
++        it.logicalQueueId,
++      );
++      if (target === undefined) {
++        continue;
++      }
++      let targetIdx = targetIdxByTarget.get(target);
++      if (targetIdx === undefined) {
++        targetIdx = targets.length;
++        targets.push(target);
++        targetIdxByTarget.set(target, targetIdx);
++        for (const teTrackId of target.mergeableTrackEventIds) {
++          trackEventValues.push(`(${targetIdx}, ${teTrackId})`);
++        }
++      }
++      claimedValues.push(
++        `(${targetIdx}, ${it.upid}, ${it.trackId}, ${it.logicalQueueId})`,
++      );
++    }
++
++    if (claimedValues.length === 0) {
++      return;
++    }
++
++    const claimedTable = await createPerfettoTable({
++      engine: ctx.engine,
++      as: `
++        with c(target_idx, upid, track_id, logical_queue_id) as (
++          values ${claimedValues.join(', ')}
++        )
++        select * from c
++      `,
++    });
++    ctx.trash.defer(() => {
++      void claimedTable[Symbol.asyncDispose]();
++    });
++    await createPerfettoIndex({
++      engine: ctx.engine,
++      on: `${claimedTable.name}(upid, track_id, logical_queue_id)`,
++    });
++    this.claimedLogicalQueuesTable = claimedTable.name;
++
++    const trackEventUnionSql =
++      trackEventValues.length > 0
++        ? `
++            union all
++            select
++              te.target_idx,
++              0 as is_gpu,
++              s.depth as orig_depth,
++              s.id,
++              s.ts,
++              s.dur,
++              s.name,
++              s.category,
++              extract_arg(s.arg_set_id, 'correlation_id') as correlation_id,
++              s.arg_set_id,
++              s.parent_id
++            from (
++              with te(target_idx, track_id) as (
++                values ${trackEventValues.join(', ')}
++              )
++              select * from te
++            ) te
++            join slice s on s.track_id = te.track_id
++          `
++        : '';
++
++    // Ordering by (target_idx, ts, dur desc, is_gpu, orig_depth, id) marks
++    // target_idx as Sorted in Dataframe (enabling binary-searched eq/in filters
++    // and UnionDataset merging), keeps each target's contiguous row range
++    // sorted by ts for slice_mipmap, and nests GPU kernels below enclosing or
++    // equal-span TrackEvent annotations even when a kernel has a lower slice id.
++    const logicalSlicesTable = await createPerfettoTable({
++      engine: ctx.engine,
++      as: `
++        with
++          combined_slices as (
++            select
++              c.target_idx,
++              1 as is_gpu,
++              s.depth as orig_depth,
++              s.id,
++              s.ts,
++              s.dur,
++              s.name,
++              s.category,
++              extract_arg(s.arg_set_id, 'correlation_id') as correlation_id,
++              s.arg_set_id,
++              s.parent_id
++            from gpu_slice s
++            join ${claimedTable.name} c
++              on c.upid = s.upid
++              and c.track_id = s.track_id
++              and c.logical_queue_id = s.logical_queue_id
++            ${trackEventUnionSql}
++          )
++        select
++          target_idx,
++          id,
++          ts,
++          dur,
++          internal_layout(ts, dur) over (
++            partition by target_idx
++            order by
++              ts,
++              iif(dur < 0, 9223372036854775807, dur) desc,
++              is_gpu,
++              orig_depth,
++              id
++            rows between unbounded preceding and current row
++          ) as depth,
++          name,
++          category,
++          correlation_id,
++          arg_set_id,
++          parent_id
++        from combined_slices
++        order by
++          target_idx,
++          ts,
++          iif(dur < 0, 9223372036854775807, dur) desc,
++          is_gpu,
++          orig_depth,
++          id
++      `,
++    });
++    ctx.trash.defer(() => {
++      void logicalSlicesTable[Symbol.asyncDispose]();
++    });
++
++    const depthRes = await ctx.engine.query(`
++      select target_idx as targetIdx, max(depth) as maxDepth
++      from ${logicalSlicesTable.name}
++      group by target_idx
++    `);
++    const maxDepthByTarget = new Map<number, number>();
++    for (
++      const dit = depthRes.iter({targetIdx: NUM, maxDepth: NUM});
++      dit.valid();
++      dit.next()
++    ) {
++      maxDepthByTarget.set(dit.targetIdx, dit.maxDepth);
++    }
++
++    const sliceSchema = {
++      target_idx: NUM,
++      id: NUM,
++      ts: LONG,
++      dur: LONG,
++      depth: NUM,
++      name: STR_NULL,
++      category: STR_NULL,
++      correlation_id: STR_NULL,
++      arg_set_id: NUM_NULL,
++      parent_id: NUM_NULL,
++    };
++
++    for (let targetIdx = 0; targetIdx < targets.length; targetIdx++) {
++      const target = targets[targetIdx]!;
++      const maxDepth = maxDepthByTarget.get(targetIdx) ?? 0;
++
++      target.bindLogicalQueueTrack(
++        ({
++          uri: targetUri,
++          description,
++          trackEventTrackIds,
++          upid,
++          utid,
++          hasCallstacks,
++          createDetailsPanel,
++        }) => {
++          const dataset = new SourceDataset({
++            src: logicalSlicesTable.name,
++            schema: sliceSchema,
++            filter: {
++              col: 'target_idx',
++              eq: targetIdx,
++            },
++          });
++
++          return {
++            uri: targetUri,
++            description: description ?? undefined,
++            tags: {
++              kinds: [SLICE_TRACK_KIND],
++              upid,
++              utid: utid ?? undefined,
++              ...(trackEventTrackIds.length > 0
++                ? {
++                    trackIds: trackEventTrackIds,
++                    trackEvent: true,
++                    hasCallstacks,
++                  }
++                : {}),
++            },
++            renderer: SliceTrack.create({
++              trace: ctx,
++              uri: targetUri,
++              dataset,
++              initialMaxDepth: maxDepth,
++              rootTableName: 'slice',
++              sliceName: (row) => (row.name === null ? '[null]' : row.name),
++              tooltip: (slice) =>
++                renderTooltip(ctx, slice, {
++                  title: slice.title,
++                  extras:
++                    exists(slice.row.category) &&
++                    m('', 'Category: ', slice.row.category),
++                }),
++              detailsPanel: createDetailsPanel
++                ? () => createDetailsPanel()
++                : () => new ThreadSliceDetailsPanel(ctx),
++              colorizer: (row) => {
++                if (row.correlation_id) {
++                  return getColorForSlice(row.correlation_id, {
++                    stripTrailingDigits: false,
++                  });
++                }
++                if (row.name) {
++                  return getColorForSlice(row.name);
++                }
++                return getColorForSlice(`${row.id}`);
++              },
++            }),
++          };
++        },
++      );
++    }
++  }
+ }
+diff --git a/ui/src/plugins/dev.perfetto.GpuByProcess/index.ts b/ui/src/plugins/dev.perfetto.GpuByProcess/index.ts
+index 5d16fce4c8..a7f1a8fcdd 100644
+--- a/ui/src/plugins/dev.perfetto.GpuByProcess/index.ts
++++ b/ui/src/plugins/dev.perfetto.GpuByProcess/index.ts
+@@ -31,6 +31,7 @@ import {ThreadSliceDetailsPanel} from '../../components/details/thread_slice_det
+ import {Gpu} from '../../components/gpu';
+ import {getMachineCount} from '../../public/utils';
+ import ProcessThreadGroupsPlugin from '../dev.perfetto.ProcessThreadGroups';
++import GpuPlugin from '../dev.perfetto.Gpu';
+ 
+ function getProcessDisplayName(
+   name: string | null,
+@@ -65,7 +66,23 @@ type GpuSliceDataset = SourceDataset<{
+ // args extracted once rather than per slice in every leaf query. Only integer
+ // args identify a CUDA/HIP stream; other values (e.g. Kineto's string stream
+ // names) count as absent, which also keeps each column single-typed.
+-async function createGpuSliceTable(engine: Engine) {
++async function createGpuSliceTable(
++  engine: Engine,
++  claimedLogicalQueuesTable?: string,
++) {
++  const unclaimedFilter =
++    claimedLogicalQueuesTable !== undefined
++      ? `AND (
++          s.logical_queue_id IS NULL
++          OR NOT EXISTS (
++            SELECT 1
++            FROM ${claimedLogicalQueuesTable} c
++            WHERE c.upid = s.upid
++              AND c.track_id = s.track_id
++              AND c.logical_queue_id = s.logical_queue_id
++          )
++        )`
++      : '';
+   return createPerfettoTable({
+     engine,
+     as: `
+@@ -82,18 +99,19 @@ async function createGpuSliceTable(engine: Engine) {
+         iif(typeof(stream) = 'integer', stream, NULL) AS stream
+       FROM (
+         SELECT
+-          id,
+-          name,
+-          ts,
+-          dur,
+-          track_id,
+-          upid,
+-          hw_queue_id,
+-          context_id,
+-          extract_arg(arg_set_id, 'device') AS device,
+-          extract_arg(arg_set_id, 'stream') AS stream
+-        FROM gpu_slice
+-        WHERE upid IS NOT NULL
++          s.id,
++          s.name,
++          s.ts,
++          s.dur,
++          s.track_id,
++          s.upid,
++          s.hw_queue_id,
++          s.context_id,
++          extract_arg(s.arg_set_id, 'device') AS device,
++          extract_arg(s.arg_set_id, 'stream') AS stream
++        FROM gpu_slice s
++        WHERE s.upid IS NOT NULL
++          ${unclaimedFilter}
+       )
+     `,
+   });
+@@ -443,12 +461,17 @@ async function discoverApiTracks(
+ 
+ export default class implements PerfettoPlugin {
+   static readonly id = 'dev.perfetto.GpuByProcess';
+-  static readonly dependencies = [ProcessThreadGroupsPlugin];
++  static readonly dependencies = [ProcessThreadGroupsPlugin, GpuPlugin];
+ 
+   async onTraceLoad(ctx: Trace): Promise<void> {
+     // Only needed until every leaf is materialized below.
+     await using trash = new AsyncDisposableStack();
+-    const sliceTable = trash.use(await createGpuSliceTable(ctx.engine)).name;
++    const claimedTable = ctx.plugins
++      .getPlugin(GpuPlugin)
++      .getClaimedLogicalQueuesTable();
++    const sliceTable = trash.use(
++      await createGpuSliceTable(ctx.engine, claimedTable),
++    ).name;
+     const numMachines = await getMachineCount(ctx.engine);
+     const apiTracks = await discoverApiTracks(ctx, sliceTable);
+     const fallbackTracks = await discoverFallbackTracks(
+diff --git a/ui/src/plugins/dev.perfetto.GpuByProcess/index_unittest.ts b/ui/src/plugins/dev.perfetto.GpuByProcess/index_unittest.ts
+new file mode 100644
+index 0000000000..d71ab33f3c
+--- /dev/null
++++ b/ui/src/plugins/dev.perfetto.GpuByProcess/index_unittest.ts
+@@ -0,0 +1,817 @@
++// Copyright (C) 2026 The Android Open Source Project
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//      http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++import {AsyncDisposableStack} from '../../base/disposable_stack';
++import {EvtSource} from '../../base/events';
++import {Registry} from '../../base/registry';
++import {exists, getOrCreate} from '../../base/utils';
++import type {Trace} from '../../public/trace';
++import type {Track, TrackRenderer} from '../../public/track';
++import {TrackNode, Workspace} from '../../public/workspace';
++import {SourceDataset, UnionDataset} from '../../trace_processor/dataset';
++import {
++  LONG,
++  NUM,
++  type QueryResult,
++  type SqlValue,
++  UNKNOWN,
++} from '../../trace_processor/query_result';
++import GpuPlugin from '../dev.perfetto.Gpu';
++import ProcessThreadGroupsPlugin from '../dev.perfetto.ProcessThreadGroups';
++import GpuByProcessPlugin from './index';
++
++type CellVal = number | bigint | string | null;
++
++function makeQueryResult(
++  rows: ReadonlyArray<Record<string, CellVal>>,
++): QueryResult {
++  return {
++    numRows: () => rows.length,
++    firstRow: () => rows[0]!,
++    maybeFirstRow: () => rows[0],
++    iter: <S extends object>(spec: S) => {
++      const getVal = (idx: number, key: string) => rows[idx]?.[key] ?? null;
++      let idx = 0;
++      const it: Record<string, unknown> = {
++        valid: () => idx < rows.length,
++        next: () => {
++          idx++;
++        },
++        get: (key: string) => getVal(idx, key),
++      };
++      for (const key of Object.keys(spec)) {
++        Object.defineProperty(it, key, {
++          get: () => getVal(idx, key),
++        });
++      }
++      return it as unknown as ReturnType<QueryResult['iter']>;
++    },
++  } as unknown as QueryResult;
++}
++
++function snapshotTree(root: TrackNode): string[] {
++  const out: string[] = [];
++  const walk = (node: TrackNode, depth: number) => {
++    for (const child of node.children) {
++      out.push(
++        `${'  '.repeat(depth)}${child.name} [summary=${child.isSummary}, uri=${child.uri ?? ''}]`,
++      );
++      walk(child, depth + 1);
++    }
++  };
++  walk(root, 0);
++  return out;
++}
++
++interface RawSlice {
++  readonly id: number;
++  readonly trackId: number;
++  readonly ts: bigint;
++  readonly dur: bigint;
++  readonly isGpu: number;
++  readonly origDepth: number;
++}
++
++// Mirrors internal_layout(ts, dur) over
++// (order by ts, dur_desc, is_gpu, orig_depth, id).
++function computeInternalLayout(
++  slices: ReadonlyArray<RawSlice>,
++): Array<RawSlice & {readonly depth: number}> {
++  const MAX_I64 = 9223372036854775807n;
++  const sorted = [...slices].sort((a, b) => {
++    if (a.ts !== b.ts) return a.ts < b.ts ? -1 : 1;
++    const aDur = a.dur < 0n ? MAX_I64 : a.dur;
++    const bDur = b.dur < 0n ? MAX_I64 : b.dur;
++    if (aDur !== bDur) return aDur > bDur ? -1 : 1;
++    if (a.isGpu !== b.isGpu) return a.isGpu - b.isGpu;
++    if (a.origDepth !== b.origDepth) return a.origDepth - b.origDepth;
++    return a.id - b.id;
++  });
++  const rowEnds: bigint[] = [];
++  return sorted.map((s) => {
++    let depth = rowEnds.findIndex((end) => end <= s.ts);
++    if (depth === -1) {
++      depth = rowEnds.length;
++      rowEnds.push(0n);
++    }
++    if (s.dur !== 0n) {
++      rowEnds[depth] = s.dur < 0n ? MAX_I64 : s.ts + s.dur;
++    }
++    return {...s, depth};
++  });
++}
++
++describe('GpuPlugin and GpuByProcessPlugin logical queue coordination', () => {
++  async function runCoordinationScenario(
++    loadOrder: 'gpu-first' | 'track-event-first',
++  ) {
++    const bigQueueId = 9007199254740993n; // 2^53 + 1
++
++    interface FakeGpuSlice {
++      readonly id: number;
++      readonly ts: bigint;
++      readonly dur: bigint;
++      readonly upid: number;
++      readonly pid: number;
++      readonly processName: string;
++      readonly trackId: number;
++      readonly trackName: string;
++      readonly ugpu: number;
++      readonly gpuId: number;
++      readonly gpuName: string;
++      readonly hwQueueId: number;
++      readonly logicalQueueId: bigint | null;
++    }
++
++    const gpuSlices: FakeGpuSlice[] = [
++      // Enclosed inside annotation 1001 ([100, 400]):
++      {
++        id: 2001,
++        ts: 120n,
++        dur: 50n,
++        upid: 1,
++        pid: 100,
++        processName: 'worker',
++        trackId: 50,
++        trackName: 'Channel #0',
++        ugpu: 0,
++        gpuId: 0,
++        gpuName: 'H100 #0',
++        hwQueueId: 0,
++        logicalQueueId: bigQueueId,
++      },
++      // Starts at same ts as incomplete annotation 1002 ([500, -1]):
++      {
++        id: 2002,
++        ts: 500n,
++        dur: 80n,
++        upid: 1,
++        pid: 100,
++        processName: 'worker',
++        trackId: 50,
++        trackName: 'Channel #0',
++        ugpu: 0,
++        gpuId: 0,
++        gpuName: 'H100 #0',
++        hwQueueId: 0,
++        logicalQueueId: bigQueueId,
++      },
++      // Exact same (ts, dur) as nested annotations 1004/1005 ([700, 750]), with
++      // a LOWER slice id than both annotations (Kineto single-kernel op case):
++      {
++        id: 800,
++        ts: 700n,
++        dur: 50n,
++        upid: 1,
++        pid: 100,
++        processName: 'worker',
++        trackId: 50,
++        trackName: 'Channel #0',
++        ugpu: 0,
++        gpuId: 0,
++        gpuName: 'H100 #0',
++        hwQueueId: 0,
++        logicalQueueId: bigQueueId,
++      },
++      // Same 64-bit logical_queue_id in process 1, but on GPU 1 (track 51) —
++      // must NOT be claimed by the GPU-0 descriptor and must stay in GpuByProcess:
++      {
++        id: 2003,
++        ts: 200n,
++        dur: 40n,
++        upid: 1,
++        pid: 100,
++        processName: 'worker',
++        trackId: 51,
++        trackName: 'Channel #1',
++        ugpu: 1,
++        gpuId: 1,
++        gpuName: 'H100 #1',
++        hwQueueId: 1,
++        logicalQueueId: bigQueueId,
++      },
++      // Unclaimed logical queue in process 2 — must stay in GpuByProcess:
++      {
++        id: 2004,
++        ts: 300n,
++        dur: 30n,
++        upid: 2,
++        pid: 200,
++        processName: 'other',
++        trackId: 50,
++        trackName: 'Channel #0',
++        ugpu: 0,
++        gpuId: 0,
++        gpuName: 'H100 #0',
++        hwQueueId: 0,
++        logicalQueueId: 99n,
++      },
++    ];
++
++    const trackEventSlices: RawSlice[] = [
++      // Annotations on Stream #Big (track 25):
++      {id: 1001, trackId: 25, ts: 100n, dur: 300n, isGpu: 0, origDepth: 0},
++      // Equal-(ts, dur) nested annotations [700, 750] (note: incomplete 1002
++      // starts at 500n so these sit at depths 1 and 2, with kernel 800 at 3):
++      {id: 1005, trackId: 25, ts: 700n, dur: 50n, isGpu: 0, origDepth: 1},
++      {id: 1004, trackId: 25, ts: 700n, dur: 50n, isGpu: 0, origDepth: 0},
++      {id: 1002, trackId: 25, ts: 500n, dur: -1n, isGpu: 0, origDepth: 0},
++      // Annotation on unmatched Stream #Idle (track 26):
++      {id: 1003, trackId: 26, ts: 50n, dur: 20n, isGpu: 0, origDepth: 0},
++    ];
++
++    const descriptorRows = [
++      {
++        minTrackId: 20,
++        rawTrackIds: '20',
++        parentId: null,
++        orderId: 1,
++        upid: 1,
++        utid: null,
++        name: 'CUDA',
++        description: null,
++        isCounter: 0,
++        isState: 0,
++        hasData: 0,
++        hasChildren: 1,
++        hasCallstacks: 0,
++        threadName: null,
++        tid: null,
++        pid: 100n,
++        processName: 'worker',
++        machineName: null,
++        machineLabelIndex: null,
++        ugpu: null,
++        gpuDomain: null,
++        gpuHwQueue: null,
++        gpuLogicalQueue: null,
++      },
++      {
++        minTrackId: 21,
++        rawTrackIds: '25,21',
++        parentId: 20,
++        orderId: 1,
++        upid: 1,
++        utid: null,
++        name: 'Stream #Big',
++        description: 'Compute stream',
++        isCounter: 0,
++        isState: 0,
++        hasData: 1,
++        hasChildren: 0,
++        hasCallstacks: 1,
++        threadName: null,
++        tid: null,
++        pid: 100n,
++        processName: 'worker',
++        machineName: null,
++        machineLabelIndex: null,
++        ugpu: 0,
++        gpuDomain: null,
++        gpuHwQueue: null,
++        gpuLogicalQueue: bigQueueId,
++      },
++      {
++        minTrackId: 26,
++        rawTrackIds: '26',
++        parentId: 20,
++        orderId: 2,
++        upid: 1,
++        utid: null,
++        name: 'Stream #Idle',
++        description: 'Annotations only',
++        isCounter: 0,
++        isState: 0,
++        hasData: 1,
++        hasChildren: 0,
++        hasCallstacks: 0,
++        threadName: null,
++        tid: null,
++        pid: 100n,
++        processName: 'worker',
++        machineName: null,
++        machineLabelIndex: null,
++        ugpu: 0,
++        gpuDomain: null,
++        gpuHwQueue: null,
++        gpuLogicalQueue: 777n,
++      },
++    ];
++
++    interface ClaimedTuple {
++      readonly targetIdx: number;
++      readonly upid: number;
++      readonly trackId: number;
++      readonly logicalQueueId: bigint;
++    }
++
++    const claimedTables = new Map<string, ClaimedTuple[]>();
++    const laidOutByTable = new Map<
++      string,
++      Array<RawSlice & {readonly target_idx: number; readonly depth: number}>
++    >();
++    const gpuByProcessSliceTables = new Map<string, FakeGpuSlice[]>();
++    const droppedTables = new Set<string>();
++    let logicalSlicesTableName: string | undefined;
++
++    const query = async (sql: string): Promise<QueryResult> => {
++      const dropMatch = /^DROP TABLE (?:IF EXISTS )?(\w+)$/i.exec(sql.trim());
++      if (dropMatch) {
++        droppedTables.add(dropMatch[1]!);
++        return makeQueryResult([]);
++      }
++
++      if (/^CREATE PERFETTO INDEX /i.test(sql.trim())) {
++        return makeQueryResult([]);
++      }
++
++      const createMatch = /^CREATE PERFETTO TABLE (\w+) AS\s+([\s\S]+)$/i.exec(
++        sql.trim(),
++      );
++      if (createMatch) {
++        const tableName = createMatch[1]!;
++        const body = createMatch[2]!;
++
++        if (
++          body.includes('with c(target_idx, upid, track_id, logical_queue_id)')
++        ) {
++          const tuples: ClaimedTuple[] = [];
++          const tupleRe = /\((\d+),\s*(\d+),\s*(\d+),\s*(\d+)\)/g;
++          let m: RegExpExecArray | null;
++          while ((m = tupleRe.exec(body)) !== null) {
++            tuples.push({
++              targetIdx: Number(m[1]),
++              upid: Number(m[2]),
++              trackId: Number(m[3]),
++              logicalQueueId: BigInt(m[4]!),
++            });
++          }
++          claimedTables.set(tableName, tuples);
++          return makeQueryResult([]);
++        }
++
++        if (body.includes('partition by target_idx')) {
++          expect(body).toContain('union all');
++          expect(body).toContain('iif(dur < 0, 9223372036854775807, dur) desc');
++          expect(body).toContain('is_gpu,\n              orig_depth,');
++          const claimed = [...claimedTables.values()][0] ?? [];
++          const teTuples: Array<{targetIdx: number; trackId: number}> = [];
++          const teBlock =
++            /with te\(target_idx, track_id\) as \([\s\S]*?values\s+([\s\S]*?)\)\s*select \* from te/i.exec(
++              body,
++            );
++          if (teBlock) {
++            const pairRe = /\((\d+),\s*(\d+)\)/g;
++            let m: RegExpExecArray | null;
++            while ((m = pairRe.exec(teBlock[1]!)) !== null) {
++              teTuples.push({
++                targetIdx: Number(m[1]),
++                trackId: Number(m[2]),
++              });
++            }
++          }
++          const combinedForTarget0: RawSlice[] = [
++            ...gpuSlices
++              .filter((s) =>
++                claimed.some(
++                  (c) =>
++                    c.targetIdx === 0 &&
++                    c.upid === s.upid &&
++                    c.trackId === s.trackId &&
++                    c.logicalQueueId === s.logicalQueueId,
++                ),
++              )
++              .map((s) => ({
++                id: s.id,
++                trackId: s.trackId,
++                ts: s.ts,
++                dur: s.dur,
++                isGpu: 1,
++                origDepth: 0,
++              })),
++            ...trackEventSlices.filter((s) =>
++              teTuples.some(
++                (t) => t.targetIdx === 0 && t.trackId === s.trackId,
++              ),
++            ),
++          ];
++          const laidOut = computeInternalLayout(combinedForTarget0).map(
++            (r) => ({...r, target_idx: 0}),
++          );
++          laidOutByTable.set(tableName, laidOut);
++          logicalSlicesTableName = tableName;
++          return makeQueryResult([]);
++        }
++
++        if (body.includes("extract_arg(s.arg_set_id, 'device')")) {
++          let retained = [...gpuSlices];
++          for (const [claimedName, tuples] of claimedTables) {
++            if (body.includes(`FROM ${claimedName} c`)) {
++              retained = retained.filter(
++                (s) =>
++                  s.logicalQueueId === null ||
++                  !tuples.some(
++                    (c) =>
++                      c.upid === s.upid &&
++                      c.trackId === s.trackId &&
++                      c.logicalQueueId === s.logicalQueueId,
++                  ),
++              );
++            }
++          }
++          gpuByProcessSliceTables.set(tableName, retained);
++          return makeQueryResult([]);
++        }
++
++        return makeQueryResult([]);
++      }
++
++      if (/select count\(\*\) as cnt\s+from gpu/i.test(sql)) {
++        return makeQueryResult([{cnt: 2}]);
++      }
++      if (/SELECT COUNT\(\*\) AS cnt FROM machine/i.test(sql)) {
++        return makeQueryResult([{cnt: 1}]);
++      }
++      if (sql.includes("from args\n    where key in ('ugpu'")) {
++        return makeQueryResult([{one: 1}]);
++      }
++      if (sql.includes('_track_event_tracks_ordered_groups')) {
++        return makeQueryResult(descriptorRows);
++      }
++      if (
++        sql.includes("where gct.name = 'gpufreq'") ||
++        sql.includes('_counter_track_summary') ||
++        sql.includes('from gpu_counter_group') ||
++        sql.includes('select * from __gpu_tracks_to_create') ||
++        sql.includes('INCLUDE PERFETTO MODULE std.gpu.context')
++      ) {
++        return makeQueryResult([]);
++      }
++      if (sql.includes('select distinct upid, track_id, logical_queue_id')) {
++        const seen = new Set<string>();
++        return makeQueryResult(
++          gpuSlices
++            .filter((s) => {
++              const key = `${s.upid}:${s.trackId}:${s.logicalQueueId}`;
++              if (seen.has(key)) return false;
++              seen.add(key);
++              return true;
++            })
++            .map((s) => ({
++              upid: s.upid,
++              trackId: s.trackId,
++              logicalQueueId: s.logicalQueueId,
++              ugpu: s.ugpu,
++            })),
++        );
++      }
++      if (
++        logicalSlicesTableName !== undefined &&
++        sql.includes(`from ${logicalSlicesTableName}`) &&
++        sql.includes('max(depth)')
++      ) {
++        const rows = laidOutByTable.get(logicalSlicesTableName) ?? [];
++        const maxDepth = rows.reduce((m, r) => Math.max(m, r.depth), 0);
++        return makeQueryResult([{targetIdx: 0, maxDepth}]);
++      }
++
++      // SelectionManager-style UnionDataset query over slice or logicalSlicesTable:
++      const idInMatch = /where id IN \(([\d,\s]+)\)/i.exec(sql);
++      if (idInMatch) {
++        const wantedIds = new Set(
++          idInMatch[1]!.split(',').map((s) => Number(s.trim())),
++        );
++        if (
++          logicalSlicesTableName !== undefined &&
++          sql.includes(logicalSlicesTableName)
++        ) {
++          const rows = (laidOutByTable.get(logicalSlicesTableName) ?? [])
++            .filter((r) => wantedIds.has(r.id))
++            .map((r) => ({id: r.id, target_idx: r.target_idx}));
++          return makeQueryResult(rows);
++        }
++        if (sql.includes('FROM (slice)')) {
++          const trackFilter = /track_id = (\d+)/.exec(sql);
++          const inFilter = /track_id IN \(([\d,\s]+)\)/.exec(sql);
++          const allowedTracks = trackFilter
++            ? new Set([Number(trackFilter[1])])
++            : inFilter
++              ? new Set(inFilter[1]!.split(',').map((v) => Number(v.trim())))
++              : undefined;
++          const rows = trackEventSlices
++            .filter(
++              (s) =>
++                wantedIds.has(s.id) &&
++                (allowedTracks === undefined || allowedTracks.has(s.trackId)),
++            )
++            .map((s) => ({id: s.id, track_id: s.trackId}));
++          return makeQueryResult(rows);
++        }
++      }
++
++      for (const [sliceTableName, retained] of gpuByProcessSliceTables) {
++        if (!sql.includes(sliceTableName)) {
++          continue;
++        }
++        if (sql.includes('GROUP BY s.upid, s.hw_queue_id')) {
++          return makeQueryResult(
++            retained.map((s) => ({
++              upid: s.upid,
++              hw_queue_id: s.hwQueueId,
++              track_name: s.trackName,
++              ugpu: s.ugpu,
++              gpu_id: s.gpuId,
++              machine_id: 0,
++              gpu_name: s.gpuName,
++              machine_name: null,
++              machine_label_index: null,
++              pid: s.pid,
++              process_name: s.processName,
++            })),
++          );
++        }
++        if (sql.includes('group_concat(track_id)')) {
++          const upidMatch = /upid = (\d+)/.exec(sql);
++          const hwqMatch = /hw_queue_id = (\d+)/.exec(sql);
++          const trackIds = retained
++            .filter(
++              (s) =>
++                s.upid === Number(upidMatch?.[1]) &&
++                s.hwQueueId === Number(hwqMatch?.[1]),
++            )
++            .map((s) => s.trackId)
++            .join(',');
++          return makeQueryResult([{trackIds}]);
++        }
++      }
++
++      return makeQueryResult([]);
++    };
++
++    const defaultWorkspace = new Workspace();
++    const processNodes = new Map<number, TrackNode>();
++    const getGroupForProcess = (upid: number) =>
++      getOrCreate(processNodes, upid, () => {
++        const node = new TrackNode({
++          uri: `/process_${upid}`,
++          name: `process ${upid}`,
++          isSummary: true,
++        });
++        defaultWorkspace.tracks.addChildInOrder(node);
++        return node;
++      });
++    getGroupForProcess(1);
++    getGroupForProcess(2);
++
++    const trackRegistry = new Registry<Track>((t) => t.uri);
++    const onTraceReady = new EvtSource<void>();
++    const trash = new AsyncDisposableStack();
++    const gpuPlugin = new GpuPlugin();
++    const gpuByProcessPlugin = new GpuByProcessPlugin();
++    const systemGroup = new TrackNode({name: 'System', isSummary: true});
++
++    const ctx = {
++      defaultWorkspace,
++      trash,
++      onTraceReady,
++      tracks: {
++        registerTrack: (track: Track, opts?: {overwrite?: boolean}) => {
++          trackRegistry.register(track, opts?.overwrite);
++        },
++        getTrack: (uri: string) => trackRegistry.tryGet(uri),
++        getAllTracks: () => [...trackRegistry.values()],
++      },
++      plugins: {
++        getPlugin: (pluginClass: {readonly id?: string}) => {
++          if (pluginClass === GpuPlugin) {
++            return gpuPlugin;
++          }
++          if (pluginClass === ProcessThreadGroupsPlugin) {
++            return {getGroupForProcess};
++          }
++          if (pluginClass.id === 'dev.perfetto.StandardGroups') {
++            return {getOrCreateStandardGroup: () => systemGroup};
++          }
++          throw new Error(`Unexpected plugin lookup: ${pluginClass.id}`);
++        },
++      },
++      engine: {
++        query,
++        tryQuery: async (sql: string) => ({
++          success: true,
++          result: await query(sql),
++        }),
++      },
++    } as unknown as Trace;
++
++    const makeTrackEventSliceRenderer = (trackIds: number[]): TrackRenderer => {
++      const ds = new SourceDataset({
++        src: 'slice',
++        schema: {id: NUM, ts: LONG, dur: LONG, track_id: NUM},
++        filter:
++          trackIds.length === 1
++            ? {col: 'track_id', eq: trackIds[0]!}
++            : {col: 'track_id', in: trackIds},
++      });
++      return {
++        rootTableName: 'slice',
++        getDataset: () => ds,
++        render: () => {},
++      } as unknown as TrackRenderer;
++    };
++
++    const idleStreamRenderer = makeTrackEventSliceRenderer([26]);
++
++    const loadTrackEvent = async () => {
++      const proc1 = getGroupForProcess(1);
++      const cudaNode = new TrackNode({
++        uri: '/track_event_20',
++        name: 'CUDA',
++        sortOrder: 1,
++        isSummary: true,
++      });
++      proc1.addChildInOrder(cudaNode);
++
++      ctx.tracks.registerTrack({
++        uri: '/track_event_25',
++        description: 'Compute stream',
++        renderer: makeTrackEventSliceRenderer([25, 21]),
++      });
++      cudaNode.addChildInOrder(
++        new TrackNode({
++          uri: '/track_event_25',
++          name: 'Stream #Big',
++          sortOrder: 1,
++          isSummary: false,
++          chips: ['kineto'],
++        }),
++      );
++
++      ctx.tracks.registerTrack({
++        uri: '/track_event_26',
++        description: 'Annotations only',
++        renderer: idleStreamRenderer,
++      });
++      cudaNode.addChildInOrder(
++        new TrackNode({
++          uri: '/track_event_26',
++          name: 'Stream #Idle',
++          sortOrder: 2,
++          isSummary: false,
++        }),
++      );
++    };
++
++    if (loadOrder === 'gpu-first') {
++      await gpuPlugin.onTraceLoad(ctx);
++      await gpuByProcessPlugin.onTraceLoad(ctx);
++      await loadTrackEvent();
++    } else {
++      await loadTrackEvent();
++      await gpuPlugin.onTraceLoad(ctx);
++      await gpuByProcessPlugin.onTraceLoad(ctx);
++    }
++    await onTraceReady.notify();
++
++    // Mirrors SelectionManager.resolveSqlEvents('slice', [sliceId]) over all
++    // registered tracks.
++    const resolveSliceTrackUri = async (
++      sliceId: number,
++    ): Promise<string | undefined> => {
++      const groups = new Map<string, Array<[SourceDataset, Track]>>();
++      for (const track of trackRegistry.values()) {
++        if (track.renderer.rootTableName !== 'slice') continue;
++        const ds = track.renderer.getDataset?.();
++        if (!ds || !(ds instanceof SourceDataset) || !ds.filter) continue;
++        getOrCreate(groups, ds.filter.col, () => []).push([ds, track]);
++      }
++      for (const [colName, entries] of groups) {
++        const uriByVal = new Map<SqlValue, string>();
++        for (const [ds, track] of entries) {
++          if (!ds.filter) continue;
++          if ('eq' in ds.filter) uriByVal.set(ds.filter.eq, track.uri);
++          else ds.filter.in.forEach((v) => uriByVal.set(v, track.uri));
++        }
++        const union = UnionDataset.create(entries.map(([ds]) => ds));
++        const schema = {...union.schema, [colName]: UNKNOWN};
++        const res = await query(
++          `select * from (${union.query(schema)}) where id IN (${sliceId})`,
++        );
++        for (const it = res.iter(schema); it.valid(); it.next()) {
++          const val = it.get(colName);
++          const uri =
++            uriByVal.get(val) ??
++            (typeof val === 'bigint' ? uriByVal.get(Number(val)) : undefined);
++          if (exists(uri)) return uri;
++        }
++      }
++      return undefined;
++    };
++
++    const annotationUri = await resolveSliceTrackUri(1001);
++    const kernelUri = await resolveSliceTrackUri(2001);
++    const idleAnnotationUri = await resolveSliceTrackUri(1003);
++
++    const laidOut = laidOutByTable.get(logicalSlicesTableName!) ?? [];
++    const depthBySliceId = Object.fromEntries(
++      laidOut.map((r) => [r.id, r.depth]),
++    );
++
++    const claimedTableName = gpuPlugin.getClaimedLogicalQueuesTable()!;
++    const mergedStreamTrack = trackRegistry.tryGet('/track_event_25');
++    const idleTrackUnchanged =
++      trackRegistry.tryGet('/track_event_26')?.renderer === idleStreamRenderer;
++
++    await trash[Symbol.asyncDispose]();
++
++    return {
++      tree: snapshotTree(defaultWorkspace.tracks),
++      claimed: claimedTables.get(claimedTableName),
++      mergedTags: mergedStreamTrack?.tags,
++      mergedChips: defaultWorkspace.getTrackByUri('/track_event_25')?.chips,
++      idleTrackUnchanged,
++      annotationUri,
++      annotationInWorkspace:
++        annotationUri !== undefined &&
++        defaultWorkspace.getTrackByUri(annotationUri) !== undefined,
++      kernelUri,
++      kernelInWorkspace:
++        kernelUri !== undefined &&
++        defaultWorkspace.getTrackByUri(kernelUri) !== undefined,
++      idleAnnotationUri,
++      depthBySliceId,
++      tablesCleanedUp:
++        droppedTables.has(claimedTableName) &&
++        droppedTables.has(logicalSlicesTableName!),
++    };
++  }
++
++  test('merges annotations and kernels into one row, preserves selection, and leaves unclaimed slices to GpuByProcess in both load orders', async () => {
++    const gpuFirst = await runCoordinationScenario('gpu-first');
++    const trackEventFirst = await runCoordinationScenario('track-event-first');
++
++    expect(trackEventFirst).toEqual(gpuFirst);
++    expect(gpuFirst.tree).toEqual([
++      'process 1 [summary=true, uri=/process_1]',
++      '  GPU [summary=true, uri=dev.perfetto.GpuByProcess#1]',
++      '    Channel #1 [summary=false, uri=dev.perfetto.GpuByProcess#1#hwq_1]',
++      '  CUDA [summary=true, uri=/track_event_20]',
++      '    Stream #Big [summary=false, uri=/track_event_25]',
++      '    Stream #Idle [summary=false, uri=/track_event_26]',
++      'process 2 [summary=true, uri=/process_2]',
++      '  GPU [summary=true, uri=dev.perfetto.GpuByProcess#2]',
++      '    Channel #0 [summary=false, uri=dev.perfetto.GpuByProcess#2#hwq_0]',
++    ]);
++    expect(gpuFirst.claimed).toEqual([
++      {
++        targetIdx: 0,
++        upid: 1,
++        trackId: 50,
++        logicalQueueId: 9007199254740993n,
++      },
++    ]);
++    expect(gpuFirst.mergedTags).toEqual({
++      kinds: ['SliceTrack'],
++      upid: 1,
++      utid: undefined,
++      trackIds: [25, 21],
++      trackEvent: true,
++      hasCallstacks: true,
++    });
++    expect(gpuFirst.mergedChips).toEqual(['kineto']);
++    expect(gpuFirst.idleTrackUnchanged).toBe(true);
++
++    // Both annotation and kernel IDs resolve to the visible merged row:
++    expect(gpuFirst.annotationUri).toBe('/track_event_25');
++    expect(gpuFirst.annotationInWorkspace).toBe(true);
++    expect(gpuFirst.kernelUri).toBe('/track_event_25');
++    expect(gpuFirst.kernelInWorkspace).toBe(true);
++    expect(gpuFirst.idleAnnotationUri).toBe('/track_event_26');
++
++    // Enclosing annotation [100, 400] -> depth 0, kernel [120, 170] -> depth 1;
++    // Equal-start incomplete annotation [500, -1] -> depth 0, kernel [500, 580] -> depth 1;
++    // Equal-(ts, dur) nested annotations [700, 750] (1004 origDepth=0, 1005 origDepth=1)
++    // stay above lower-id kernel 800 ([700, 750]) -> depths 1, 2, 3 under incomplete 1002:
++    expect(gpuFirst.depthBySliceId).toEqual({
++      1001: 0,
++      2001: 1,
++      1002: 0,
++      2002: 1,
++      1004: 1,
++      1005: 2,
++      800: 3,
++    });
++    expect(gpuFirst.tablesCleanedUp).toBe(true);
++  });
++});

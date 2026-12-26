@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Agentprof <agentprof@localhost>
 Date: Fri, 16 Oct 2026 08:52:00 -0700
-Subject: [PATCH 08/21] ui: Support SVG favicons and linked image assets
+Subject: [PATCH 08/19] ui: Support SVG favicons and linked image assets
 
 Set the favicon MIME type from the resolved branding asset, copy SVG image
 assets into the UI distribution, and follow linked asset files.
