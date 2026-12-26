@@ -19,14 +19,12 @@ recording?** card and **Steps** tab in the PyTorch Profiler view):
 ```sql
 INCLUDE PERFETTO MODULE org.pytorch.spans;
 INCLUDE PERFETTO MODULE org.pytorch.steps;
-SELECT s.*, st.*
-FROM org_pytorch_spans AS s
-JOIN org_pytorch_span_stats AS st USING (span_id)
-ORDER BY s.ts, s.span_id;
+SELECT * FROM org_pytorch_spans ORDER BY ts, span_id;
+SELECT * FROM org_pytorch_span_stats ORDER BY span_id;
 SELECT * FROM org_pytorch_step_markers ORDER BY span_id, ts, id;
 ```
 
-Inspect each row:
+Inspect the rows of each `span_id`:
 
 - `span_id` is the canonical grouped span ID across concurrent rank processes
   on the same `machine_id`. `name` is `'Profile'` for spans with a `PyTorch

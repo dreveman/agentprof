@@ -17,24 +17,13 @@ most time?**):
 ```sql
 INCLUDE PERFETTO MODULE dev.agentprof.tools;
 SELECT * FROM dev_agentprof_tool_summary LIMIT 100;
-SELECT
-  s.id,
-  s.capture_id,
-  s.ts,
-  s.kind,
-  s.name,
-  CASE WHEN NOT s.incomplete AND s.dur >= 0 THEN s.dur / 1e6 END AS duration_ms,
-  s.incomplete,
-  s.is_error,
-  s.timing,
-  s.parent_call_id,
-  (
-    SELECT COUNT(DISTINCT c.id)
-    FROM dev_agentprof_script_children AS c
-    WHERE c.script_id = s.id
-  ) AS script_descendants
-FROM dev_agentprof_tool_calls AS s
-ORDER BY s.incomplete DESC, s.dur DESC, s.id
+SELECT id, capture_id, ts, tool, duration_ms, incomplete, is_error, call_id
+FROM dev_agentprof_tool_executions
+ORDER BY incomplete DESC, dur DESC, id
+LIMIT 50;
+SELECT id, capture_id, ts, script, duration_ms, incomplete, is_error, calls
+FROM dev_agentprof_scripts
+ORDER BY incomplete DESC, duration_ms DESC, id
 LIMIT 50;
 ```
 

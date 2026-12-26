@@ -79,7 +79,10 @@ SELECT
   output_tokens,
   cache_read_tokens,
   cache_write_tokens,
-  stop_reason
+  stop_reason,
+  message_start_ts AS start_ts,
+  timing,
+  incomplete
 FROM dev_agentprof_messages;
 
 -- Slices of a Responses track, plus time-to-first-token and streaming phases

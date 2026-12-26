@@ -47,7 +47,7 @@ input into input totals twice. Pricing requires a separately verified rate table
 
 ## 2. Inspect the slow responses and request phase
 
-Query individual response spans in `dev_agentprof_messages` and recorded request
+Query individual response spans in `dev_agentprof_responses` and recorded request
 spans in `dev_agentprof_provider_requests`:
 
 ```sql
@@ -58,15 +58,15 @@ SELECT
   provider,
   model,
   timing,
-  message_start_ts AS ts,
-  CASE WHEN NOT incomplete AND message_ns >= 0 THEN message_ns / 1e6 END AS duration_ms,
-  CASE WHEN NOT incomplete AND first_ns >= 0 THEN first_ns / 1e6 END AS first_content_ms,
+  start_ts,
+  duration_ms,
+  first_content_ms,
   input_tokens,
   output_tokens,
   cache_read_tokens,
   incomplete
-FROM dev_agentprof_messages
-ORDER BY incomplete, message_ns DESC, id
+FROM dev_agentprof_responses
+ORDER BY incomplete, duration_ms DESC, id
 LIMIT 50;
 SELECT
   id,
@@ -81,6 +81,9 @@ FROM dev_agentprof_provider_requests
 ORDER BY dur DESC, id
 LIMIT 50;
 ```
+
+The duration of an `incomplete` response is only what was recorded before the end:
+do not report it as its latency.
 
 Interpret a provider-request span as request-to-headers only when its `phase`
 establishes that boundary; otherwise report the recorded request span without

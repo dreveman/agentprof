@@ -142,10 +142,10 @@ into the pinned Perfetto skill (`workflows/agentprof/` and
 ordered patch. Reuse shared Perfetto references and packaging instead of copying
 them.
 
-Keep query logic in these modules and in `stdlib/org/pytorch/`, not in the UI.
-UI queries may pick columns, filter by ID, sort, and page. Joins, aggregates, and
-derived values belong in a module, so that workflows return the same numbers as
-the UI. `tools/ui-sql.test.ts` checks this. List a new module in the plugin's
+Keep query logic in these modules and in `stdlib/org/pytorch/`, not in the UI or in
+the workflows. Their queries may pick columns, filter by ID, sort, and page. Joins,
+aggregates, and derived values belong in a module, so that workflows return the same
+numbers as the UI. `tools/ui-sql.test.ts` checks this. List a new module in the plugin's
 `sql_package.ts`.
 
 `npm run bench:sql` times every module, table, view and function in `stdlib/` on two

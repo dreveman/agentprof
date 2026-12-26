@@ -373,6 +373,7 @@ test('acceleration summary uses recorded runtime and device identity rather than
         duration: 100_000n,
         totalDuration: 500_000n,
         callCount: 5,
+        collective: true,
         predecessorNodeIds: [],
       },
     ],
@@ -1466,6 +1467,7 @@ test('CUDA graph visualization appears only when CUDA graphs are used and scales
       duration: i % 3 === 0 ? 8_000n : 4_000n,
       totalDuration: i % 3 === 0 ? 32_000n : 16_000n,
       callCount: 4,
+      collective: i % 15 === 0,
       predecessorNodeIds: preds,
     });
   }

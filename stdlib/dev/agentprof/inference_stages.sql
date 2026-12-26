@@ -233,6 +233,28 @@ GROUP BY
   k.launch_id,
   k.graph_id;
 
+-- What the graphs that each step replayed are defined to contain. These are nodes
+-- of the definition, not kernels that ran, and have no durations.
+CREATE PERFETTO VIEW dev_agentprof_replay_nodes AS
+SELECT
+  r.step_id,
+  r.file_id,
+  r.graph_key,
+  n.node_type,
+  n.stage,
+  count(*) AS graph_nodes
+FROM (
+  -- A step can replay a graph more than once.
+  SELECT DISTINCT step_id, file_id, graph_key FROM dev_agentprof_stage_replays
+) AS r
+JOIN dev_agentprof_graph_nodes AS n USING (file_id, graph_key)
+GROUP BY
+  r.step_id,
+  r.file_id,
+  r.graph_key,
+  n.node_type,
+  n.stage;
+
 -- GPU durations are summed work (streams may overlap), never elapsed time.
 -- CPU self time covers explicit annotations only, not gaps between them.
 CREATE PERFETTO VIEW dev_agentprof_stage_work AS

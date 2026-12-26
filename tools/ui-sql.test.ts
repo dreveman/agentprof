@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// The UI may pick columns, filter by ID, sort, and page. Anything that joins
-// tables or derives values belongs in a stdlib SQL module.
+// The UI and the AI workflows may pick columns, filter by ID, sort, and page.
+// Anything that joins tables or derives values belongs in a stdlib SQL module, so
+// that both return the same numbers.
 import {expect, test} from 'bun:test';
 import {readdirSync, readFileSync} from 'node:fs';
-import {join, resolve} from 'node:path';
+import {basename, join, resolve} from 'node:path';
 import ts from 'typescript';
 
 const UI = resolve(import.meta.dir, '../third_party/overlays/perfetto/ui/src');
 const DIRS = ['agentprof_report', 'core/embedder', 'plugins/dev.agentprof.Agentprof', 'plugins/org.pytorch.PyTorchProfiler'];
+const WORKFLOWS = resolve(import.meta.dir, '../ai/skills');
 // SQL reference text for the assistant, not queries that the UI runs.
 const REFERENCE_TEXT = new Set(['intelletto_tools.ts']);
 
@@ -58,6 +60,26 @@ test('UI queries leave joins, aggregates, and derived values to SQL modules', ()
   expect(violations).toEqual([]);
   // Guards the scan itself: both plugins have dozens of queries.
   expect(checked).toBeGreaterThan(40);
+});
+
+test('workflow queries leave joins, aggregates, and derived values to SQL modules', () => {
+  const violations: string[] = [];
+  let checked = 0;
+  for (const path of readdirSync(WORKFLOWS, {recursive: true, encoding: 'utf8'}).filter(name => name.endsWith('.md'))) {
+    const text = readFileSync(join(WORKFLOWS, path), 'utf8');
+    // SQL blocks, and the queries of report elements.
+    for (const match of text.matchAll(/^```sql\n([\s\S]*?)^```$|^<ap-[^>]+>\n([\s\S]*?)\n<\/ap-/gm)) {
+      const line = text.slice(0, match.index).split('\n').length;
+      for (const statement of (match[1] ?? match[2])!.replace(/--.*$/gm, '').split(';')) {
+        if (!/\bSELECT\b/i.test(statement)) continue;
+        checked++;
+        const found = problems(statement);
+        if (found.length) violations.push(`${basename(path)}:${line}: ${found.join(', ')}`);
+      }
+    }
+  }
+  expect(violations).toEqual([]);
+  expect(checked).toBeGreaterThan(60);
 });
 
 test('the SQL rule tells logic from selection', () => {

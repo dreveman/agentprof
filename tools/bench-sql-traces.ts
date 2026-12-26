@@ -424,7 +424,7 @@ export function trainingTrace(scale: number): Uint8Array {
   const from = 100 * MS;
   const to = from + steps * stepDur;
   const pids = Array.from({length: ranks}, (_, rank) => 1_000 + rank * 10);
-  const kernels = ['gemm', 'gemm_backward', 'softmax', 'optimizer_step'];
+  const kernels = ['gemm', 'gemm_backward', 'nccl_all_reduce', 'optimizer_step'];
   kineto.device(ranks);
   kineto.context(pids, kernels);
   trace.attribute('distributedInfo', {backend: 'nccl', rank: 0, world_size: ranks});
@@ -463,7 +463,7 @@ export function trainingTrace(scale: number): Uint8Array {
           trace.slice(track, {category: 'cpu_instant_event', name: '[memory]', ts: ts + 8 * US, dur: 0, args: {
             'Device Type': 1, 'Device Id': rank, Bytes: layer % 2 === 0 ? 4_096 * (layer + 1) : -4_096 * layer,
             'Total Allocated': 1_000_000 + layer * 4_096, 'Total Reserved': 2_000_000}});
-          launch(track, ts + 20 * US, kernel, layer === 0);
+          launch(track, ts + 20 * US, layer === layers - 1 ? 2 : kernel, layer === 0);
         }
       };
       phase('## forward ##', 10, 1_300, thread, 0);
