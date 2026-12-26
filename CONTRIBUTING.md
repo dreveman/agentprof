@@ -148,6 +148,14 @@ derived values belong in a module, so that workflows return the same numbers as
 the UI. `tools/ui-sql.test.ts` checks this. List a new module in the plugin's
 `sql_package.ts`.
 
+`npm run bench:sql` times every module, table, view and function in `stdlib/` on two
+generated traces, each in two sizes. It fails when one of them has no data to work on,
+takes over 5 seconds, slows down much faster than the trace grows, or, with
+`--base REF`, is clearly slower than before. CI compares each change with its target
+branch. New modules are found automatically: if yours reads something the traces don't
+have, add it to `tools/bench-sql-traces.ts`, and list new functions in
+`tools/bench-sql.ts`. Use `--filter dev.agentprof.tools` to time only one module.
+
 Format `stdlib/dev/agentprof/*.sql` with Perfetto's pinned SQL formatter; CI
 checks them with `check-skills-format`.
 

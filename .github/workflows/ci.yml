@@ -41,6 +41,29 @@ jobs:
       - name: Check bundled example is current
         run: git diff --exit-code -- 'third_party/overlays/perfetto/ui/src/plugins/dev.agentprof.Agentprof/*example_trace.ts'
 
+  sql-benchmarks:
+    name: SQL benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The first parent is the version to compare with: the target branch of a
+          # pull request, or the previous commit on main.
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: npm ci
+      - name: Set up pinned Perfetto Trace Processor
+        run: python3 tools/perfetto setup
+      - name: Time all SQL modules
+        run: npm run bench:sql -- --base HEAD^1
+
   node-runtime:
     name: Recording runtimes (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
