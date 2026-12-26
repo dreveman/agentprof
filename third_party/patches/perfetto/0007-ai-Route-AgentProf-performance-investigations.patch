@@ -7,16 +7,16 @@ Add domain routes for agent recordings without changing the shared skill bootstr
 
 Tests: AgentProf workflow packaging and deterministic trace-query checks.
 ---
- ai/skills/perfetto/SKILL-template.md             | 10 +++++++++-
+ ai/skills/perfetto/SKILL-template.md             | 11 ++++++++++-
  ai/skills/perfetto/environment-references/cli.md |  6 ++++--
  ai/skills/perfetto/environment-references/ui.md  |  4 +++-
- 3 files changed, 16 insertions(+), 4 deletions(-)
+ 3 files changed, 17 insertions(+), 4 deletions(-)
 
 diff --git a/ai/skills/perfetto/SKILL-template.md b/ai/skills/perfetto/SKILL-template.md
-index c0fc21890c..8142ca9152 100644
+index c0fc21890c..02eec6267e 100644
 --- a/ai/skills/perfetto/SKILL-template.md
 +++ b/ai/skills/perfetto/SKILL-template.md
-@@ -33,7 +33,15 @@ trace.
+@@ -33,7 +33,16 @@ trace.
     - Which GPUs are in the trace: [gpu_info.md]($SKILL_ROOT/workflows/gpu/gpu_info.md)
     - Busy vs idle timeline, idle-gap attribution: [timeline_occupancy.md]($SKILL_ROOT/workflows/gpu/timeline_occupancy.md)
  
@@ -28,6 +28,7 @@ index c0fc21890c..8142ca9152 100644
 +   - Context growth or compaction: [Context pressure]($SKILL_ROOT/workflows/agentprof/analyze_context_pressure.md).
 +   - Before/after or harness/model comparisons: [Compare runs]($SKILL_ROOT/workflows/agentprof/compare_agent_runs.md).
 +   - Recorded process CPU/RSS/heap: [Runtime resources]($SKILL_ROOT/workflows/agentprof/correlate_runtime_resources.md).
++   - Findings to share as a file, for agent or PyTorch recordings: [Create an evidence report]($SKILL_ROOT/workflows/agentprof/create_evidence_report.md).
 +
 +5. **Everything else** (startup, jank, ANRs, CPU, scheduling, counters,
     any custom question): read

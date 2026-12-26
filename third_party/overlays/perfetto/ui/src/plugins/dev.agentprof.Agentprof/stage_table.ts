@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import m from 'mithril';
 import {disclosureLabel, disclosureRow} from '../../core/embedder/agentprof_disclosure';
+import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import {Button} from '../../widgets/button';
 import {Duration, Time} from '../../base/time';
-import type {Trace} from '../../public/trace';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {
   KernelTable, kernelShareBar, type KernelSummary, type CallInstanceRow,
-} from '../org.pytorch.PyTorchProfiler';
+} from '../org.pytorch.PyTorchProfiler/views';
 
 type Row = Record<string, SqlValue>;
-interface Attrs {trace: Trace; rows: Row[]}
+interface Attrs {host: ViewHost; rows: Row[]}
 const labels = new Map(Object.entries({
   attention: 'Attention', dense_ffn: 'Dense FFN', lm_head: 'LM head', sampling: 'Sampling',
   embedding: 'Embedding', expert_ffn: 'Expert FFN', moe_routing: 'MoE routing', moe_finalize: 'MoE finalize',
@@ -68,7 +68,7 @@ class StepKernels implements m.ClassComponent<Attrs> {
   }
 
   view({attrs}: m.CVnode<Attrs>) {
-    return m(KernelTable, {trace: attrs.trace, kernels: this.kernels,
+    return m(KernelTable, {host: attrs.host, kernels: this.kernels,
       instancesByName: this.instances, nested: true, defaultLimit: 10});
   }
 }
@@ -121,7 +121,7 @@ function nameFor(column: string, key: string) {
 export class StageTable implements m.ClassComponent<Attrs> {
   private readonly expanded = new Set<string>();
 
-  private table(trace: Trace, rows: Row[], graph: string, level = 0, path: string[] = []): m.Children {
+  private table(host: ViewHost, rows: Row[], graph: string, level = 0, path: string[] = []): m.Children {
     // Skip unrecorded dimensions rather than inventing intermediate stages.
     while (level < dimensions.length) {
       const column = dimensions[level]!;
@@ -130,7 +130,7 @@ export class StageTable implements m.ClassComponent<Attrs> {
     }
     const column = dimensions[level];
     if (!column) {
-      return graph ? m(GraphNodes, {rows}) : m(StepKernels, {trace, rows});
+      return graph ? m(GraphNodes, {rows}) : m(StepKernels, {host, rows});
     }
     const measure = graph ? 'kernels' : 'gpu_ns';
     const total = sum(rows, measure) ?? 0n;
@@ -168,14 +168,14 @@ export class StageTable implements m.ClassComponent<Attrs> {
             m('td', String(sum(items, 'kernels') ?? 0n)),
             ),
             open && m('tr.pf-pytorch-session-expanded', m('td', {colspan: graph ? 3 : 5},
-              this.table(trace, items, graph, level + 1, next))),
+              this.table(host, items, graph, level + 1, next))),
           ]);
         })),
       ),
     );
   }
 
-  view({attrs: {trace, rows}}: m.CVnode<Attrs>) {
+  view({attrs: {host, rows}}: m.CVnode<Attrs>) {
     const groups = group(rows, 'graph_key');
     const measured = groups.get('') ?? [];
     const replay = sum(measured.filter(r => Number(r.replay) === 1), 'kernels');
@@ -192,11 +192,11 @@ export class StageTable implements m.ClassComponent<Attrs> {
           'GPU durations may overlap. CPU annotations count nested work once.'),
         replay !== undefined && replay > 0n && m('p.ap-muted', `${replay} of ${sum(measured, 'kernels')} linked kernels ran in graph replays. `,
           'The trace records their durations but does not link CUDA node IDs to stage labels. Expand Unattributed to inspect them.'),
-        this.table(trace, measured, '')),
+        this.table(host, measured, '')),
       Array.from(groups, ([key, nodes]) => m('.ap-stage-section.ap-stage-graph',
         m('strong', {title: key}, `Graph definition · ${sum(nodes, 'kernels')} kernel nodes`),
         m('p.ap-muted', 'These are node counts, not timings. Expand stages to inspect operations and captured kernel nodes.'),
-        this.table(trace, nodes, key))),
+        this.table(host, nodes, key))),
     ];
   }
 }

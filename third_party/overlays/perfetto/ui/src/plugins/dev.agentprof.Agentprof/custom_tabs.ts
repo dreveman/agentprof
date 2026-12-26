@@ -6,6 +6,7 @@
 // This module has no widget imports so the store and helpers stay unit
 // testable; rendering lives in custom_tab_view.ts.
 
+import type {QueryEngine} from '../../core/embedder/agentprof_view_host';
 import type {Trace} from '../../public/trace';
 import type {Engine} from '../../trace_processor/engine';
 import type {SqlValue} from '../../trace_processor/query_result';
@@ -148,7 +149,7 @@ export function isCustomTabKey(key: string): boolean {
 }
 
 export async function executeCustomCardQuery(
-  engine: Engine,
+  engine: QueryEngine,
   sql: string,
 ): Promise<CustomCardResult> {
   try {

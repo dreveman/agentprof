@@ -144,7 +144,7 @@ class PackagedSkillTest(unittest.TestCase):
             skill_builder_spec.loader.exec_module(skill_builder)
             router = (skill / "SKILL.md").read_text()
             for domain, source, expected_pages in (
-                ("agentprof", ROOT / "ai/skills/dev.agentprof/workflows/agentprof", 7),
+                ("agentprof", ROOT / "ai/skills/dev.agentprof/workflows/agentprof", 8),
                 ("pytorch", ROOT / "ai/skills/org.pytorch/workflows/pytorch", 6),
             ):
                 for path in sorted(source.rglob("*")):
@@ -164,7 +164,9 @@ class PackagedSkillTest(unittest.TestCase):
                     self.assertTrue(text.startswith("# "))
                     self.assertNotIn("---\nname:", text)
                     for target in re.findall(r"\$SKILL_ROOT/([\w./-]+)", text):
-                        self.assertTrue((skill / target).exists(), target)
+                        # The release builder adds the report tool to this package.
+                        if target != "bin/agentprof-report.mjs":
+                            self.assertTrue((skill / target).exists(), target)
             for dest_prefix, src_root in skill_builder.stdlib_packages():
                 sql_files = sorted(src_root.rglob("*.sql"))
                 self.assertGreaterEqual(len(sql_files), 8)

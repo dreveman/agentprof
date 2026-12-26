@@ -20,9 +20,12 @@ import {
   disclosureToggle,
 } from '../../core/embedder/agentprof_disclosure';
 import {Duration, Time} from '../../base/time';
-import type {Trace} from '../../public/trace';
+import {
+  eventLinkIcon,
+  eventLinkTitle,
+  type ViewHost,
+} from '../../core/embedder/agentprof_view_host';
 import {Button, ButtonVariant} from '../../widgets/button';
-import {navigate} from './navigation';
 import type {
   MemoryTimelinePoint,
   ProfilerSpanData,
@@ -52,7 +55,7 @@ type AllocationChangeSortColumn =
   'source' | 'change' | 'allocated' | 'reserved' | 'time';
 
 export class MemoryTable implements m.ClassComponent<{
-  trace?: Trace;
+  host?: ViewHost;
   data: ProfilerSpanData;
   onFocusOperator?: (name: string) => void;
 }> {
@@ -189,7 +192,7 @@ export class MemoryTable implements m.ClassComponent<{
   }
 
   private renderChart(
-    trace: Trace | undefined,
+    host: ViewHost | undefined,
     data: ProfilerSpanData,
     deviceMemory: TensorMemory,
     points: ReadonlyArray<MemoryTimelinePoint>,
@@ -407,24 +410,16 @@ export class MemoryTable implements m.ClassComponent<{
           ),
           selected.operator &&
             m('span.pf-pytorch-workload__message', ` · ${selected.operator}`),
-          trace &&
+          host &&
             m(Button, {
-              'icon': 'open_in_new',
+              'icon': eventLinkIcon(host),
               'compact': true,
               'variant': ButtonVariant.Minimal,
               'className': 'pf-pytorch-timeline-link',
-              'aria-label': 'Open memory event in timeline',
-              'title': 'Open memory event in timeline',
+              'aria-label': eventLinkTitle(host, 'memory event'),
+              'title': eventLinkTitle(host, 'memory event'),
               'onclick': () => {
-                trace.timeline.panSpanIntoView(
-                  selected.ts,
-                  Time.add(selected.ts, 1_000n),
-                  {align: 'zoom', margin: 0.1},
-                );
-                trace.selection.selectSqlEvent('slice', selected.id, {
-                  scrollToSelection: true,
-                });
-                navigate(trace, '/viewer');
+                host.open({id: selected.id, start: selected.ts, end: Time.add(selected.ts, 1_000n)});
               },
             }),
         ),
@@ -495,25 +490,17 @@ export class MemoryTable implements m.ClassComponent<{
                           },
                         })
                       : m('span', pt.operator ?? '[memory]'),
-                    trace &&
+                    host &&
                       m(Button, {
-                        'icon': 'open_in_new',
+                        'icon': eventLinkIcon(host),
                         'compact': true,
                         'variant': ButtonVariant.Minimal,
                         'className': 'pf-pytorch-timeline-link',
-                        'aria-label': 'Open memory event in timeline',
-                        'title': 'Open memory event in timeline',
+                        'aria-label': eventLinkTitle(host, 'memory event'),
+                        'title': eventLinkTitle(host, 'memory event'),
                         'onclick': (e: MouseEvent) => {
                           e.stopPropagation();
-                          trace.timeline.panSpanIntoView(
-                            pt.ts,
-                            Time.add(pt.ts, 1_000n),
-                            {align: 'zoom', margin: 0.1},
-                          );
-                          trace.selection.selectSqlEvent('slice', pt.id, {
-                            scrollToSelection: true,
-                          });
-                          navigate(trace, '/viewer');
+                          host.open({id: pt.id, start: pt.ts, end: Time.add(pt.ts, 1_000n)});
                         },
                       }),
                   ),
@@ -560,9 +547,9 @@ export class MemoryTable implements m.ClassComponent<{
   }
 
   view({
-    attrs: {trace, data, onFocusOperator},
+    attrs: {host, data, onFocusOperator},
   }: m.CVnode<{
-    trace?: Trace;
+    host?: ViewHost;
     data: ProfilerSpanData;
     onFocusOperator?: (name: string) => void;
   }>) {
@@ -610,7 +597,7 @@ export class MemoryTable implements m.ClassComponent<{
 
     return m(
       '.pf-pytorch-memory',
-      this.renderChart(trace, data, activeDevice, synthPoints, onFocusOperator),
+      this.renderChart(host, data, activeDevice, synthPoints, onFocusOperator),
       m('h3.pf-pytorch-subheading', 'Peak usage by device'),
       m(
         'table.pf-pytorch-session-table',

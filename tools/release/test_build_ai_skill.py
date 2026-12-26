@@ -23,10 +23,25 @@ class ReleaseSkillTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.archive = builder.build(self.root / "out", REVISION, EPOCH)
+        # Building the real tool needs the UI's dependencies; its contents don't matter here.
+        self.report_tool = self.root / "report-tool.mjs"
+        self.report_tool.write_text("// report tool\n")
+        self.archive = self.build(self.root / "out")
+
+    def build(self, out, **options):
+        return builder.build(out, REVISION, EPOCH, report_tool=self.report_tool, **options)
 
     def extract(self):
         return builder.extract_verified(self.archive, self.root / "extracted")
+
+    def test_report_tool_is_packaged_and_required(self):
+        skill, _ = self.extract()
+        tool = skill / "bin/agentprof-report.mjs"
+        self.assertEqual("// report tool\n", tool.read_text())
+        self.assertTrue(tool.stat().st_mode & stat.S_IXUSR)
+        self.report_tool.unlink()
+        with self.assertRaisesRegex(ValueError, "build-report"):
+            self.build(self.root / "missing")
 
     def test_zip_is_one_skill_not_a_marketplace(self):
         with zipfile.ZipFile(self.archive) as bundle:
@@ -55,7 +70,7 @@ class ReleaseSkillTest(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), (skill / dest_prefix / path.relative_to(src_root)).read_bytes())
 
     def test_rebuild_is_byte_identical(self):
-        second = builder.build(self.root / "second", REVISION, EPOCH)
+        second = self.build(self.root / "second")
         self.assertEqual(self.archive.read_bytes(), second.read_bytes())
         self.assertEqual(self.archive.with_suffix(".zip.sha256").read_bytes(),
                          second.with_suffix(".zip.sha256").read_bytes())
@@ -95,7 +110,7 @@ class ReleaseSkillTest(unittest.TestCase):
             calls.append(skill)
             return {"test": "verified"}
         with patch.object(builder, "verify_runtime", side_effect=verify):
-            archive = builder.build(self.root / "verified", REVISION, EPOCH, verify=True)
+            archive = self.build(self.root / "verified", verify=True)
         self.assertEqual(1, len(calls))
         report = json.loads((archive.parent / "agentprof-ai-skill.verification.json").read_text())
         self.assertEqual(builder.digest(archive.read_bytes()), report["archive_sha256"])
@@ -132,7 +147,7 @@ class ReleaseSkillTest(unittest.TestCase):
     def test_unverified_rebuild_does_not_keep_stale_runtime_report(self):
         report = self.archive.parent / "agentprof-ai-skill.verification.json"
         report.write_text("stale verification\n")
-        builder.build(self.archive.parent, REVISION, EPOCH)
+        self.build(self.archive.parent)
         self.assertFalse(report.exists())
 
     def test_manifest_version_mismatch_is_rejected(self):

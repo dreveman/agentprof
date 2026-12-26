@@ -1,0 +1,44 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<h1>Why did this small fix take 85 seconds?</h1>
+<p class="report-meta">Pi with muse-glimmer-1.5 on SGLang and one H100 · 1 turn · recording: glimmer-all-traces.tar</p>
+<p class="report-answer">Generating text took almost all of the time. The tools were nearly free, and in the recorded decode steps, GPU work added up to less than half of the step time.</p>
+
+<h2>1. The model, not the tools</h2>
+<p>Pi fixed an LRU cache in five model responses and six tool calls. Model responses took
+<ap-value unit=" s" digits="1">INCLUDE PERFETTO MODULE dev.agentprof.activity; SELECT models_only_ms / 1e3 FROM dev_agentprof_activity_summary</ap-value>
+and tools took
+<ap-value unit=" s" digits="1">INCLUDE PERFETTO MODULE dev.agentprof.activity; SELECT tools_only_ms / 1e3 FROM dev_agentprof_activity_summary</ap-value>.</p>
+<ap-turns turn="1" open steps></ap-turns>
+
+<h2>2. Long responses are slow because they are long</h2>
+<p>The two slowest responses are the ones that write the most. Speed stays close to
+<ap-value unit=" tokens/s" digits="1">INCLUDE PERFETTO MODULE dev.agentprof.sessions; SELECT tokens_per_s FROM dev_agentprof_root_sessions</ap-value> in all of them.</p>
+<ap-table title="Speed by response" note="Output tokens divided by the full duration of each response." columns="response:Response,tokens:Output tokens:number,duration:Duration:duration_ns,speed:Speed:throughput_tok_s">
+INCLUDE PERFETTO MODULE dev.agentprof.models;
+SELECT 'Response ' || ROW_NUMBER() OVER (ORDER BY ts) AS response, output_tokens AS tokens,
+  CAST(duration_ms * 1e6 AS INT) AS duration, output_tokens * 1e3 / duration_ms AS speed
+FROM dev_agentprof_responses ORDER BY ts
+</ap-table>
+
+<h2>3. The GPU waits during decode</h2>
+<p>Each recorded decode step produced one token. The step took
+<ap-value unit=" ms" digits="0">INCLUDE PERFETTO MODULE dev.agentprof.inference_profile; SELECT AVG(dur) / 1e6 FROM slice WHERE id IN (SELECT step_id FROM dev_agentprof_profile_steps WHERE stage = 'DECODE')</ap-value>
+on average, but launched only
+<ap-value unit=" ms" digits="0">INCLUDE PERFETTO MODULE dev.agentprof.inference_profile; SELECT SUM(summed_gpu_ns) / 1e6 / COUNT(DISTINCT step_id) FROM dev_agentprof_profile_steps WHERE stage = 'DECODE'</ap-value>
+of GPU work.</p>
+<ap-compare title="Decode steps: step time and GPU work" columns="label:Step,step:Step time:duration_ns,gpu:GPU work it launched:duration_ns">
+INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;
+SELECT 'Decode #' || forward_id AS label, s.dur AS step, SUM(summed_gpu_ns) AS gpu
+FROM dev_agentprof_profile_steps p JOIN slice s ON s.id = p.step_id
+WHERE stage = 'DECODE' GROUP BY step_id ORDER BY s.ts
+</ap-compare>
+<ap-inference></ap-inference>
+<ap-kernels calls></ap-kernels>
+
+<h2>What this does not show</h2>
+<ul>
+<li>Profiling slows the recorded steps. Over the whole run, a token took
+<ap-value unit=" ms" digits="0">INCLUDE PERFETTO MODULE dev.agentprof.sessions; SELECT model_busy_ms / output_tokens FROM dev_agentprof_root_sessions</ap-value> on average, so the real gap is smaller.</li>
+<li>Only three steps per response were profiled.</li>
+<li>The server ran without compiled graphs. A likely cause of the gap is the CPU launching each kernel separately, but this report does not test that.</li>
+</ul>

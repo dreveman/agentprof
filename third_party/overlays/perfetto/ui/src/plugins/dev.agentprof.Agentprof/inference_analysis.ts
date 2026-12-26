@@ -1,23 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 import m from 'mithril';
-import type {Trace} from '../../public/trace';
+import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {Card} from '../../widgets/card';
 import {inferenceStep, stepMode} from './inference_view';
-import {navigate} from './navigation';
 import {stageName} from './stage_table';
 import {inferenceWindowQuery, INFERENCE_PAGE_SIZE} from './overview_queries';
 
 type Row = Record<string, SqlValue>;
 interface Attrs {
-  trace: Trace;
+  host: ViewHost;
   profileId: number;
   spanId: number;
   steps: boolean;
   messageId?: number;
   read: (sql: string) => Promise<Row[]>;
-  selectSteps: (messageId?: number) => void;
+  selectSteps?: (messageId?: number) => void;
 }
 
 // Keep the window and request scopes distinct. A batched step can appear in
@@ -51,7 +50,7 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
     if (this.failed) return m('p.ap-error', 'Could not load linked inference steps. ',
       m(Button, {label: 'Retry', onclick: () => void this.load(attrs)}));
     if (!this.rows) return m('p.ap-muted', {role: 'status'}, 'Reading inference steps…');
-    const {messageId, steps, selectSteps, trace, read} = attrs;
+    const {messageId, steps, selectSteps, host, read} = attrs;
     const messages = new Set<number>();
     const selected = new Map<number, Row>();
     const phases = new Map<string, Set<number>>();
@@ -94,11 +93,11 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
           onchange: (event: Event) => {
             this.offset = 0;
             const value = (event.target as HTMLSelectElement).value;
-            selectSteps(value ? Number(value) : undefined);
+            selectSteps?.(value ? Number(value) : undefined);
           },
         }, m('option', {value: ''}, 'All linked responses'),
         [...messages].map(id => m('option', {value: String(id)}, `Model response #${id}`))))
-        : m(Button, {label: 'Explore steps', rightIcon: 'arrow_forward',
+        : selectSteps && m(Button, {label: 'Explore steps', rightIcon: 'arrow_forward',
             variant: ButtonVariant.Minimal, onclick: () => selectSteps()})),
       m('p.ap-muted', 'Only captured steps linked to this agent profile are included. Shared batches count once, not once per request.'),
       !items.length ? m('p.ap-muted', 'No matching steps in this window.') : [
@@ -114,10 +113,7 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
         )),
         work.size > 0 && m('p.ap-muted', 'Each percentage is a share of the column’s summed kernel durations, not elapsed time. A dash means no timing was recorded.'),
         steps && m('.ap-turns', items.slice(this.offset, end).map(row =>
-          inferenceStep(row, this.expanded, {trace, read, select: id => {
-            navigate(trace, '/viewer');
-            trace.selection.selectSqlEvent('slice', id, {scrollToSelection: true});
-          }}))),
+          inferenceStep(row, this.expanded, {host, read, select: id => host.open({id})}))),
         steps && items.length > INFERENCE_PAGE_SIZE && m('.ap-inference-counts',
           m(Button, {label: 'Previous', disabled: !this.offset, onclick: () => {this.offset -= INFERENCE_PAGE_SIZE;}}),
           `${this.offset + 1}–${end} of ${items.length}`,

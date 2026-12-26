@@ -3,10 +3,9 @@ import m from 'mithril';
 import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {Card} from '../../widgets/card';
-import type {Trace} from '../../public/trace';
+import {eventLinkIcon, eventLinkTitle, type ViewHost} from '../../core/embedder/agentprof_view_host';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {deltaInfo, type DeltaKind, type DeltaMode, type MetricPolarity} from './baseline';
-import {navigate} from './navigation';
 
 type Row = Record<string, SqlValue>;
 export interface ContextBaselineData {
@@ -16,7 +15,7 @@ export interface ContextBaselineData {
   compactions: Row[];
 }
 interface Attrs {
-  trace: Trace;
+  host: ViewHost;
   latest?: Row[];
   snapshots: Row[];
   changes: Row[];
@@ -37,13 +36,13 @@ const CATEGORIES: Record<string, [string, string]> = {
 const n = (v: SqlValue | undefined): number => Number(v ?? 0);
 const format = (v: SqlValue | undefined) => v === null || v === undefined ? 'Not recorded' : n(v).toLocaleString('en-US');
 const categories = (row: Row): Record<string, number> => typeof row.categories === 'string' ? JSON.parse(row.categories) : {};
-function eventLink(trace: Trace, id: number, label: string, iconOnly = false): m.Children {
+function eventLink(host: ViewHost, id: number, label: string, iconOnly = false): m.Children {
   return m(Button, {
-    ...(iconOnly ? {icon: 'open_in_new', 'aria-label': 'Open ' + label + ' in timeline'}
-      : {label, rightIcon: 'open_in_new', shrink: true}),
+    ...(iconOnly ? {icon: eventLinkIcon(host), 'aria-label': eventLinkTitle(host, label)}
+      : {label, rightIcon: eventLinkIcon(host), shrink: true}),
     compact: true,
     className: 'ap-table-link', variant: ButtonVariant.Minimal, onclick: (e: MouseEvent) => {
-      e.stopPropagation(); navigate(trace, '/viewer'); trace.selection.selectSqlEvent('slice', id, {scrollToSelection: true});
+      e.stopPropagation(); host.open({id});
     }});
 }
 
@@ -226,7 +225,7 @@ export class ContextView implements m.ClassComponent<Attrs> {
   private readonly expanded = new Set<string>();
 
   view({attrs}: m.CVnode<Attrs>): m.Children {
-    const {trace, latest = [], snapshots, changes, history, compactions, detailed, baseline, deltaMode = 'both'} = attrs;
+    const {host, latest = [], snapshots, changes, history, compactions, detailed, baseline, deltaMode = 'both'} = attrs;
     const sessions = new Map<number, Row>();
     for (const row of [...latest, ...history, ...snapshots]) sessions.set(n(row.capture_id), row);
     if (!sessions.size) return m('p.ap-muted', 'Context usage was not recorded.');
@@ -415,7 +414,7 @@ export class ContextView implements m.ClassComponent<Attrs> {
           m('.ap-compare-headline',
             m('strong', `${format(selected.estimated_tokens)} estimated tokens${limit ? ` of ${format(limit)} (${(estimate / limit * 100).toFixed(1)}%)` : ''}`),
             hasBaseSample && renderContextDelta(estimate, baseEstimate, deltaMode)),
-          eventLink(trace, n(selected.event_id), selected.stage === 'capture-start' ? 'Capture' : selected.stage === 'post-compaction' ? 'Compaction' : selected.stage === 'transcript-observed' ? 'Response' : 'Request')),
+          eventLink(host, n(selected.event_id), selected.stage === 'capture-start' ? 'Capture' : selected.stage === 'post-compaction' ? 'Compaction' : selected.stage === 'transcript-observed' ? 'Response' : 'Request')),
         selected.reported_tokens !== null && selected.reported_tokens !== undefined && m('p.ap-muted', `${format(selected.reported_tokens)} reported request input tokens. Category estimates may differ.`),
         selected.effective_window_tokens !== null && selected.effective_window_tokens !== undefined && n(selected.effective_window_tokens) !== limit && m('p.ap-muted', `Effective compaction window: ${format(selected.effective_window_tokens)} tokens.`),
         selected.compact_threshold_tokens !== null && selected.compact_threshold_tokens !== undefined && m('p.ap-muted', `Compaction threshold: ${format(selected.compact_threshold_tokens)} tokens.`),
@@ -456,7 +455,8 @@ export class ContextView implements m.ClassComponent<Attrs> {
           m('option', {value: 'size'}, 'Largest change'), m('option', {value: 'time'}, 'Time'))),
         m('label', m('input', {type: 'checkbox', checked: this.selectedOnly, onchange: (e: Event) => {this.selectedOnly = (e.target as HTMLInputElement).checked;}}), ' Selected observation only')),
       !additions.length ? m('p.ap-muted',
-        'No attributed additions in the retained 500 largest changes for this selection. Older or smaller changes may exist in the timeline.') :
+        'No attributed additions in the retained 500 largest changes for this selection. Older or smaller changes may exist in the ' +
+          (host.live ? 'timeline.' : 'trace.')) :
         m('table.ap-context-table', m('thead', m('tr', (detailed ? ['Source', 'Category', 'Estimated change', 'Estimated context', 'Time'] : ['Source', 'Category', 'Estimated change', 'Time']).map(t => m('th', t)))),
           m('tbody', additions.map(c => {
             const key = `${c.snapshot_id}:${c.item_id}`, expanded = this.expanded.has(key);
@@ -466,7 +466,7 @@ export class ContextView implements m.ClassComponent<Attrs> {
               className: expanded ? 'ap-context-row--expanded' : undefined},
               m('td', m('.ap-disclosure-label',
                 disclosureToggle(expanded, `${expanded ? 'Hide' : 'Show'} details for ${label}`, toggle, {label}),
-                eventLink(trace, n(c.event_id), label, true))),
+                eventLink(host, n(c.event_id), label, true))),
               m('td', CATEGORIES[String(c.category)]?.[0] ?? String(c.category)),
               m('td', `${n(c.delta_tokens) > 0 ? '+' : ''}${format(c.delta_tokens)}`),
               detailed && m('td', `${format(c.previous_estimated_tokens)} → ${format(c.estimated_tokens)}`),

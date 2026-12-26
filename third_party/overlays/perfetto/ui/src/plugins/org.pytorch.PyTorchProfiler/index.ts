@@ -38,10 +38,7 @@ import {
 import {PYTORCH_SQL_PACKAGE} from './sql_package';
 
 export {PyTorchOverview, type ProfilerSpan};
-export {pendingProfilerSpanSteps, preloadProfilerSpan, spanAcceleratorPresentation} from './overview';
-export {KernelTable} from './kernels';
-export {shareBar as kernelShareBar} from './waterfall';
-export type {CallInstanceRow, KernelSummary} from './overview_data';
+export {pendingProfilerSpanSteps, preloadProfilerSpan} from './overview';
 
 export const PYTORCH_OVERVIEW_COMMAND = 'org.pytorch.PyTorchProfiler.OpenOverview';
 

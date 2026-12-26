@@ -156,6 +156,8 @@ jobs:
           if [ "${{ steps.wasm-cache.outputs.cache-hit }}" != "true" ]; then
             ccache --show-stats
           fi
+      - name: Test UI and report components
+        run: python3 tools/perfetto test-ui --skip-deps
       - name: Check authored AgentProf SQL formatting
         run: python3 tools/perfetto check-skills-format --skip-deps
       - name: Install Chromium and system dependencies

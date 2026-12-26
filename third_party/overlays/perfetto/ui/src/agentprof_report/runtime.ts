@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Apache-2.0
+// Draws the elements of a report in the browser, from the data saved in it.
+import m from 'mithril';
+import type {ViewHost} from '../core/embedder/agentprof_view_host';
+import type {ProfilerSpanData} from '../plugins/org.pytorch.PyTorchProfiler/overview_data';
+import {SpanViews} from '../plugins/org.pytorch.PyTorchProfiler/profile_views';
+import {decode} from './codec';
+import type {ReportData} from './document';
+import {ELEMENTS, type ReportPage} from './elements';
+import {SavedEngine} from './engine';
+import '../frontend/theme_provider.scss';
+import '../plugins/dev.agentprof.Agentprof/overview.scss';
+import '../plugins/org.pytorch.PyTorchProfiler/overview.scss';
+import './report.scss';
+
+function followColorScheme(): void {
+  const dark = window.matchMedia('(prefers-color-scheme: dark)');
+  const apply = () => {
+    document.body.classList.toggle('pf-theme-provider--dark', dark.matches);
+    document.body.classList.toggle('pf-theme-provider--light', !dark.matches);
+  };
+  dark.addEventListener('change', apply);
+  apply();
+}
+
+let hideMessage: ReturnType<typeof setTimeout> | undefined;
+
+function showMessage(text: string): void {
+  let message = document.querySelector<HTMLElement>('.report-message');
+  if (message === null) {
+    message = document.createElement('div');
+    message.className = 'report-message';
+    message.setAttribute('role', 'status');
+    document.body.append(message);
+  }
+  message.textContent = text;
+  message.hidden = false;
+  clearTimeout(hideMessage);
+  hideMessage = setTimeout(() => {
+    message.hidden = true;
+  }, 3000);
+}
+
+// The elements that stand in for the profiler's pages.
+const PAGES: Readonly<Record<string, readonly string[]>> = {
+  '/pytorch/accelerator': ['kernels', 'accelerators'],
+  '/pytorch/functions': ['functions'],
+  '/pytorch/operators': ['operators'],
+};
+
+function createHost({items, tables}: ReportData): ViewHost {
+  return {
+    engine: new SavedEngine(tables),
+    live: false,
+    open({id, table = 'slice', start}) {
+      if (id === undefined) {
+        showMessage(start === undefined ? 'Open the trace to see this.' : `Timestamp in the trace: ${start}`);
+        return;
+      }
+      const reference = `${table} ${id}`;
+      navigator.clipboard?.writeText(reference).then(
+        () => showMessage(`Copied event ID: ${reference}`),
+        () => showMessage(`Event ID: ${reference}`),
+      ) ?? showMessage(`Event ID: ${reference}`);
+    },
+    openPage(route) {
+      const names = PAGES[route] ?? [];
+      const id = Object.keys(items).find((key) => names.includes(items[key]!.name));
+      const element = document.querySelector(`[data-ap="${id}"]`);
+      if (element === null) showMessage('This detail is not included in the report.');
+      else element.scrollIntoView({behavior: 'smooth'});
+    },
+  };
+}
+
+function start(): void {
+  followColorScheme();
+  const data = decode(document.getElementById('report-data')!.textContent!) as ReportData;
+  const host = createHost(data);
+  const views = new Map<ProfilerSpanData, SpanViews>();
+  const page: ReportPage = {
+    host,
+    spanViews(span) {
+      let view = views.get(span);
+      if (view === undefined) views.set(span, (view = new SpanViews(host)));
+      return view;
+    },
+  };
+  for (const root of document.querySelectorAll<HTMLElement>('[data-ap]')) {
+    const item = data.items[root.dataset.ap!]!;
+    const element = ELEMENTS[item.name]!;
+    m.mount(root, {view: () => element.view(item.data as never, page, item.request)});
+  }
+  document.getElementById('report-needs-script')?.remove();
+  document.documentElement.dataset.report = 'ready';
+}
+
+start();

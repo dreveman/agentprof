@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import {createTraceHosts} from '../../core/embedder/agentprof_view_host';
 import type {Trace} from '../../public/trace';
 
 const OVERVIEW_BASE = '/agentprof';
@@ -133,6 +134,9 @@ export function navigate(trace: Trace, route: string): void {
   }
   trace.navigate(traceHref(trace, route));
 }
+
+/** The host of the profiler views for an open trace. */
+export const traceHost = createTraceHosts(navigate);
 
 export function navigateHome(app: {navigate(uri: string): void}): void {
   if (typeof window !== 'undefined' && window.location.hash.includes('local_cache_key=')) {

@@ -15,7 +15,7 @@
 
 import {formatBytesSi} from '../../base/bytes_format';
 import {Time, type time, type duration} from '../../base/time';
-import type {Engine} from '../../trace_processor/engine';
+import type {QueryEngine} from '../../core/embedder/agentprof_view_host';
 import {
   LONG,
   LONG_NULL,
@@ -770,7 +770,7 @@ export function aggregateTensorInputs(
 }
 
 export async function loadKernelInstanceMetrics(
-  engine: Engine,
+  engine: QueryEngine,
   sliceId: number,
 ): Promise<Record<string, number | string>> {
   const res = await engine.query(
@@ -798,7 +798,7 @@ export async function loadKernelInstanceMetrics(
 }
 
 export async function loadCallInstances(
-  engine: Engine,
+  engine: QueryEngine,
   kind: 'kernel' | 'operator' | 'function',
   name: string,
   spanId?: number,
@@ -875,7 +875,7 @@ export async function loadCallInstances(
 }
 
 export async function loadSampleWaterfall(
-  engine: Engine,
+  engine: QueryEngine,
   kind: 'function' | 'operator',
   sampleId: number,
   name: string,
@@ -941,7 +941,7 @@ export interface RecordingWaterfallData {
 }
 
 export async function loadRecordingWaterfall(
-  engine: Engine,
+  engine: QueryEngine,
   span: ProfilerSpan,
 ): Promise<RecordingWaterfallData> {
   const result = await engine.query(
@@ -1260,7 +1260,7 @@ export function formatTraceFileLabel(name: string, sizeBytes: number): string {
   return `${shortName} (${formatBytesSi(safeBytes)})`;
 }
 
-export async function loadTraceArchiveFiles(engine: Engine): Promise<string[]> {
+export async function loadTraceArchiveFiles(engine: QueryEngine): Promise<string[]> {
   const res = await engine.query(
     `INCLUDE PERFETTO MODULE org.pytorch.spans;
      SELECT name, size FROM org_pytorch_trace_files;`,
@@ -1278,7 +1278,7 @@ export async function loadTraceArchiveFiles(engine: Engine): Promise<string[]> {
 }
 
 export async function loadProfilerSpans(
-  engine: Engine,
+  engine: QueryEngine,
 ): Promise<ProfilerSpan[]> {
   const result = await engine.query(
     `INCLUDE PERFETTO MODULE org.pytorch.spans;
@@ -1349,7 +1349,7 @@ export function pendingSpanLoadSteps(): SpanLoadStepTiming[] {
 }
 
 export async function loadProfilerSpanData(
-  engine: Engine,
+  engine: QueryEngine,
   span: ProfilerSpan,
   onProgress?: (progress: SpanLoadProgress) => void,
 ): Promise<ProfilerSpanData> {
@@ -2561,7 +2561,7 @@ function finiteNumberOrNull(v: number | null | undefined): number | null {
 }
 
 export async function loadWorkloadMetrics(
-  engine: Engine,
+  engine: QueryEngine,
   span: ProfilerSpan,
 ): Promise<WorkloadMetrics | undefined> {
   const res = await engine.query(

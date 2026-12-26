@@ -3,6 +3,8 @@ requires: [query]
 related:
   - path: capture_an_agent_run.md
     when: No recording yet, or install the recording integrations
+  - path: create_evidence_report.md
+    when: The user wants a file to share, with charts and numbers from the trace
 ---
 # Investigate an AgentProf run
 
@@ -195,7 +197,7 @@ timestamp order, or kernel name.
 
 ## Reporting and privacy
 
-Save the evidence report following the shared Perfetto router. Include trace and
+Answer with the evidence, or save it in a report. Include trace and
 capture scope, measured numbers, coverage, event IDs/timestamp ranges, validated
 SQL and remaining hypotheses. Separate observations from causal claims.
 

@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: Apache-2.0
+import {expect, test} from 'vitest';
+import {buildReport, findElements, ReportError} from './document';
+import {ReportSource} from './elements';
+import {SavedEngine} from './engine';
+import type {SavedTable} from './codec';
+
+const problems = (page: string): readonly string[] => {
+  try {
+    findElements(page);
+  } catch (error) {
+    return (error as ReportError).problems;
+  }
+  return [];
+};
+
+test('elements are found with their attributes, text and line', () => {
+  const page = `<h1>Title</h1>
+<!-- <ap-nothing> is only mentioned here -->
+<ap-table title="Fast &amp; &quot;slow&quot;" note='It&#39;s "fine"'
+  columns="a:A">
+  SELECT a FROM t WHERE a < 2 && b > '<b>'
+</ap-table>
+<ap-turns turn="2" open></ap-turns>`;
+  const [table, turns] = findElements(page);
+  expect(table).toMatchObject({line: 3, name: 'table', request: {
+    params: {title: 'Fast & "slow"', note: 'It\'s "fine"', columns: 'a:A'},
+    body: `SELECT a FROM t WHERE a < 2 && b > '<b>'`,
+  }});
+  expect(turns).toMatchObject({line: 7, name: 'turns', request: {params: {turn: '2', open: ''}, body: ''}});
+  expect(page.slice(turns!.start, turns!.end)).toBe('<ap-turns turn="2" open></ap-turns>');
+});
+
+test('all mistakes of a page are reported with their lines', () => {
+  expect(problems('<ap-chart></ap-chart>\n<ap-turns limt="1"></ap-turns>\n</ap-context>\n<ap-models>text</ap-models>\n<ap-tools/>\n<ap-tools a=b></ap-tools>')).toEqual([
+    expect.stringMatching(/^Line 1: Unknown element <ap-chart>\. Known elements: value, table, /),
+    expect.stringMatching(/^Line 2: <ap-turns> has no attribute "limt"\. It has profile, turn, /),
+    'Line 3: </ap-context> has no opening tag.',
+    'Line 4: <ap-models> must be empty.',
+    'Line 5: <ap-tools> needs a closing tag: </ap-tools>.',
+    expect.stringMatching(/^Line 6: .*attribute "a"/),
+    expect.stringMatching(/^Line 6: .*Quote all attribute values/),
+  ]);
+});
+
+const table = (row: SavedTable['rows'][number]): SavedTable => ({columns: Object.keys(row), rows: [row]});
+const ASSETS = {script: 'run("</script>")', style: 'p{}'};
+const PROVENANCE = {trace: '<run>.pftrace', sha256: 'abc', created: '2026-01-02'};
+const source = (tables: Record<string, SavedTable>, includeContent = false) =>
+  new ReportSource(new SavedEngine(new Map(Object.entries(tables))), includeContent);
+
+test('recorded text and file names cannot become markup or end the script', async () => {
+  const attack = '</script><img src=x onerror=alert(1)>';
+  const {html, log} = await buildReport(source({'SELECT x': table({x: attack}), 'SELECT n': table({n: 2.345})}),
+    '<h1>A <i>b</i> &amp; c</h1><p>Took <ap-value digits="1" unit=" s">SELECT n</ap-value>.</p><ap-table title="T">SELECT x</ap-table>',
+    ASSETS, PROVENANCE);
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  expect(page.title).toBe('A b & c');
+  expect(page.querySelector('img')).toBeNull();
+  expect(page.querySelectorAll('script')).toHaveLength(2);
+  expect(page.querySelector('.report-source')?.textContent).toContain('<run>.pftrace');
+  expect(page.querySelector('meta[http-equiv]')?.getAttribute('content')).toContain(`default-src 'none'`);
+  expect(page.querySelectorAll('[data-ap]')).toHaveLength(2);
+  expect(log).toEqual(['Line 1: <ap-value> = 2.3 s', expect.stringContaining(`x: ${attack}`)]);
+});
+
+test('no report is made when an element fails', async () => {
+  const failing = buildReport(source({'SELECT 1': table({a: 1n, b: 2n}), 'SELECT 2': table({a: null})}),
+    '<h1>x</h1>\n<ap-value>SELECT 1</ap-value>\n<ap-value>SELECT 2</ap-value>\n<ap-value></ap-value>\n<ap-value format="seconds">SELECT 1</ap-value>',
+    ASSETS, PROVENANCE);
+  await expect(failing).rejects.toMatchObject({problems: [
+    expect.stringMatching(/^Line 2: .*one row with one column, not 1 rows with 2/),
+    expect.stringMatching(/^Line 3: .*not recorded/),
+    expect.stringMatching(/^Line 4: .*Write a PerfettoSQL query/),
+    expect.stringMatching(/^Line 5: .*Unknown format "seconds"/),
+  ]});
+  await expect(buildReport(source({}), '<p>No heading</p>', ASSETS, PROVENANCE)).rejects.toThrow('needs a heading');
+  await expect(buildReport(source({}), '<body><h1>x</h1></body>', ASSETS, PROVENANCE)).rejects.toThrow('only the content');
+});

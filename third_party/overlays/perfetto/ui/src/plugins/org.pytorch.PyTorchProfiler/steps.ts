@@ -15,20 +15,19 @@
 
 import m from 'mithril';
 import {Duration, type duration} from '../../base/time';
-import type {Trace} from '../../public/trace';
+import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import {Button} from '../../widgets/button';
 import {Card} from '../../widgets/card';
 import {Icon} from '../../widgets/icon';
-import {navigate} from './navigation';
 import type {StepInterval, ProfilerSpanData} from './overview_data';
 
 export class StepsCard implements m.ClassComponent<{
-  trace: Trace;
+  host: ViewHost;
   data: ProfilerSpanData;
 }> {
   view({
-    attrs: {trace, data},
-  }: m.CVnode<{trace: Trace; data: ProfilerSpanData}>) {
+    attrs: {host, data},
+  }: m.CVnode<{host: ViewHost; data: ProfilerSpanData}>) {
     return m(
       Card,
       {className: 'pf-pytorch-workload'},
@@ -44,11 +43,11 @@ export class StepsCard implements m.ClassComponent<{
           'Consecutive profiler step boundaries within the selected profile.',
         ),
       ),
-      this.renderSummary(trace, data),
+      this.renderSummary(host, data),
     );
   }
 
-  private renderSummary(trace: Trace, data: ProfilerSpanData): m.Children {
+  private renderSummary(host: ViewHost, data: ProfilerSpanData): m.Children {
     const {timing} = data;
     const max = timing.max;
     return [
@@ -78,7 +77,7 @@ export class StepsCard implements m.ClassComponent<{
               'section.pf-pytorch-workload__intervals',
               {'aria-label': 'Step intervals'},
               timing.intervals.map((interval) =>
-                this.renderInterval(trace, interval, max),
+                this.renderInterval(host, interval, max),
               ),
             ),
           ],
@@ -96,7 +95,7 @@ export class StepsCard implements m.ClassComponent<{
   }
 
   private renderInterval(
-    trace: Trace,
+    host: ViewHost,
     interval: StepInterval,
     max: duration,
   ): m.Children {
@@ -106,14 +105,12 @@ export class StepsCard implements m.ClassComponent<{
       {key: interval.marker.id},
       m(Button, {
         label,
-        title: 'Show ' + label.toLowerCase() + ' interval in the timeline',
+        title: host.live
+          ? 'Show ' + label.toLowerCase() + ' interval in the timeline'
+          : 'Show the timestamp of ' + label.toLowerCase(),
         className: 'pf-pytorch-workload__step',
         onclick: () => {
-          trace.timeline.panSpanIntoView(interval.marker.ts, interval.end, {
-            align: 'zoom',
-            margin: 0.1,
-          });
-          navigate(trace, '/viewer');
+          host.open({start: interval.marker.ts, end: interval.end});
         },
       }),
       m(

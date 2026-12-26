@@ -20,8 +20,8 @@ import {
   pendingProfilerSpanSteps,
   preloadProfilerSpan,
   PyTorchOverview,
-  summarizeWorkload,
 } from './overview';
+import {summarizeWorkload} from './profile_views';
 import type {ProfileLoadStep} from './profile_load_progress';
 import {
   getLoadTimingsLabel,
@@ -29,6 +29,7 @@ import {
   resetNavigationForTesting,
   setLoadTimingsVisible,
   setOverviewCollapsed,
+  traceHost,
 } from './navigation';
 import {computeCudaGraphLayout} from './cuda_graphs';
 import {StepsCard} from './steps';
@@ -162,7 +163,7 @@ function openSpanPicker(draw: () => void) {
 
 test('steps detail opens its interval in the timeline', () => {
   const trace = mockTrace();
-  m.render(root, m(StepsCard, {trace, data}));
+  m.render(root, m(StepsCard, {host: traceHost(trace), data}));
   expect(root.querySelector('h2')?.textContent).toBe('Step cadence');
   expect(
     [...root.querySelectorAll('dd')].map((node) => node.textContent),

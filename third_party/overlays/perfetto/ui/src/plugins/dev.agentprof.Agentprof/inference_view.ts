@@ -2,14 +2,14 @@
 import m from 'mithril';
 import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {StageTable} from './stage_table';
-import type {Trace} from '../../public/trace';
+import {eventLinkIcon, type ViewHost} from '../../core/embedder/agentprof_view_host';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {INFERENCE_PAGE_SIZE, inferenceStagesQuery, inferenceStepsQuery} from './overview_queries';
 
 type Row = Record<string, SqlValue>;
 interface Attrs {
-  trace: Trace;
+  host: ViewHost;
   read: (sql: string) => Promise<Row[]>;
   select: (id: number) => void;
   target: {messageId: number} | {stageStepId: number};
@@ -20,10 +20,10 @@ function metric(label: string, value: SqlValue | undefined) {
   return m('.ap-inference-metric', m('.ap-label', label), m('strong', String(value ?? '—')));
 }
 
-function link(label: string, id: SqlValue | undefined, select: Attrs['select']) {
+function link(host: ViewHost, label: string, id: SqlValue | undefined, select: Attrs['select']) {
   if (id === null || id === undefined) return undefined;
   return m(Button, {
-    label, 'aria-label': label, icon: 'open_in_new', variant: ButtonVariant.Minimal,
+    label, 'aria-label': label, icon: eventLinkIcon(host), variant: ButtonVariant.Minimal,
     onclick: () => select(Number(id)),
   });
 }
@@ -32,7 +32,7 @@ export function stepMode(mode: SqlValue | undefined) {
   return mode === 'EXTEND' ? 'Prefill (EXTEND)' : String(mode ?? 'Step');
 }
 
-export function inferenceStep(row: Row, expandedSteps: Set<number>, {trace, read, select}: Omit<Attrs, 'target'>) {
+export function inferenceStep(row: Row, expandedSteps: Set<number>, {host, read, select}: Omit<Attrs, 'target'>) {
   const label = `${stepMode(row.stage)} #${row.forward_id}`;
   const id = Number(row.step_id);
   const open = row.step_id != null && expandedSteps.has(id);
@@ -46,9 +46,9 @@ export function inferenceStep(row: Row, expandedSteps: Set<number>, {trace, read
       m('span', `Batch size ${row.batch_size ?? '—'}`),
       m('span', `Query tokens ${row.query_tokens ?? '—'}`),
       m('span', `KV tokens ${row.kv_tokens ?? '—'}`),
-      link('CPU step', row.step_id, select) ?? 'Step slice unavailable',
+      link(host, 'CPU step', row.step_id, select) ?? 'Step slice unavailable',
     ),
-    open && m(InferenceView, {trace, read, select, target: {stageStepId: id}}),
+    open && m(InferenceView, {host, read, select, target: {stageStepId: id}}),
   );
 }
 
@@ -118,7 +118,7 @@ export class InferenceView implements m.ClassComponent<Attrs> {
           m(Button, {label: 'Retry', onclick: () => void this.load(attrs, this.offset)}))
           : !this.rows ? m('span', {role: 'status'}, 'Reading inference data…')
           : 'messageId' in attrs.target ? this.steps(this.rows, attrs)
-          : m(StageTable, {rows: this.rows, trace: attrs.trace}),
+          : m(StageTable, {rows: this.rows, host: attrs.host}),
         total > INFERENCE_PAGE_SIZE && m('.ap-inference-summary',
           m(Button, {label: 'Previous', disabled: this.offset === 0,
             onclick: () => void this.load(attrs, this.offset - INFERENCE_PAGE_SIZE)}),

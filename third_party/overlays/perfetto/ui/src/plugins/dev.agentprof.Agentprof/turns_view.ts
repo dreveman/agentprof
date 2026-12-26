@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import m from "mithril";
-import {spanAcceleratorPresentation} from "../org.pytorch.PyTorchProfiler";
+import {spanAcceleratorPresentation} from "../org.pytorch.PyTorchProfiler/views";
 import {disclosureRow, disclosureToggle, keepDisclosureKeysLocal} from "../../core/embedder/agentprof_disclosure";
 import {Button, ButtonVariant} from "../../widgets/button";
-import type {Trace} from "../../public/trace";
+import {eventLinkIcon, eventLinkTitle, type ViewHost} from "../../core/embedder/agentprof_view_host";
 import type {SqlValue} from "../../trace_processor/query_result";
-import type {OverviewLoader} from "./overview_loader";
-import {navigate} from "./navigation";
+import type {QueryState} from "./overview_loader";
 import {toolDescription} from "./tool_description";
 import {modelDisplayName} from "./model_display";
 import {intervalPosition, nanoseconds, turnDuration} from "./turns_timeline";
@@ -15,12 +14,24 @@ import {InferenceView} from "./inference_view";
 import "./turns_view.scss";
 
 type Row = Record<string, SqlValue>;
+/** Where the turns' events come from. */
+export interface TurnSource {
+  readonly turnDetails: ReadonlyMap<number, QueryState<Row>>;
+  readonly loadingMoreTurns?: boolean;
+  readonly turnPageError?: string;
+  openTurn(id: number): unknown;
+  retryTurn(id: number): void;
+  moreTurns(): void;
+}
 interface Attrs {
-  trace: Trace;
+  host: ViewHost;
   rows: Row[];
-  read: (sql: string) => Promise<Row[]>;
-  exploreInference: (spanId: number, messageId: number) => void;
-  loader: OverviewLoader<Row>;
+  /** Reads the steps of a model response. A report may not include them. */
+  read?: (sql: string) => Promise<Row[]>;
+  exploreInference?: (spanId: number, messageId: number) => void;
+  loader: TurnSource;
+  /** Turns that are open at first, by prompt ID. */
+  open?: readonly number[];
   clockAligned: boolean;
   systemByPrompt?: Map<number, Row>;
 }
@@ -68,9 +79,12 @@ export class TurnsView implements m.ClassComponent<Attrs> {
   private readonly expanded = new Set<number>();
   private readonly expandedResponses = new Set<number>();
 
-  private select(trace: Trace, id: number) {
-    navigate(trace, "/viewer");
-    trace.selection.selectSqlEvent("slice", id, {scrollToSelection: true});
+  oninit({attrs}: m.CVnode<Attrs>) {
+    for (const id of attrs.open ?? []) this.expanded.add(id);
+  }
+
+  private select(host: ViewHost, id: number) {
+    host.open({id});
   }
 
   private bar(
@@ -93,7 +107,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
     );
   }
 
-  private events(row: Row, {trace, loader, clockAligned, systemByPrompt, read, exploreInference}: Attrs) {
+  private events(row: Row, {host, loader, clockAligned, systemByPrompt, read, exploreInference}: Attrs) {
     const id = number(row.prompt_id);
     const state = loader.turnDetails.get(id);
     if (state?.error) {
@@ -203,22 +217,22 @@ export class TurnsView implements m.ClassComponent<Attrs> {
                 hardware?.icons, m("span", badge),
               ),
               m(Button, {
-                icon: "open_in_new",
+                icon: eventLinkIcon(host),
                 compact: true,
-                "aria-label": "Open model response in timeline",
-                title: "Open model response in timeline",
+                "aria-label": eventLinkTitle(host, "model response"),
+                title: eventLinkTitle(host, "model response"),
                 variant: ButtonVariant.Minimal,
-                onclick: () => this.select(trace, responseId),
+                onclick: () => this.select(host, responseId),
               }),
             ) : m(Button, {
               label,
               className: "ap-turn-event-link",
               variant: ButtonVariant.Minimal,
               icon: model ? "smart_toy" : tool ? "build" : "timeline",
-              rightIcon: "open_in_new",
+              rightIcon: eventLinkIcon(host),
               "aria-label": label,
-              title: `Open ${label} in timeline`,
-              onclick: () => this.select(trace, responseId),
+              title: eventLinkTitle(host, label),
+              onclick: () => this.select(host, responseId),
             }),
             expandable ? m(".ap-response-inference",
               description && m("span", {title: "Reported by the agent harness"}, description),
@@ -248,7 +262,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
               m(Button, {
                 label: "Open child session",
                 variant: ButtonVariant.Minimal,
-                onclick: () => this.select(trace, number(event.child_prompt_id)),
+                onclick: () => this.select(host, number(event.child_prompt_id)),
               }),
           ),
           clockAligned
@@ -274,11 +288,15 @@ export class TurnsView implements m.ClassComponent<Attrs> {
           number(event.response_truncated) !== 0 &&
             m("span.ap-muted", "The recording kept only this start of the reply."),
         ),
-        open && inference && m(InferenceView, {
-          target: {messageId: responseId}, read, trace,
-          explore: event.inference_span_ids == null ? undefined :
+        open && inference && !read && m(
+          "p.ap-muted",
+          "The steps of this response are not included in this report.",
+        ),
+        open && inference && read && m(InferenceView, {
+          target: {messageId: responseId}, read, host,
+          explore: event.inference_span_ids == null || !exploreInference ? undefined :
             () => exploreInference(Number(text(event.inference_span_ids).split(',')[0]), responseId),
-          select: (sliceId: number) => this.select(trace, sliceId),
+          select: (sliceId: number) => this.select(host, sliceId),
         }),
       ]);
     });
@@ -305,7 +323,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
         m(Button, {
           label: incomplete ? "Observed run" : "Run",
           variant: ButtonVariant.Minimal,
-          onclick: () => this.select(trace, id),
+          onclick: () => this.select(host, id),
         }),
         clockAligned &&
           this.bar(
@@ -328,18 +346,18 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       number(state.rows[0]?.total_events) > state.rows.length &&
         m(
           "p.ap-muted",
-          `Showing ${state.rows.length} of ${text(state.rows[0]?.total_events)} operations. Open the full timeline for the rest.`,
+          `Showing ${state.rows.length} of ${text(state.rows[0]?.total_events)} operations.${host.live ? " Open the full timeline for the rest." : ""}`,
         ),
-      m(Button, {
+      host.live && m(Button, {
         label: "Open turn in timeline",
         icon: "timeline",
-        onclick: () => this.select(trace, id),
+        onclick: () => this.select(host, id),
       }),
     );
   }
 
   view({attrs}: m.CVnode<Attrs>) {
-    const {rows, loader, clockAligned} = attrs;
+    const {rows, loader, clockAligned, host} = attrs;
     return m(
       ".ap-turns",
       {onkeydown: keepDisclosureKeysLocal},
@@ -489,7 +507,9 @@ export class TurnsView implements m.ClassComponent<Attrs> {
           {role: "alert"},
           "Could not load more turns. Try again.",
         ),
-      number(rows[0]?.total_turns) > rows.length &&
+      number(rows[0]?.total_turns) > rows.length && !host.live &&
+        m("p.ap-muted", `This report includes ${rows.length} of ${number(rows[0]?.total_turns)} turns.`),
+      number(rows[0]?.total_turns) > rows.length && host.live &&
         m(Button, {
           label: loader.loadingMoreTurns
             ? "Reading more turns…"
