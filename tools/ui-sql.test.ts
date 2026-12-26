@@ -7,7 +7,7 @@ import {join, resolve} from 'node:path';
 import ts from 'typescript';
 
 const UI = resolve(import.meta.dir, '../third_party/overlays/perfetto/ui/src');
-const DIRS = ['core/embedder', 'plugins/dev.agentprof.Agentprof', 'plugins/org.pytorch.PyTorchProfiler'];
+const DIRS = ['agentprof_report', 'core/embedder', 'plugins/dev.agentprof.Agentprof', 'plugins/org.pytorch.PyTorchProfiler'];
 // SQL reference text for the assistant, not queries that the UI runs.
 const REFERENCE_TEXT = new Set(['intelletto_tools.ts']);
 

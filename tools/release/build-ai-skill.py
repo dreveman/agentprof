@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 import platform
 import re
 import runpy
+import shutil
 import stat
 import subprocess
 import sys
@@ -25,6 +26,7 @@ PYTORCH_OVERLAY = ROOT / "ai/skills/org.pytorch/workflows/pytorch"
 STDLIB = ROOT / "stdlib"
 ARCHIVE = "agentprof-ai-skill.zip"
 PROVENANCE = "AGENTPROF_RELEASE.json"
+REPORT_TOOL = ROOT / "artifacts/report/agentprof-report.mjs"
 
 
 def workflow_overlays():
@@ -233,7 +235,9 @@ def verify_runtime(skill, metadata):
             "platform": entry["arch"], "packaged_sql_tests": True, "warm_session": True}
 
 
-def build(out, revision, epoch, verify=False):
+def build(out, revision, epoch, verify=False, report_tool=REPORT_TOOL):
+    if not report_tool.is_file():
+        raise ValueError(f"{report_tool} is missing: run python3 tools/perfetto build-report")
     out.mkdir(parents=True, exist_ok=True)
     (out / "agentprof-ai-skill.verification.json").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="agentprof-ai-build-") as temporary:
@@ -241,6 +245,8 @@ def build(out, revision, epoch, verify=False):
         subprocess.run([sys.executable, str(CHECKOUT / "tools/release/build_ai_agents.py"),
                         "--output", str(assembled)], check=True, cwd=CHECKOUT)
         skill = assembled / "plugins/perfetto/skills/perfetto"
+        shutil.copyfile(report_tool, skill / "bin/agentprof-report.mjs")
+        (skill / "bin/agentprof-report.mjs").chmod(0o755)
         metadata = provenance(revision, epoch, skill / "bin/trace_processor",
                               json.loads((assembled / "BRANCH_METADATA.json").read_text())["tag"])
         archive = out / ARCHIVE

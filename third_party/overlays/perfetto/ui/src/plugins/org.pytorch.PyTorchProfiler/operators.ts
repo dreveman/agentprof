@@ -19,10 +19,9 @@ import {
   disclosureRow,
 } from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
-import type {Trace} from '../../public/trace';
+import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import {Button} from '../../widgets/button';
 import {KernelTable} from './kernels';
-import {navigate} from './navigation';
 import type {OperatorSummary} from './overview_data';
 import {
   CallInstancesSection,
@@ -44,7 +43,7 @@ type OperatorSortColumn =
   | 'kernels';
 
 export interface OperatorTableAttrs {
-  readonly trace: Trace;
+  readonly host: ViewHost;
   readonly operators: ReadonlyArray<OperatorSummary>;
   readonly totalSelf?: duration;
   readonly limit?: number;
@@ -153,7 +152,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
 
   view({
     attrs: {
-      trace,
+      host,
       operators,
       totalSelf,
       limit,
@@ -281,7 +280,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                 onFocusOperator(op.name);
               } else {
                 expandedSet.add(op.name);
-                navigate(trace, '/pytorch/operators');
+                host.openPage('/pytorch/operators');
               }
             };
             return [
@@ -415,7 +414,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                             ),
                           ),
                         m(CallInstancesSection, {
-                          trace,
+                          host,
                           kind: 'operator',
                           spanId: op.spanId,
                           name: op.name,
@@ -426,7 +425,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                           sampleDuration: op.sampleDuration,
                           renderInstanceDetails: (inst) =>
                             m(SampleWaterfall, {
-                              trace,
+                              host,
                               kind: 'operator',
                               sampleId: inst.id,
                               name: op.name,
@@ -443,7 +442,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                             'Device kernels launched',
                           ),
                           m(KernelTable, {
-                            trace,
+                            host,
                             kernels: visibleKernels,
                             onFocusKernel,
                             nested: true,

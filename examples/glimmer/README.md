@@ -27,6 +27,10 @@ add a license header to the ones Pi worked on.
    The same kernels appear on the GPU's hardware **Channels** and on the
    process's **CUDA → Device #0** streams.
 
+[report.html](report.html) is the page of an evidence report about this recording: why
+the turn took 85 seconds. See [Evidence reports](../../docs/evidence-reports.md) for how
+to make it.
+
 The TAR contains three recordings: `pi-agent.pftrace`, `sglang-kineto.pftrace`,
 and `gpu-probes.pftrace`. The SGLang recording stores its packets with Zstandard
 compression, which Perfetto decompresses on import, so the archive is 2.4 MiB

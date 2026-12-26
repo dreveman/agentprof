@@ -6,12 +6,13 @@
 
 import m from 'mithril';
 import {Time} from '../../base/time';
+import {eventLinkIcon, type ViewHost} from '../../core/embedder/agentprof_view_host';
 import type {Trace} from '../../public/trace';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {Card} from '../../widgets/card';
 import {Icon} from '../../widgets/icon';
-import {navigate} from './navigation';
+import {traceHost} from './navigation';
 import {
   computeCustomDelta,
   executeCustomCardQuery,
@@ -193,8 +194,7 @@ function renderCustomCellWithVisuals(opts: {
 }
 
 export interface CustomSqlCardAttrs {
-  readonly trace: Trace;
-  readonly tab: CustomTabState;
+  readonly host: ViewHost;
   readonly card: CustomCardState;
   readonly onRemoveCard?: () => void;
 }
@@ -216,17 +216,17 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
     }
   }
 
-  private async refreshCard(trace: Trace, card: CustomCardState) {
+  private async refreshCard(host: ViewHost, card: CustomCardState) {
     if (!card.sql) return;
     card.loading = true;
     m.redraw();
-    card.result = await executeCustomCardQuery(trace.engine, card.sql);
+    card.result = await executeCustomCardQuery(host.engine, card.sql);
     card.loading = false;
     m.redraw();
   }
 
   private renderCardHeader(
-    trace: Trace,
+    host: ViewHost,
     card: CustomCardState,
     hasActiveFilters: boolean,
     hasBaselineRow: boolean,
@@ -262,13 +262,13 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
             variant: ButtonVariant.Outlined,
             onclick: () => {this.showSql = !this.showSql;},
           }),
-          m(Button, {
+          host.live && m(Button, {
             label: 'Refresh',
             icon: 'refresh',
             compact: true,
             loading: card.loading,
             variant: ButtonVariant.Outlined,
-            onclick: () => {void this.refreshCard(trace, card);},
+            onclick: () => {void this.refreshCard(host, card);},
           }),
         ],
         onRemoveCard &&
@@ -283,13 +283,13 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
   }
 
   private renderMetricsCard(
-    trace: Trace,
+    host: ViewHost,
     card: CustomCardState,
     onRemoveCard?: () => void,
   ): m.Children {
     const items = extractMetricsFromCard(card);
     return m(Card, {className: 'ap-card ap-custom-card', 'data-card-id': card.id},
-      this.renderCardHeader(trace, card, false, false, () => undefined, onRemoveCard),
+      this.renderCardHeader(host, card, false, false, () => undefined, onRemoveCard),
       card.description && m('p.ap-muted', card.description),
       this.showSql && card.sql && m('pre.ap-custom-card__sql', m('code', card.sql)),
       card.result?.error
@@ -301,7 +301,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
   }
 
   private renderBarsCard(
-    trace: Trace,
+    host: ViewHost,
     card: CustomCardState,
     onRemoveCard?: () => void,
   ): m.Children {
@@ -332,7 +332,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
     const defaultLimit = Math.max(1, card.defaultLimit || DEFAULT_ROW_LIMIT);
     const visibleRows = this.showAll ? allRows : allRows.slice(0, defaultLimit);
     return m(Card, {className: 'ap-card ap-custom-card', 'data-card-id': card.id},
-      this.renderCardHeader(trace, card, false, false, () => undefined, onRemoveCard),
+      this.renderCardHeader(host, card, false, false, () => undefined, onRemoveCard),
       card.description && m('p.ap-muted', card.description),
       this.showSql && card.sql && m('pre.ap-custom-card__sql', m('code', card.sql)),
       res?.error
@@ -368,15 +368,11 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                           className: 'ap-custom-bar-row__label',
                           onclick: () => {
                             if (sliceRef) {
-                              void trace.selection.selectSqlEvent(sliceRef.table, sliceRef.id, {
-                                scrollToSelection: true,
-                                switchToCurrentSelectionTab: true,
-                              });
+                              host.open({table: sliceRef.table, id: sliceRef.id});
                             } else if (hasTsDur) {
                               const start = Time.fromRaw(BigInt(Math.round(row['ts'] as number)));
                               const end = Time.fromRaw(BigInt(Math.round((row['ts'] as number) + (row['dur'] as number))));
-                              trace.timeline.panSpanIntoView(start, end, {align: 'zoom', margin: 0.1});
-                              navigate(trace, '/viewer');
+                              host.open({start, end});
                             }
                           },
                         })
@@ -405,9 +401,9 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
     );
   }
 
-  view({attrs: {trace, card, onRemoveCard}}: m.CVnode<CustomSqlCardAttrs>) {
-    if (card.kind === 'metrics') return this.renderMetricsCard(trace, card, onRemoveCard);
-    if (card.kind === 'bars') return this.renderBarsCard(trace, card, onRemoveCard);
+  view({attrs: {host, card, onRemoveCard}}: m.CVnode<CustomSqlCardAttrs>) {
+    if (card.kind === 'metrics') return this.renderMetricsCard(host, card, onRemoveCard);
+    if (card.kind === 'bars') return this.renderBarsCard(host, card, onRemoveCard);
     const result = card.result;
     const columns = result?.columns ?? [];
     const allRows = result?.rows ?? [];
@@ -472,10 +468,12 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
         : filteredRows;
     const defaultLimit = Math.max(1, card.defaultLimit || DEFAULT_ROW_LIMIT);
     const visibleRows = this.showAll ? sortedRows : sortedRows.slice(0, defaultLimit);
-    const canSetBaselineRow = allRows.length > 1;
+    const canSetBaselineRow = host.live && allRows.length > 1;
+    // In a report, a table that shows all its rows at once is easier to read without filters.
+    const canFilter = host.live || allRows.length > defaultLimit;
     return m(Card, {className: 'ap-card ap-custom-card', 'data-card-id': card.id},
       this.renderCardHeader(
-        trace,
+        host,
         card,
         hasActiveFilters,
         baselineRow !== undefined,
@@ -512,7 +510,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                       }, m('span.ap-sortable__label', label));
                     }),
                     canSetBaselineRow && m('th', {'data-label': ''})),
-                    m('tr.ap-custom-table__filters', columns.map((col) => {
+                    canFilter && m('tr.ap-custom-table__filters', columns.map((col) => {
                       const spec = colSpecByName.get(col);
                       const label = spec?.label ?? col;
                       const isNum = numericByCol.get(col) ?? false;
@@ -545,13 +543,11 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                             className: isBaseline ? 'ap-custom-table__row--baseline' : undefined,
                             onclick: sliceRef
                               ? () => {
-                                  void trace.selection.selectSqlEvent(sliceRef.table, sliceRef.id, {
-                                    scrollToSelection: true,
-                                    switchToCurrentSelectionTab: true,
-                                  });
+                                  host.open({table: sliceRef.table, id: sliceRef.id});
                                 }
                               : undefined,
-                            title: sliceRef ? `Select ${sliceRef.table} #${sliceRef.id} on timeline` : undefined,
+                            title: !sliceRef ? undefined : host.live ? `Select ${sliceRef.table} #${sliceRef.id} on timeline`
+                              : `Copy the event ID: ${sliceRef.table} #${sliceRef.id}`,
                           },
                           columns.map((col, colIdx) => {
                             const spec = colSpecByName.get(col);
@@ -576,7 +572,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                             colIdx === 0 && sliceRef
                               ? m('.ap-custom-table__primary-cell',
                                   m('span', cellContent),
-                                  m(Icon, {icon: 'open_in_new', className: 'ap-custom-table__slice-icon'}))
+                                  m(Icon, {icon: eventLinkIcon(host), className: 'ap-custom-table__slice-icon'}))
                               : cellContent);
                           }),
                           canSetBaselineRow &&
@@ -629,8 +625,7 @@ export class CustomTabView implements m.ClassComponent<CustomTabViewAttrs> {
     return tab.cards.map((card) =>
       m(CustomSqlCard, {
         key: card.id,
-        trace,
-        tab,
+        host: traceHost(trace),
         card,
         onRemoveCard: () => {
           store.removeCard(tab.id, card.id);

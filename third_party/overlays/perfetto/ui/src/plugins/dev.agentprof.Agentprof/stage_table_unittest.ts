@@ -2,16 +2,16 @@
 
 import m from 'mithril';
 import {expect, test} from 'vitest';
-import type {Trace} from '../../public/trace';
+import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {StageTable} from './stage_table';
 
 type Row = Record<string, SqlValue>;
-const trace = {} as Trace;
+const host = {live: true} as ViewHost;
 
 function mount(rows: Row[]) {
   const root = document.createElement('div');
-  const draw = () => m.render(root, m(StageTable, {trace, rows}));
+  const draw = () => m.render(root, m(StageTable, {host, rows}));
   draw();
   return {
     root,

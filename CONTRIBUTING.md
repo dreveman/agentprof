@@ -67,6 +67,7 @@ npm run check
 PERFETTO_TRACE_PROCESSOR="$PWD/third_party/src/perfetto/tools/trace_processor" npm test
 npm run check:example
 python3 tools/perfetto check-ui --skip-deps
+python3 tools/perfetto test-ui --skip-deps
 python3 tools/perfetto build-ui --skip-deps
 python3 tools/perfetto smoke-ui
 ```
@@ -76,7 +77,13 @@ Without the environment variable or a binary on PATH, `npm test` skips two
 import tests; CI requires a binary. `check:example` validates the plugin's actual
 SQL against protobuf output, including incomplete work, flows, and usage.
 
-Run `check-ui` after a full build has generated the protobuf/WASM bindings.
+Run `check-ui` and `test-ui` after a full build has generated the protobuf/WASM bindings.
+`test-ui` draws each shared view as in the UI and as in an evidence report, with
+made-up data. When you add a view, add it to the list in its `profile_views_unittest.ts`.
+`build-report` builds the [evidence report](docs/evidence-reports.md) tool into
+`artifacts/report/`. `smoke-ui` also builds it, makes reports and opens them. If a view
+uses a new icon, add its name to `icons.txt` next to the report sources and run
+`tools/generate-report-icons.py`.
 `smoke-ui` requires the built UI and free port 10000 (or pass `--existing-server`
 to test the running development server). It downloads Chromium into
 `artifacts/browsers/`, opens and reloads the bundled example in the browser's
@@ -167,6 +174,7 @@ artifacts.
 After `python3 tools/perfetto setup`, run:
 
 ```bash
+python3 tools/perfetto build-report
 python3 -m unittest discover -s tools/release -p 'test_*.py'
 python3 tools/release/build-ai-skill.py \
   --revision FULL_AGENTPROF_COMMIT_SHA \

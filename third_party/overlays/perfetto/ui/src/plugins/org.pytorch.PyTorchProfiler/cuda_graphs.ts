@@ -21,9 +21,11 @@ import {
 import {elementIsEditable} from '../../base/dom_utils';
 import {Duration, Time, type duration} from '../../base/time';
 import {KeyMapping} from '../../base/wasd_key_mapping';
-import type {Trace} from '../../public/trace';
+import {
+  eventLinkIcon,
+  type ViewHost,
+} from '../../core/embedder/agentprof_view_host';
 import {Button, ButtonVariant} from '../../widgets/button';
-import {navigate} from './navigation';
 import type {CudaGraphNode, CudaGraphSummary} from './overview_data';
 import {
   CallInstancesSection,
@@ -526,7 +528,7 @@ export function computeCudaGraphLayout(
 }
 
 export interface CudaGraphSectionAttrs {
-  readonly trace: Trace;
+  readonly host: ViewHost;
   readonly graphs: ReadonlyArray<CudaGraphSummary>;
   readonly deviceKernelTime: duration;
   readonly defaultLimit?: number;
@@ -702,7 +704,7 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
   }
 
   private renderGraphExplorer(
-    trace: Trace,
+    host: ViewHost,
     graph: CudaGraphSummary,
     graphKindLabel: 'CUDA' | 'HIP' = 'CUDA',
   ): m.Children {
@@ -1255,12 +1257,12 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
         m('span.pf-pytorch-cudagraph__keyhint', 'W/S zoom · A/D pan'),
       ),
       selectedNode !== undefined &&
-        this.renderNodeInspector(trace, graph, layout, selectedNode, state),
+        this.renderNodeInspector(host, graph, layout, selectedNode, state),
     );
   }
 
   private renderGraphAggregateSummary(
-    trace: Trace,
+    host: ViewHost,
     graph: CudaGraphSummary,
     graphKindLabel: 'CUDA' | 'HIP' = 'CUDA',
   ): m.Children {
@@ -1289,7 +1291,7 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
         ),
       ),
       m(CallInstancesSection, {
-        trace,
+        host,
         kind: 'graph',
         name: `Graph #${graph.graphId}`,
         totalCount: graph.replayCount,
@@ -1299,13 +1301,13 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
         sampleDuration: graph.sampleReplayDuration,
         instances: graph.replays,
         renderInstanceDetails: () =>
-          this.renderGraphExplorer(trace, graph, graphKindLabel),
+          this.renderGraphExplorer(host, graph, graphKindLabel),
       }),
     ];
   }
 
   private renderNodeInspector(
-    trace: Trace,
+    host: ViewHost,
     graph: CudaGraphSummary,
     layout: CudaGraphLayout,
     node: CudaGraphNode,
@@ -1348,20 +1350,12 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
             ),
         ),
         m(Button, {
-          label: 'Open in timeline',
-          icon: 'open_in_new',
+          label: host.live ? 'Open in timeline' : 'Copy event ID',
+          icon: eventLinkIcon(host),
           compact: true,
           variant: ButtonVariant.Outlined,
           onclick: () => {
-            trace.timeline.panSpanIntoView(
-              node.ts,
-              Time.add(node.ts, node.duration),
-              {align: 'zoom', margin: 0.15},
-            );
-            trace.selection.selectSqlEvent('slice', node.id, {
-              scrollToSelection: true,
-            });
-            navigate(trace, '/viewer');
+            host.open({id: node.id, start: node.ts, end: Time.add(node.ts, node.duration), margin: 0.15});
           },
         }),
       ),
@@ -1429,7 +1423,7 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
 
   view({
     attrs: {
-      trace,
+      host,
       graphs,
       deviceKernelTime,
       defaultLimit,
@@ -1549,7 +1543,7 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
                         'td',
                         {colSpan: 9},
                         this.renderGraphAggregateSummary(
-                          trace,
+                          host,
                           graph,
                           graphKindLabel,
                         ),

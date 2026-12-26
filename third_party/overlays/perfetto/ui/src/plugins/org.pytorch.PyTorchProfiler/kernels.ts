@@ -19,10 +19,9 @@ import {
   keepDisclosureKeysLocal,
 } from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
-import type {Trace} from '../../public/trace';
+import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import {Accordion, AccordionSection} from '../../widgets/accordion';
 import {Button, ButtonVariant} from '../../widgets/button';
-import {navigate} from './navigation';
 import {
   loadKernelInstanceMetrics,
   type CallInstanceRow,
@@ -475,12 +474,12 @@ function renderKernelMetricSections(
 }
 
 const instanceMetricsCache = new WeakMap<
-  Trace,
+  ViewHost,
   Map<number, Readonly<Record<string, number | string>>>
 >();
 
 class KernelInstanceDetails implements m.ClassComponent<{
-  readonly trace: Trace;
+  readonly host: ViewHost;
   readonly kernel: KernelSummary;
   readonly baseline?: KernelSummary;
   readonly instance: CallInstanceRow;
@@ -491,41 +490,41 @@ class KernelInstanceDetails implements m.ClassComponent<{
   oninit({
     attrs,
   }: m.CVnode<{
-    readonly trace: Trace;
+    readonly host: ViewHost;
     readonly kernel: KernelSummary;
     readonly baseline?: KernelSummary;
     readonly instance: CallInstanceRow;
   }>) {
-    this.ensureLoaded(attrs.trace, attrs.instance.id);
+    this.ensureLoaded(attrs.host, attrs.instance.id);
   }
 
   onbeforeupdate({
     attrs,
   }: m.CVnode<{
-    readonly trace: Trace;
+    readonly host: ViewHost;
     readonly kernel: KernelSummary;
     readonly baseline?: KernelSummary;
     readonly instance: CallInstanceRow;
   }>) {
-    this.ensureLoaded(attrs.trace, attrs.instance.id);
+    this.ensureLoaded(attrs.host, attrs.instance.id);
   }
 
-  private ensureLoaded(trace: Trace, sliceId: number) {
+  private ensureLoaded(host: ViewHost, sliceId: number) {
     if (this.loadedId === sliceId && this.loadedMetrics !== undefined) return;
     this.loadedId = sliceId;
-    let map = instanceMetricsCache.get(trace);
+    let map = instanceMetricsCache.get(host);
     if (!map) {
       map = new Map<number, Readonly<Record<string, number | string>>>();
-      instanceMetricsCache.set(trace, map);
+      instanceMetricsCache.set(host, map);
     }
     const cached = map.get(sliceId);
     if (cached) {
       this.loadedMetrics = cached;
       return;
     }
-    const engine = trace.engine as {query?: unknown};
+    const engine = host.engine as {query?: unknown};
     if (typeof engine?.query !== 'function') return;
-    void loadKernelInstanceMetrics(trace.engine, sliceId)
+    void loadKernelInstanceMetrics(host.engine, sliceId)
       .then((metrics) => {
         if (Object.keys(metrics).length > 0) {
           map!.set(sliceId, metrics);
@@ -541,7 +540,7 @@ class KernelInstanceDetails implements m.ClassComponent<{
   view({
     attrs: {kernel, baseline},
   }: m.CVnode<{
-    readonly trace: Trace;
+    readonly host: ViewHost;
     readonly kernel: KernelSummary;
     readonly baseline?: KernelSummary;
     readonly instance: CallInstanceRow;
@@ -561,7 +560,7 @@ export interface KernelTableAttrs {
     string,
     ReadonlyArray<CallInstanceRow>
   >;
-  readonly trace: Trace;
+  readonly host: ViewHost;
   readonly kernels: ReadonlyArray<KernelSummary>;
   readonly totalKernelTime?: duration;
   readonly limit?: number;
@@ -678,7 +677,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
 
   view({
     attrs: {
-      trace,
+      host,
       kernels,
       instancesByName,
       totalKernelTime,
@@ -825,7 +824,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                 ? () =>
                     onFocusKernel
                       ? onFocusKernel(kernel.name)
-                      : navigate(trace, '/pytorch/accelerator')
+                      : host.openPage('/pytorch/accelerator')
                 : undefined;
             return [
               m(
@@ -962,7 +961,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                         ),
                         this.renderMetricSections(kernel, activeBaseline),
                         m(CallInstancesSection, {
-                          trace,
+                          host,
                           kind: 'kernel',
                           instances: instancesByName?.get(kernel.name),
                           spanId: kernel.spanId,
@@ -975,7 +974,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                           ugpu: kernel.ugpu,
                           renderInstanceDetails: (inst) =>
                             m(KernelInstanceDetails, {
-                              trace,
+                              host,
                               kernel,
                               baseline: activeBaseline,
                               instance: inst,

@@ -5,7 +5,7 @@ workloads. It’s designed for agents to efficiently investigate complex systems
 and produce visual evidence that makes their findings easy for people to
 understand and verify.
 
-[Explore the UI](https://ui.agentprof.dev/) · [Getting started](#getting-started) · [AI analysis skills](#ai-analysis-skills) · [Investigation guide](docs/investigating-agents.md) · [Development](CONTRIBUTING.md)
+[Explore the UI](https://ui.agentprof.dev/) · [Getting started](#getting-started) · [AI analysis skills](#ai-analysis-skills) · [Investigation guide](docs/investigating-agents.md) · [Evidence reports](docs/evidence-reports.md) · [Development](CONTRIBUTING.md)
 
 ## Where can we save the most time?
 
@@ -129,6 +129,10 @@ performance, tools/delegation, context pressure, run comparisons and runtime
 resources. It bundles Perfetto's Trace Processor launcher, which
 downloads and verifies a pinned native binary on first use. No AgentProf checkout
 or UI is needed for analysis.
+
+Ask for an **evidence report** to get the findings as one HTML file that opens
+offline, with the Agent Profiler's own charts and tables. Every number in it comes
+from a query on the trace. See [Evidence reports](docs/evidence-reports.md).
 
 **Do not silently overwrite an existing `perfetto` skill.** This is an
 AgentProf-enhanced replacement, not a second side-by-side skill. Back up the

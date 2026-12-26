@@ -16,7 +16,7 @@ jobs:
   build:
     name: Build and verify AI release artifact
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,6 +26,8 @@ jobs:
           python-version: '3.11'
       - name: Prepare pinned Perfetto skill and AgentProf overlay
         run: python3 tools/perfetto setup
+      - name: Build evidence report tool
+        run: python3 tools/perfetto build-report
       - name: Test release packaging
         run: python3 -m unittest discover -s tools/release -p 'test_*.py'
       - name: Build and verify the extracted release artifact

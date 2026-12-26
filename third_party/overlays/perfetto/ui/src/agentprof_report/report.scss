@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: Apache-2.0
+// The page around the elements. The elements bring the styles of the UI.
+
+:root {
+  --pf-font: "Roboto", system-ui, sans-serif;
+  --pf-font-compact: "Roboto", system-ui, sans-serif;
+  --pf-font-monospace: "Roboto Mono", ui-monospace, monospace;
+  --pf-font-size-xs: 10px;
+  --pf-font-size-s: 12px;
+  --pf-font-size-m: 14px;
+  --pf-font-size-l: 16px;
+  --pf-font-size-xl: 18px;
+  --pf-font-size-xxl: 20px;
+  --anim-easing: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--pf-font);
+  font-size: var(--pf-font-size-m);
+}
+
+body.pf-theme-provider {
+  display: block;
+  margin: 0;
+  background: var(--pf-color-background);
+  color: var(--pf-color-text);
+}
+
+pre,
+code {
+  font-family: var(--pf-font-monospace);
+}
+
+.report {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+  font-size: 16px;
+  line-height: 1.55;
+
+  > h1 {
+    margin: 0 0 8px;
+    font-size: 32px;
+    line-height: 1.2;
+  }
+
+  > h2 {
+    margin: 40px 0 8px;
+    font-size: 22px;
+    line-height: 1.3;
+  }
+
+  > h3 {
+    margin: 28px 0 8px;
+    font-size: 18px;
+  }
+
+  > p,
+  > ul,
+  > ol,
+  > blockquote {
+    max-width: 76ch;
+  }
+
+  button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  // The UI's page container, without its page layout.
+  .ap-page {
+    min-height: 0;
+    margin: 20px 0;
+    padding: 0;
+    overflow: visible;
+    font-size: var(--pf-font-size-m);
+    line-height: normal;
+
+    > .pf-pytorch-overview {
+      padding: 0;
+    }
+
+    // Wide tables scroll inside their card.
+    .ap-custom-table-wrap {
+      overflow-x: auto;
+    }
+
+    > .pf-card,
+    > .pf-pytorch-overview > .pf-card {
+      margin: 0;
+    }
+
+    > .pf-card + .pf-card,
+    > .pf-pytorch-overview > .pf-card + .pf-card {
+      margin-top: 16px;
+    }
+  }
+}
+
+.report-meta,
+.report-source {
+  color: var(--pf-color-text-muted);
+  font-size: var(--pf-font-size-m);
+}
+
+.report-source {
+  margin-top: 48px;
+  padding-top: 16px;
+  border-top: 1px solid var(--pf-color-border);
+  overflow-wrap: anywhere;
+}
+
+.report > .report-answer {
+  max-width: 80ch;
+  margin: 20px 0;
+  padding: 4px 16px;
+  border-left: 4px solid var(--pf-color-primary);
+  font-size: 18px;
+}
+
+.report > .report-note {
+  padding: 12px 16px;
+  border: 1px solid var(--pf-color-border);
+  border-radius: 4px;
+  background: var(--pf-color-background-secondary);
+}
+
+.report .report-comparison {
+  margin: 0 0 8px;
+  color: var(--pf-color-text-muted);
+}
+
+.report-value {
+  border-bottom: 1px dotted var(--pf-color-text-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.report-series-0 {
+  background: #94a3b8;
+}
+
+.report-series-1 {
+  background: #2563eb;
+}
+
+.report-series-2 {
+  background: #d97706;
+}
+
+.report-series-3 {
+  background: #7c3aed;
+}
+
+.report-compare {
+  &__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 0 0 12px;
+    font-size: var(--pf-font-size-s);
+
+    i {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      margin-right: 6px;
+      border-radius: 2px;
+    }
+  }
+
+  .ap-page & table {
+    width: 100%;
+    table-layout: auto;
+    border-collapse: collapse;
+
+    th,
+    td {
+      padding: 5px 0;
+      border: none;
+      font-size: var(--pf-font-size-s);
+    }
+
+    th {
+      width: 1%;
+      padding-right: 16px;
+      color: inherit;
+      font-weight: 500;
+      text-align: left;
+      white-space: nowrap;
+    }
+  }
+
+  .ap-page & &__value {
+    width: 1%;
+    padding-left: 16px;
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__track {
+    height: 8px;
+    margin: 2px 0;
+    border-radius: 2px;
+    background: var(--pf-color-background-secondary);
+  }
+
+  &__bar {
+    height: 100%;
+    border-radius: 2px;
+  }
+}
+
+.report-sql {
+  margin-top: 12px;
+  color: var(--pf-color-text-muted);
+  font-size: var(--pf-font-size-s);
+
+  pre {
+    margin: 8px 0 0;
+    overflow-x: auto;
+    white-space: pre-wrap;
+  }
+}
+
+.report-message {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: var(--pf-color-text);
+  color: var(--pf-color-background);
+  font-size: var(--pf-font-size-m);
+  transform: translateX(-50%);
+}
+
+@media (max-width: 720px) {
+  .report {
+    padding: 24px 12px 48px;
+
+    > h1 {
+      font-size: 26px;
+    }
+  }
+}
+
+@media print {
+  .report {
+    max-width: none;
+    padding: 0;
+
+    .pf-card {
+      break-inside: avoid;
+    }
+  }
+}
+
+.report .pf-pytorch-workload__message {
+  margin: 8px 0 12px;
+}
+
+.report .pf-pytorch-metric-box__value {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

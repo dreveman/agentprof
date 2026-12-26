@@ -21,9 +21,12 @@ import {
   disclosureToggle,
 } from '../../core/embedder/agentprof_disclosure';
 import {Duration, Time, type duration, type time} from '../../base/time';
-import type {Trace} from '../../public/trace';
+import {
+  eventLinkIcon,
+  eventLinkTitle,
+  type ViewHost,
+} from '../../core/embedder/agentprof_view_host';
 import {Button, ButtonVariant} from '../../widgets/button';
-import {navigate} from './navigation';
 import {
   loadCallInstances,
   loadRecordingWaterfall,
@@ -204,35 +207,27 @@ export function renderAggregateNameButton(opts: NameActions): m.Children {
 
 export function renderNameWithTimelineLink(
   opts: NameActions & {
-    readonly trace: Trace;
+    readonly host: ViewHost;
     readonly sampleId: number;
     readonly sampleTs: time;
     readonly sampleDuration: duration;
     readonly margin?: number;
   },
 ): m.Children {
-  const {trace, name, sampleId, sampleTs, sampleDuration, margin = 0.1} = opts;
+  const {host, name, sampleId, sampleTs, sampleDuration, margin = 0.1} = opts;
   return m(
     '.pf-pytorch-operator-name-group',
     nameActions(opts),
     m(Button, {
-      'icon': 'open_in_new',
+      'icon': eventLinkIcon(host),
       'compact': true,
       'variant': ButtonVariant.Minimal,
       'className': 'pf-pytorch-timeline-link',
-      'aria-label': 'Open ' + name + ' in timeline',
-      'title': 'Open ' + name + ' in timeline',
+      'aria-label': eventLinkTitle(host, name),
+      'title': eventLinkTitle(host, name),
       'onclick': (event: MouseEvent) => {
         event.stopPropagation();
-        trace.timeline.panSpanIntoView(
-          sampleTs,
-          Time.add(sampleTs, sampleDuration),
-          {align: 'zoom', margin},
-        );
-        trace.selection.selectSqlEvent('slice', sampleId, {
-          scrollToSelection: true,
-        });
-        navigate(trace, '/viewer');
+        host.open({id: sampleId, start: sampleTs, end: Time.add(sampleTs, sampleDuration), margin});
       },
     }),
   );
@@ -247,7 +242,7 @@ type CallInstanceSortColumn =
   | 'kernels';
 
 export interface CallInstancesSectionAttrs {
-  readonly trace: Trace;
+  readonly host: ViewHost;
   readonly kind: 'kernel' | 'operator' | 'function' | 'graph';
   readonly spanId?: number;
   readonly name: string;
@@ -263,7 +258,7 @@ export interface CallInstancesSectionAttrs {
 }
 
 const callInstancesCache = new WeakMap<
-  Trace,
+  ViewHost,
   Map<string, ReadonlyArray<CallInstanceRow>>
 >();
 
@@ -296,20 +291,20 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
     const nextKey = `${attrs.kind}:${attrs.spanId ?? ''}:${attrs.ugpu ?? ''}:${attrs.name}:${attrs.sampleTs}`;
     if (this.key === nextKey && this.loaded !== undefined) return;
     this.key = nextKey;
-    let traceMap = callInstancesCache.get(attrs.trace);
+    let traceMap = callInstancesCache.get(attrs.host);
     if (!traceMap) {
       traceMap = new Map<string, ReadonlyArray<CallInstanceRow>>();
-      callInstancesCache.set(attrs.trace, traceMap);
+      callInstancesCache.set(attrs.host, traceMap);
     }
     const cached = traceMap.get(nextKey);
     if (cached) {
       this.loaded = cached;
       return;
     }
-    const engine = attrs.trace.engine as {query?: unknown};
+    const engine = attrs.host.engine as {query?: unknown};
     if (typeof engine?.query !== 'function') return;
     void loadCallInstances(
-      attrs.trace.engine,
+      attrs.host.engine,
       attrs.kind,
       attrs.name,
       attrs.spanId,
@@ -329,7 +324,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
 
   view({attrs}: m.CVnode<CallInstancesSectionAttrs>) {
     const {
-      trace,
+      host,
       kind,
       name,
       totalCount,
@@ -527,7 +522,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                     'td.pf-pytorch-session-name',
                     {'data-label': columns[0]![1]},
                     renderNameWithTimelineLink({
-                      trace,
+                      host,
                       name: label,
                       detailTitle: `${isInstExpanded ? 'Hide' : 'Show'} details for ${name} ${label}`,
                       expanded: isInstExpanded,
@@ -631,18 +626,13 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                           ),
                           inst.launchId !== undefined &&
                             m(Button, {
-                              'label': 'Open CPU launch in timeline',
+                              'label': eventLinkTitle(host, 'CPU launch'),
                               'variant': ButtonVariant.Minimal,
-                              'icon': 'open_in_new',
-                              'aria-label': 'Open CPU launch in timeline',
+                              'icon': eventLinkIcon(host),
+                              'aria-label': eventLinkTitle(host, 'CPU launch'),
                               'onclick': () => {
                                 if (inst.launchId === undefined) return;
-                                trace.selection.selectSqlEvent(
-                                  'slice',
-                                  inst.launchId,
-                                  {scrollToSelection: true},
-                                );
-                                navigate(trace, '/viewer');
+                                host.open({id: inst.launchId});
                               },
                             }),
                           renderInstanceDetails?.(inst),
@@ -673,7 +663,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
 }
 
 export interface SampleWaterfallAttrs {
-  readonly trace: Trace;
+  readonly host: ViewHost;
   readonly kind: 'function' | 'operator' | 'kernel';
   readonly sampleId: number;
   readonly name: string;
@@ -755,6 +745,7 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
   private key?: string;
   private events?: ReadonlyArray<WaterfallEvent>;
   private totalEvents = 0;
+  private missing = false;
   private readonly expandedOps = new Set<number>();
 
   oninit({attrs}: m.CVnode<SampleWaterfallAttrs>) {
@@ -771,12 +762,13 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
     this.key = nextKey;
     this.events = undefined;
     this.totalEvents = 0;
+    this.missing = false;
     this.expandedOps.clear();
     if (attrs.kind === 'kernel') return;
-    const engine = attrs.trace.engine as {query?: unknown};
+    const engine = attrs.host.engine as {query?: unknown};
     if (typeof engine?.query !== 'function') return;
     void loadSampleWaterfall(
-      attrs.trace.engine,
+      attrs.host.engine,
       attrs.kind,
       attrs.sampleId,
       attrs.name,
@@ -789,7 +781,12 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
         this.totalEvents = res.totalEvents;
         m.redraw();
       })
-      .catch(() => {});
+      .catch(() => {
+        // A report can't load it later. Don't show another call's operations.
+        if (this.key !== nextKey || attrs.host.live) return;
+        this.missing = true;
+        m.redraw();
+      });
   }
 
   private fallbackEvents(attrs: SampleWaterfallAttrs): WaterfallEvent[] {
@@ -836,7 +833,7 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
 
   view({attrs}: m.CVnode<SampleWaterfallAttrs>) {
     const {
-      trace,
+      host,
       kind,
       sampleId,
       name,
@@ -846,6 +843,12 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
       onFocusOperator,
       onFocusKernel,
     } = attrs;
+    if (this.missing) {
+      return m(
+        'p.pf-pytorch-workload__message',
+        'The operations of this call are not included in this report.',
+      );
+    }
     const rawChildren = this.events ?? this.fallbackEvents(attrs);
     const origin = BigInt(sampleTs);
     let limit = origin + BigInt(sampleDuration);
@@ -999,13 +1002,13 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
         const openDetail = () => {
           if (ev.kind === 'function') {
             if (onFocusFunction) onFocusFunction(ev.name);
-            else navigate(trace, '/pytorch/functions');
+            else host.openPage('/pytorch/functions');
           } else if (ev.kind === 'operator') {
             if (onFocusOperator) onFocusOperator(ev.name);
-            else navigate(trace, '/pytorch/operators');
+            else host.openPage('/pytorch/operators');
           } else {
             if (onFocusKernel) onFocusKernel(ev.name);
-            else navigate(trace, '/pytorch/accelerator');
+            else host.openPage('/pytorch/accelerator');
           }
         };
         return m(
@@ -1020,7 +1023,7 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
             '.pf-pytorch-waterfall__label',
             {style: {paddingLeft: Math.min(ev.depth, 3) * 14 + 'px'}},
             renderNameWithTimelineLink({
-              trace,
+              host,
               name: ev.name,
               icon,
               detailTitle:
@@ -1067,7 +1070,8 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
             hostCount.toLocaleString() +
             ' of ' +
             this.totalEvents.toLocaleString() +
-            ' operations in this call. Open the timeline for the full trace.',
+            ' operations in this call.',
+          host.live && ' Open the timeline for the full trace.',
         ),
     );
   }
@@ -1075,7 +1079,7 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
 
 export interface RecordingWaterfallAttrs {
   readonly onOpenFunctions?: () => void;
-  readonly trace: Trace;
+  readonly host: ViewHost;
   readonly span: ProfilerSpan;
   readonly functions: ReadonlyArray<FunctionSummary>;
   readonly deviceBusyTime?: duration;
@@ -1111,17 +1115,17 @@ function coalesceTrackPositions(
   return merged;
 }
 const recordingWaterfallCache = new WeakMap<
-  Trace,
+  ViewHost,
   Map<number, RecordingWaterfallData>
 >();
 
-export async function preloadRecordingWaterfall(trace: Trace, span: RecordingWaterfallAttrs['span']) {
-  let cache = recordingWaterfallCache.get(trace);
+export async function preloadRecordingWaterfall(host: ViewHost, span: RecordingWaterfallAttrs['span']) {
+  let cache = recordingWaterfallCache.get(host);
   if (!cache) {
     cache = new Map();
-    recordingWaterfallCache.set(trace, cache);
+    recordingWaterfallCache.set(host, cache);
   }
-  if (!cache.has(span.id)) cache.set(span.id, await loadRecordingWaterfall(trace.engine, span));
+  if (!cache.has(span.id)) cache.set(span.id, await loadRecordingWaterfall(host.engine, span));
 }
 
 export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAttrs> {
@@ -1137,15 +1141,15 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
     this.ensureLoaded(attrs);
   }
 
-  private ensureLoaded({trace, span}: RecordingWaterfallAttrs) {
+  private ensureLoaded({host, span}: RecordingWaterfallAttrs) {
     const primary = span.members?.[0] ?? span;
     const nextKey = `${span.id}:${primary.upid}:${primary.ts}:${primary.duration}`;
     if (this.key === nextKey) return;
     this.key = nextKey;
-    let traceMap = recordingWaterfallCache.get(trace);
+    let traceMap = recordingWaterfallCache.get(host);
     if (!traceMap) {
       traceMap = new Map<number, RecordingWaterfallData>();
-      recordingWaterfallCache.set(trace, traceMap);
+      recordingWaterfallCache.set(host, traceMap);
     }
     const cached = traceMap.get(span.id);
     if (cached) {
@@ -1153,9 +1157,9 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
       return;
     }
     this.loaded = undefined;
-    const engine = trace.engine as {query?: unknown};
+    const engine = host.engine as {query?: unknown};
     if (typeof engine?.query !== 'function') return;
-    void loadRecordingWaterfall(trace.engine, span)
+    void loadRecordingWaterfall(host.engine, span)
       .then((res) => {
         traceMap!.set(span.id, res);
         if (this.key !== nextKey) return;
@@ -1167,7 +1171,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
 
   view({
     attrs: {
-      trace,
+      host,
       span,
       functions,
       deviceBusyTime = 0n,
@@ -1231,7 +1235,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
       this.expanded = !this.expanded;
     };
     const openFunctions =
-      onOpenFunctions ?? (() => navigate(trace, '/pytorch/functions'));
+      onOpenFunctions ?? (() => host.openPage('/pytorch/functions'));
     const fnWord = topFunctions.length === 1 ? 'function' : 'functions';
 
     return m(
@@ -1292,7 +1296,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
               '.pf-pytorch-waterfall__label',
               {style: {paddingLeft: '0px'}},
               renderNameWithTimelineLink({
-                trace,
+                host,
                 name: span.name,
                 icon: 'segment',
                 detailTitle: `${span.name} (${Duration.humanise(primary.duration)})`,
@@ -1328,7 +1332,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
             const depth = loaded?.depthByFunction.get(fn.name) ?? 1;
             const inspect = () => {
               if (onFocusFunction) onFocusFunction(fn.name);
-              else navigate(trace, '/pytorch/functions');
+              else host.openPage('/pytorch/functions');
             };
             return m(
               '.pf-pytorch-waterfall__row',
@@ -1378,7 +1382,9 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
               topFunctions.length.toLocaleString() +
               ' of ' +
               functions.length.toLocaleString() +
-              ' functions in this profile. Explore functions or open the timeline for the full trace.',
+              ' functions in this profile.',
+            host.live &&
+              ' Explore functions or open the timeline for the full trace.',
           ),
       ],
     );

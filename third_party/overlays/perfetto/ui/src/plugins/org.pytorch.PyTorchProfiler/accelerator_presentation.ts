@@ -148,3 +148,33 @@ export function acceleratorPresentation(
     ),
   };
 }
+
+/** Names and vendor icons of the hardware a profile ran on. */
+export function spanAcceleratorPresentation(
+  span: {readonly acceleratorLabels?: ReadonlyArray<string>},
+) {
+  const vendors = new Map<string, AcceleratorVendorInfo>();
+  const hardware = span.acceleratorLabels?.map((name) => {
+    const api = name.startsWith('GPU_API_') ? name : undefined;
+    const vendor = api
+      ? detectAcceleratorVendor(undefined, [api])
+      : detectAcceleratorVendor(name);
+    vendors.set(vendor.key, vendor);
+    if (!api) return name;
+    const apiLabel = api.slice('GPU_API_'.length).replaceAll('_', ' ');
+    return vendor.key === 'generic'
+      ? apiLabel
+      : `${vendor.label} (${apiLabel})`;
+  });
+  const hardwareText = hardware?.join(', ');
+  return {
+    hardwareText,
+    icons: hardwareText
+      ? m(
+          'span.pf-pytorch-span-accelerator-icons',
+          {'role': 'img', 'aria-label': hardwareText, 'title': hardwareText},
+          [...vendors.values()].map(renderAcceleratorVendorIcon),
+        )
+      : undefined,
+  };
+}

@@ -19,7 +19,7 @@ import {
   disclosureRow,
 } from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
-import type {Trace} from '../../public/trace';
+import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import {Button} from '../../widgets/button';
 import {KernelTable} from './kernels';
 import {OperatorTable} from './operators';
@@ -44,7 +44,7 @@ type FunctionSortColumn =
   | 'kernels';
 
 export interface FunctionListAttrs {
-  readonly trace: Trace;
+  readonly host: ViewHost;
   readonly functions: ReadonlyArray<FunctionSummary>;
   readonly spanDuration?: duration;
   readonly limit?: number;
@@ -145,7 +145,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
 
   view({
     attrs: {
-      trace,
+      host,
       functions,
       spanDuration,
       limit,
@@ -384,7 +384,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                           ),
                         ),
                         m(CallInstancesSection, {
-                          trace,
+                          host,
                           kind: 'function',
                           spanId: fn.spanId,
                           name: fn.name,
@@ -395,7 +395,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                           sampleDuration: fn.sampleDuration,
                           renderInstanceDetails: (inst) =>
                             m(SampleWaterfall, {
-                              trace,
+                              host,
                               kind: 'function',
                               sampleId: inst.id,
                               name: fn.name,
@@ -416,7 +416,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                             )
                           : [
                               m(OperatorTable, {
-                                trace,
+                                host,
                                 operators,
                                 onFocusOperator: onInspectOperator,
                                 onFocusKernel: onInspectKernel,
@@ -453,7 +453,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                               'Device kernels launched',
                             ),
                             m(KernelTable, {
-                              trace,
+                              host,
                               kernels,
                               onFocusKernel: onInspectKernel,
                               nested: true,

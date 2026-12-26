@@ -26,13 +26,16 @@ BINARY = os.environ.get("PERFETTO_TRACE_PROCESSOR")
 PACKAGE_ARG = f"{STDLIB_PKG_DIR}@dev.agentprof"
 PYTORCH_PACKAGE_ARG = f"{PYTORCH_STDLIB_PKG_DIR}@org.pytorch"
 
-_QUERY_BLOCK_RE = re.compile(r"^```sql\n(.*?)^```$", re.MULTILINE | re.DOTALL)
+# SQL blocks, and the queries of report elements in the HTML examples.
+_QUERY_BLOCK_RE = re.compile(r"^```sql\n(?P<block>.*?)^```$|^<ap-[^>]+>\n(?P<element>.*?)\n</ap-",
+                             re.MULTILINE | re.DOTALL)
 
 
 def extract_workflow_queries(directory=WORKFLOWS_DIR):
     queries = []
     for page in sorted(directory.glob("*.md")):
-        blocks = _QUERY_BLOCK_RE.findall(page.read_text())
+        blocks = [match["block"] or match["element"]
+                  for match in _QUERY_BLOCK_RE.finditer(page.read_text())]
         for idx, sql in enumerate(blocks):
             queries.append((f"{page.name}#{idx + 1}", sql.strip()))
     return queries

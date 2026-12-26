@@ -10,12 +10,12 @@ Subject: [PATCH 15/19] ai: Route PyTorch Profiler performance investigations
  3 files changed, 18 insertions(+), 5 deletions(-)
 
 diff --git a/ai/skills/perfetto/SKILL-template.md b/ai/skills/perfetto/SKILL-template.md
-index b4c4047b34..b42088d114 100644
+index c06096e0f0..61241e7a4f 100644
 --- a/ai/skills/perfetto/SKILL-template.md
 +++ b/ai/skills/perfetto/SKILL-template.md
-@@ -42,7 +42,15 @@ trace.
-    - Before/after or harness/model comparisons: [Compare runs]($SKILL_ROOT/workflows/agentprof/compare_agent_runs.md).
+@@ -43,7 +43,15 @@ trace.
     - Recorded process CPU/RSS/heap: [Runtime resources]($SKILL_ROOT/workflows/agentprof/correlate_runtime_resources.md).
+    - Findings to share as a file, for agent or PyTorch recordings: [Create an evidence report]($SKILL_ROOT/workflows/agentprof/create_evidence_report.md).
  
 -5. **Everything else** (startup, jank, ANRs, CPU, scheduling, counters,
 +5. **PyTorch Profiler** (`kineto` and `PyTorch Workload` recordings)

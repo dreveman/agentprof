@@ -14,6 +14,7 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {createTraceHosts} from '../../core/embedder/agentprof_view_host';
 import type {Trace} from '../../public/trace';
 
 const OVERVIEW_BASE = '/pytorch';
@@ -154,6 +155,9 @@ export function navigate(trace: Trace, route: string): void {
   }
   trace.navigate(traceHref(trace, route));
 }
+
+/** The host of the profiler views for an open trace. */
+export const traceHost = createTraceHosts(navigate);
 
 export function resetNavigationForTesting(): void {
   lastOverviewEngineId = undefined;

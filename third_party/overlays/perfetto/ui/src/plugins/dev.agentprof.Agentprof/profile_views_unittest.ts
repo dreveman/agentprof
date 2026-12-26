@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: Apache-2.0
+// Every agent profile card, drawn as in the UI and as in an evidence report.
+import {expect, test, vi} from 'vitest';
+import type {ViewHost} from '../../core/embedder/agentprof_view_host';
+import {drawView, liveHost, onlyIn, reportHost} from '../../core/embedder/agentprof_view_testing';
+import {claudeSession, piSession, profileData, profileRows, PROMPT} from './profile_testing';
+import {ProfileViews, type ProfileActions, type ProfileScope} from './profile_views';
+
+type Card = Exclude<{[K in keyof ProfileViews]: ProfileViews[K] extends () => unknown ? K : never}[keyof ProfileViews], 'reset' | 'baselineRowFor'>;
+
+const SCOPE: ProfileScope = {data: profileData(), profiles: [piSession, claudeSession], profileId: 1, deltaMode: 'both'};
+
+function draw(host: ViewHost, card: Card, scope: Partial<ProfileScope> = {}, actions?: ProfileActions) {
+  const views = new ProfileViews(host, actions);
+  views.show({...SCOPE, ...scope});
+  return drawView(host, () => views[card]());
+}
+
+const actions = () => ({openTab: vi.fn(), setBaseline: vi.fn(), retryTurns: vi.fn()});
+const LINK = {ui: `[Open prompt: ${PROMPT}]`, report: '[Copy the event ID of this prompt]'};
+const SESSIONS = 'Sessions in this profile. Expand a session for its details and subagent sessions.';
+
+// What each side shows that the other doesn't, with all rows open. The type
+// requires every card.
+const CARDS: Readonly<Record<Card, {shows: string[]; ui?: string[]; report?: string[]}>> = {
+  overviewCard: {shows: ['10.00 s', 'model-a'], ui: ['[Explore sessions]', LINK.ui], report: [LINK.report]},
+  activityCard: {shows: ['Model responses only: 5.90 s']},
+  contextSummaryCard: {shows: ['Conversation'], ui: ['[Explore context]']},
+  modelsCard: {shows: ['150.5 ms'], ui: ['[Explore turns]']},
+  topToolsCard: {shows: ['bash', '75.0%'], ui: ['[Explore tools]']},
+  parallelCard: {shows: ['Up to 2 tools ran at once.']},
+  hostCard: {shows: ['500.0 ms'], ui: ['[Explore system]']},
+  healthCard: {shows: ['Lane overflows', '1 child sessions have no retained recording']},
+  unassignedTurnsNote: {shows: ['3 operations'],
+    ui: ['3 operations could not be attributed unambiguously to a turn. Inspect them in the full timeline.'],
+    report: ['3 operations could not be attributed unambiguously to a turn. Inspect them in the trace.']},
+  responsesCard: {shows: ['3.00 s']},
+  toolSummaryCard: {shows: ['bash', '300.0 ms']},
+  scriptsCard: {shows: ['codemode', 'read'], ui: ['[Open script in timeline]'], report: ['[Copy the event ID of script]']},
+  toolProcessesCard: {shows: ['bash', 'child']},
+  toolCallsCard: {shows: ['bash', '120.5 ms', 'secret output']},
+  contextCard: {shows: ['5,000', 'Tool result'],
+    ui: ['Inspect up to the latest 2,000 observations and 500 largest item changes. The timeline retains all data.', '[Open bash in timeline]'],
+    report: ['Inspect up to the latest 2,000 observations and 500 largest item changes. The trace retains all data.', '[Copy the event ID of bash]']},
+  systemCard: {shows: ['10.4%', 'Kernel sched']},
+  processesCard: {shows: ['harness', 'child']},
+  threadsCard: {shows: ['main', '450.0 ms']},
+  toolSystemCard: {shows: ['bash,node']},
+  sessionsCard: {shows: ['Subagent sessions', 'Reviewer'],
+    ui: [`${SESSIONS} Use the Profile menu above to switch profiles or set a baseline.`, LINK.ui, `[Set session ${piSession.session} as baseline]`],
+    report: [SESSIONS, LINK.report]},
+};
+
+test.each(Object.entries(CARDS))('%s shows the same in the UI and in a report', async (name, {shows, ui = [], report = []}) => {
+  const card = name as Card;
+  const live = draw(liveHost().host, card, {}, actions());
+  const saved = draw(reportHost(), card);
+  await live.openAllRows();
+  await saved.openAllRows();
+  for (const text of shows) expect(saved.root.textContent).toContain(text);
+  expect(onlyIn(live.content(), saved.content())).toEqual(ui);
+  expect(onlyIn(saved.content(), live.content())).toEqual(report);
+  expect(saved.root.innerHTML).not.toMatch(/timeline|Explore|as baseline/i);
+});
+
+test('comparing with another profile shows the same differences in both', () => {
+  const baseline = {
+    baselineCaptureId: 3,
+    baselineData: profileData({activity: [{...profileRows.activity![0]!, models_only_ms: 8850}]}),
+  };
+  for (const card of ['overviewCard', 'activityCard', 'contextSummaryCard', 'modelsCard', 'toolSummaryCard'] as const) {
+    const without = draw(reportHost(), card).content();
+    const live = draw(liveHost().host, card, baseline).content();
+    const saved = draw(reportHost(), card, baseline).content();
+    expect(onlyIn(live, saved).filter((text) => text !== LINK.ui)).toEqual([]);
+    expect(onlyIn(saved, without), card).not.toEqual([]);
+  }
+  const headline = draw(reportHost(), 'overviewCard', baseline).root;
+  expect(headline.querySelector('.ap-delta--better')?.textContent).toContain('+10');
+});
+
+test('left-out text is not shown as missing from the recording', () => {
+  const slow = profileRows.slow!.map((row) => ({...row, intent: null, arguments: null, output: null}));
+  const cell = (scope: Partial<ProfileScope>) =>
+    draw(reportHost(), 'toolCallsCard', {data: profileData({slow}), ...scope}).root.querySelector('.ap-description-missing')?.textContent;
+  expect(cell({contentOmitted: true})).toBe('Not included');
+  expect(cell({})).toBe('Not recorded');
+});
+
+test('links and buttons use the host and the page around the card', async () => {
+  const host = reportHost();
+  await draw(host, 'overviewCard').click('Copy the event ID of this prompt');
+  expect(host.open).toHaveBeenCalledWith({id: 100});
+
+  const {host: live, trace} = liveHost();
+  const page = actions();
+  await draw(live, 'overviewCard', {}, page).click(`Open prompt: ${PROMPT}`);
+  expect(trace.selection.selectSqlEvent).toHaveBeenCalledWith('slice', 100, {scrollToSelection: true});
+  await draw(live, 'modelsCard', {}, page).click('Explore turns');
+  expect(page.openTab).toHaveBeenCalledWith('Turns');
+  await draw(live, 'sessionsCard', {}, page).click(/^Set session/);
+  expect(page.setBaseline).toHaveBeenCalledWith(1);
+  await draw(live, 'sessionsCard', {baselineCaptureId: 1}, page).click(/^Remove baseline/);
+  expect(page.setBaseline).toHaveBeenLastCalledWith(undefined);
+});
+
+test('a section says when it is loading, failed, or was not recorded', () => {
+  const models = (state: object) => draw(liveHost().host, 'modelsCard', {data: {...profileData(), models: state}}).root.textContent;
+  expect(models({})).toContain('Reading the trace…');
+  expect(models({error: 'no such table'})).toContain('Could not read this section: no such table');
+  expect(models({rows: []})).toContain('Not recorded in this trace.');
+});
+
+test('sorting and open rows last until the views are reset', async () => {
+  const views = new ProfileViews(reportHost());
+  views.show(SCOPE);
+  const card = drawView(reportHost(), () => views.toolSummaryCard());
+  const first = () => card.root.querySelector('tbody tr')?.textContent;
+  expect(first()).toContain('bash');
+  await card.click('Longest completed');
+  await card.click('Longest completed');
+  expect(first()).toContain('read');
+  views.show({...SCOPE});
+  await card.redraw();
+  expect(first()).toContain('read');
+  views.reset();
+  await card.redraw();
+  expect(first()).toContain('bash');
+});

@@ -16,7 +16,7 @@
 import m from 'mithril';
 import {disclosureRow} from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
-import type {Trace} from '../../public/trace';
+import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {computeDurationStats, type RankSummary} from './overview_data';
 import {
@@ -45,7 +45,7 @@ type RankSortColumn =
   | 'window';
 
 export interface RankSummaryTableAttrs {
-  readonly trace: Trace;
+  readonly host: ViewHost;
   readonly ranks: ReadonlyArray<RankSummary>;
   readonly spanDuration: duration;
   readonly apis?: ReadonlyArray<string>;
@@ -248,7 +248,7 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
     });
   }
 
-  private renderStepTimeline(trace: Trace, r: RankSummary): m.Children {
+  private renderStepTimeline(host: ViewHost, r: RankSummary): m.Children {
     if (r.steps.length === 0) return null;
     const origin = BigInt(r.activeStart);
     const limit =
@@ -285,7 +285,7 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
             '.pf-pytorch-waterfall__label',
             {style: {paddingLeft: isStepMarker ? '0px' : '14px'}},
             renderNameWithTimelineLink({
-              trace,
+              host,
               name: displayName,
               icon: isStepMarker ? 'format_list_numbered' : 'segment',
               detailTitle: `${displayName}: ${Duration.humanise(step.duration)}`,
@@ -318,7 +318,7 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
   }
 
   view({
-    attrs: {trace, ranks, spanDuration, apis = [], baselineRank, onSetBaseline},
+    attrs: {host, ranks, spanDuration, apis = [], baselineRank, onSetBaseline},
   }: m.CVnode<RankSummaryTableAttrs>) {
     if (ranks.length <= 1) return null;
     const activeBaseline =
@@ -466,7 +466,7 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
                   m(
                     '.pf-pytorch-rank-title',
                     renderNameWithTimelineLink({
-                      trace,
+                      host,
                       name: `Rank ${r.rank}`,
                       detailTitle: `Inspect Rank ${r.rank} details`,
                       expanded: isExpanded,
@@ -720,7 +720,7 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
                             ),
                           ),
                         ),
-                        this.renderStepTimeline(trace, r),
+                        this.renderStepTimeline(host, r),
                       ),
                     ),
                   ]

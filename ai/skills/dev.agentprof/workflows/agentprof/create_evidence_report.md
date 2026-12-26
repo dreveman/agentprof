@@ -1,0 +1,118 @@
+---
+requires: [query, write_file]
+---
+# Create an evidence report
+
+Use when the user wants findings they can open, share or review later: one HTML
+file with text, numbers and the Agent Profiler's own charts and tables. It opens
+in any browser, offline, without the trace. You write the page; the tool reads
+the trace and fills in the data. Finish the analysis first, for example with
+[investigate an agent run]($SKILL_ROOT/workflows/agentprof/investigate_agent_run.md)
+or [investigate a PyTorch span]($SKILL_ROOT/workflows/pytorch/investigate_pytorch_span.md).
+
+The tool needs Node.js 16.20.2 or newer.
+
+## 1. Choose the evidence
+
+Pick one element per claim, before you write. **Look for a ready-made one first**:
+these are the profiler's own charts, which show more than a table and explain
+their own limits.
+
+| Claim about | Element |
+| --- | --- |
+| What happened when | `<ap-turns>`; add `steps` for linked inference and kernels |
+| Speed, duration and tokens of a run | `<ap-summary>`, `<ap-models>` |
+| Model time, tool time and overlap | `<ap-activity>`, `<ap-parallelism>` |
+| Slow, failed or unfinished tools | `<ap-tools>`, `<ap-tool-calls>`, `<ap-scripts>` |
+| Context growth | `<ap-context>` |
+| Subagents | `<ap-sessions>` |
+| Inference behind the agent | `<ap-inference>`, `<ap-inference-steps>` |
+| PyTorch work | `<ap-profile>`, `<ap-accelerators>`, `<ap-kernels>`, `<ap-functions>`, `<ap-operators>` |
+| Processes and CPU | `<ap-system>`, `<ap-processes>`, `<ap-threads>` |
+| Missing or dropped data | `<ap-health>` |
+
+**To compare two runs**, add `profile="2" baseline="1"` to `<ap-summary>`,
+`<ap-activity>`, `<ap-models>`, `<ap-tools>` or `<ap-context>`. They show both runs
+and the differences. Put two `<ap-turns>` below each other for the timelines.
+
+Only when none of these shows the claim, use your own query:
+
+| To show | Element |
+| --- | --- |
+| Two to four parts per row on one scale, such as step time and GPU work | `<ap-compare>` |
+| One value per row | `<ap-bars>` |
+| Exact rows | `<ap-table>`, with at most about six columns |
+
+`--elements` lists all elements with their attributes. `--profiles` lists the
+profiles of a trace: the number for `profile="…"` and `span="…"`, and the capture
+or span ID to use in SQL.
+
+```sh
+node "$SKILL_ROOT/bin/agentprof-report.mjs" --elements
+node "$SKILL_ROOT/bin/agentprof-report.mjs" --trace run.pftrace --profiles
+```
+
+The tool uses the trace processor of this skill. Set `PERFETTO_TRACE_PROCESSOR` to
+use another one, for example where nothing can be downloaded.
+
+## 2. Write the page
+
+Write normal HTML, without `<html>`, `<head>` or `<body>`:
+
+```html
+<h1>Why did this small fix take 85 seconds?</h1>
+<p class="report-meta">Pi · 1 turn · recording: run.pftrace</p>
+<p class="report-answer">Generating text took almost all of the time.</p>
+
+<h2>1. The model, not the tools</h2>
+<p>Model responses took
+<ap-value digits="1" unit=" s">
+INCLUDE PERFETTO MODULE dev.agentprof.activity;
+SELECT models_only_ms / 1e3 FROM dev_agentprof_activity_summary
+</ap-value> of the run.</p>
+<ap-turns turn="1" open></ap-turns>
+
+<h2>2. Long responses are slow because they are long</h2>
+<p>Speed is about the same in every response, so the longest ones take the most time.</p>
+<ap-table title="Speed by response" columns="id:Response,tokens:Output tokens:number,speed:Speed:throughput_tok_s">
+INCLUDE PERFETTO MODULE dev.agentprof.models;
+SELECT id, output_tokens AS tokens, output_tokens * 1e3 / duration_ms AS speed
+FROM dev_agentprof_responses ORDER BY ts
+</ap-table>
+
+<h2>What this does not show</h2>
+<p>One run was recorded, so this is an observation, not a comparison.</p>
+```
+
+- **Never type a measured number.** Use `<ap-value>` with the query that
+  produces it. The query must return one row with one column. Convert units in
+  SQL, and write the unit with its space: `unit=" s"`.
+- Start with the answer in `<p class="report-answer">`. Then one short section per
+  claim: a heading that states it, a sentence or two, and its evidence.
+- Keep it short. A reader should get the point in a minute; three or four
+  sections are usually enough. Leave out checks that changed nothing.
+- End with what the evidence does not show: missing data, few samples, profiling
+  overhead, untested causes. Word a likely cause as likely.
+- Every element needs a closing tag. SQL between the tags is taken as written, so
+  don't escape `<` or `&`.
+
+## 3. Make the report
+
+```sh
+node "$SKILL_ROOT/bin/agentprof-report.mjs" --trace run.pftrace --out report.html page.html
+```
+
+On an error, the tool lists every problem with its line and writes nothing.
+Otherwise it prints each `<ap-value>` as readers will see it, and the first rows of
+each query. Check that every sentence is true with those numbers, fix the page,
+and run it again.
+
+## 4. Share it
+
+By default the report leaves out recorded prompts, replies, tool arguments, tool
+outputs and command lines. Names, paths in process or tool names, session IDs and
+anything your own queries select remain. Add `--include-content` only when the
+user asks for that text to be in the report.
+
+Tell the user where the file is and what it contains. Do not upload it without
+their permission.

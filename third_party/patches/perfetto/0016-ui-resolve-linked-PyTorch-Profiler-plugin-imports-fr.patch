@@ -5,15 +5,15 @@ Subject: [PATCH 16/19] ui: resolve linked PyTorch Profiler plugin imports from
  the checkout
 
 ---
- ui/vite.config.mjs   | 8 ++++++--
+ ui/vite.config.mjs   | 9 +++++++--
  ui/vitest.config.mjs | 8 +++++++-
- 2 files changed, 13 insertions(+), 3 deletions(-)
+ 2 files changed, 14 insertions(+), 3 deletions(-)
 
 diff --git a/ui/vite.config.mjs b/ui/vite.config.mjs
-index 596d1ed0d2..f57bcb1ecc 100644
+index 596d1ed0d2..58bb8f7cda 100644
 --- a/ui/vite.config.mjs
 +++ b/ui/vite.config.mjs
-@@ -576,9 +576,13 @@ const BUNDLE = process.env.BUNDLE;
+@@ -576,9 +576,14 @@ const BUNDLE = process.env.BUNDLE;
  
  // Resolve imports in Agentprof's linked source files from their checkout paths.
  // Preserve pnpm's normal realpath behavior for third-party dependencies.
@@ -25,6 +25,7 @@ index 596d1ed0d2..f57bcb1ecc 100644
 +    'plugins/dev.agentprof.Agentprof',
 +    'plugins/org.pytorch.PyTorchProfiler',
 +    'core/embedder',
++    'agentprof_report',
 +  ]) {
      const directory = path.join(SRC, dir);
      for (const name of fs.readdirSync(directory)) {

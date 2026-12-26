@@ -15,10 +15,9 @@
 
 import m from 'mithril';
 import {Duration, Time} from '../../base/time';
-import type {Trace} from '../../public/trace';
+import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {Card} from '../../widgets/card';
-import {navigate} from './navigation';
 import type {ProfilerSpanData, WorkloadMetrics} from './overview_data';
 
 export function formatWorkloadEngine(
@@ -216,7 +215,7 @@ export function buildMetricDelta(
 }
 
 export function openWorkloadSliceInTimeline(
-  trace: Trace,
+  host: ViewHost,
   wm: WorkloadMetrics,
   fallbackSpanTs = wm.ts,
   fallbackSpanDur = wm.duration,
@@ -228,16 +227,7 @@ export function openWorkloadSliceInTimeline(
       : fallbackSpanDur > 0n
         ? Time.add(fallbackSpanTs, fallbackSpanDur)
         : Time.add(wm.ts, 1_000_000_000n);
-  trace.timeline.panSpanIntoView(start, end, {
-    align: 'zoom',
-    margin: 0.1,
-  });
-  if (wm.sliceId >= 0) {
-    trace.selection.selectSqlEvent('slice', wm.sliceId, {
-      scrollToSelection: true,
-    });
-  }
-  navigate(trace, '/viewer');
+  host.open({id: wm.sliceId >= 0 ? wm.sliceId : undefined, start, end});
 }
 
 export interface WorkloadHighlightItem {
@@ -626,14 +616,14 @@ export function buildWorkloadHighlightItems(
 }
 
 export class WorkloadCard implements m.ClassComponent<{
-  trace: Trace;
+  host: ViewHost;
   data: ProfilerSpanData;
   baseline?: ProfilerSpanData;
 }> {
   view({
-    attrs: {trace, data, baseline},
+    attrs: {host, data, baseline},
   }: m.CVnode<{
-    trace: Trace;
+    host: ViewHost;
     data: ProfilerSpanData;
     baseline?: ProfilerSpanData;
   }>) {
@@ -959,13 +949,14 @@ export class WorkloadCard implements m.ClassComponent<{
         'header.pf-pytorch-overview__card-heading',
         m('h2', 'Workload performance'),
         wm.sliceId >= 0 &&
+          host.live &&
           m(Button, {
             label: 'Inspect in timeline',
             icon: 'open_in_new',
             variant: ButtonVariant.Outlined,
             onclick: () =>
               openWorkloadSliceInTimeline(
-                trace,
+                host,
                 wm,
                 data.span.ts,
                 data.span.duration,
@@ -974,7 +965,9 @@ export class WorkloadCard implements m.ClassComponent<{
       ),
       m(
         'p.pf-pytorch-workload__message',
-        'High-level workload metrics tied to this profile. Select "Inspect in timeline" to view the raw debug arguments on the Profile slice.',
+        'High-level workload metrics tied to this profile.',
+        host.live &&
+          ' Select "Inspect in timeline" to view the raw debug arguments on the Profile slice.',
       ),
       throughputBoxes.length > 0 &&
         m('dl.pf-pytorch-workload__metrics', throughputBoxes),
