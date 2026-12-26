@@ -10,6 +10,17 @@ INCLUDE PERFETTO MODULE dev.agentprof.sessions;
 
 INCLUDE PERFETTO MODULE dev.agentprof.tools;
 
+-- Processes by their parent. `process` itself has no index for that.
+CREATE PERFETTO TABLE _dev_agentprof_child_processes AS
+SELECT upid, parent_upid, pid, name, cmdline, machine_id, start_ts, end_ts
+FROM process
+WHERE
+  parent_upid IS NOT NULL;
+
+CREATE PERFETTO INDEX _dev_agentprof_child_processes_parent ON _dev_agentprof_child_processes(
+  parent_upid
+);
+
 -- Capture-scoped harness and descendant process tree on the same machine,
 -- bounded to processes whose recorded lifetime overlaps the capture window.
 CREATE PERFETTO TABLE dev_agentprof_capture_process_tree AS
@@ -89,7 +100,7 @@ WITH RECURSIVE
       t.depth + 1,
       t.path || CAST(p.upid AS TEXT) || ','
     FROM tree AS t
-    JOIN process AS p ON p.parent_upid = t.upid
+    CROSS JOIN _dev_agentprof_child_processes AS p ON p.parent_upid = t.upid
     WHERE
       t.depth < 16
       AND p.machine_id IS t.machine_id
@@ -137,6 +148,10 @@ GROUP BY
   cmdline,
   proc_start_ts,
   proc_end_ts;
+
+CREATE PERFETTO INDEX _dev_agentprof_capture_process_tree_upid ON dev_agentprof_capture_process_tree(
+  upid
+);
 
 -- Per-capture companion system-trace coverage and machine alignment status.
 -- Distinguishes uncollected kernel scheduling from zero CPU time and flags
@@ -417,13 +432,13 @@ WITH
   ),
   perf_agg AS (
     SELECT pt.capture_id, pt.upid, COUNT(*) AS perf_samples
-    FROM dev_agentprof_capture_process_tree AS pt
-    JOIN dev_agentprof_capture_runs AS r ON r.capture_id = pt.capture_id
-    JOIN thread AS th ON th.upid = pt.upid
-    JOIN perf_sample AS ps ON ps.utid = th.utid
-    WHERE
-      (r.start_ts IS NULL OR ps.ts >= r.start_ts)
-      AND (r.end_ts IS NULL OR ps.ts <= r.end_ts)
+    -- Goes through the samples of each capture once, not once per thread.
+    FROM dev_agentprof_capture_runs AS r
+    CROSS JOIN perf_sample AS ps ON ps.ts >= r.start_ts AND ps.ts <= r.end_ts
+    CROSS JOIN thread AS th ON th.utid = ps.utid
+    CROSS JOIN dev_agentprof_capture_process_tree AS pt
+      ON pt.upid = th.upid
+      AND pt.capture_id = r.capture_id
     GROUP BY
       pt.capture_id,
       pt.upid
@@ -458,78 +473,116 @@ LEFT JOIN perf_agg AS pa ON pa.capture_id = pt.capture_id AND pa.upid = pt.upid;
 CREATE PERFETTO VIEW dev_agentprof_tool_system_activity AS
 WITH
   completed_tools AS (
-    SELECT
-      t.id AS tool_id,
-      t.capture_id,
-      h.root_capture_id,
-      t.name AS tool,
-      t.ts,
-      t.dur,
-      t.dur / 1e6 AS duration_ms
-    FROM dev_agentprof_tool_calls AS t
-    JOIN dev_agentprof_capture_hierarchy AS h ON h.capture_id = t.capture_id
+    SELECT id AS tool_id, capture_id, ts, dur
+    FROM dev_agentprof_tool_calls
     WHERE
-      t.dur > 0
+      dur > 0
   ),
-  overlaps AS (
-    SELECT a.tool_id, COUNT(b.tool_id) AS concurrent_tools
-    FROM completed_tools AS a
-    LEFT JOIN completed_tools AS b
-      ON b.capture_id = a.capture_id
-      AND b.tool_id != a.tool_id
-      AND b.ts < a.ts + a.dur
-      AND b.ts + b.dur > a.ts
-    GROUP BY
-      a.tool_id
-  ),
-  tool_states AS (
+  -- Counts tools and adds up thread states with running totals, in one pass in
+  -- time order. Comparing every tool with every other tool and thread state
+  -- takes minutes for a session with many tool calls.
+  points AS (
+    -- A tool overlaps all tools that start before its end, except the ones that
+    -- end before its start. Whole nanoseconds: before the end is up to end - 1.
     SELECT
-      ct.tool_id,
-      SUM(
-        CASE
-          WHEN pt.depth = 0
-          AND ts.state = 'Running' THEN MIN(ts.ts + ts.dur, ct.ts + ct.dur)
-          - MAX(ts.ts, ct.ts)
-          ELSE 0
-        END
-      )
-      / 1e6 AS harness_running_ms,
-      SUM(
-        CASE
-          WHEN pt.depth >= 1
-          AND ts.state = 'Running' THEN MIN(ts.ts + ts.dur, ct.ts + ct.dur)
-          - MAX(ts.ts, ct.ts)
-          ELSE 0
-        END
-      )
-      / 1e6 AS child_running_ms,
-      SUM(
-        CASE
-          WHEN ts.state IN ('R', 'R+') THEN MIN(ts.ts + ts.dur, ct.ts + ct.dur)
-          - MAX(ts.ts, ct.ts)
-          ELSE 0
-        END
-      )
-      / 1e6 AS runnable_ms,
-      SUM(
-        CASE
-          WHEN ts.state = 'D' THEN MIN(ts.ts + ts.dur, ct.ts + ct.dur)
-          - MAX(ts.ts, ct.ts)
-          ELSE 0
-        END
-      )
-      / 1e6 AS uninterruptible_ms
-    FROM completed_tools AS ct
-    JOIN dev_agentprof_capture_process_tree AS pt
-      ON pt.capture_id = ct.capture_id
+      capture_id,
+      ts,
+      1 AS started,
+      0 AS ended,
+      NULL AS depth,
+      NULL AS state,
+      0 AS threads,
+      NULL AS tool_id,
+      NULL AS edge
+    FROM completed_tools
+    UNION ALL
+    SELECT capture_id, ts + dur, 0, 1, NULL, NULL, 0, NULL, NULL
+    FROM completed_tools
+    UNION ALL
+    SELECT capture_id, ts, 0, 0, NULL, NULL, 0, tool_id, 'start'
+    FROM completed_tools
+    UNION ALL
+    SELECT capture_id, ts + dur - 1, 0, 0, NULL, NULL, 0, tool_id, 'last'
+    FROM completed_tools
+    UNION ALL
+    SELECT capture_id, ts + dur, 0, 0, NULL, NULL, 0, tool_id, 'end'
+    FROM completed_tools
+    UNION ALL
+    SELECT
+      pt.capture_id,
+      iif(e.edge = 1, ts.ts, ts.ts + ts.dur),
+      0,
+      0,
+      pt.depth,
+      ts.state,
+      e.edge,
+      NULL,
+      NULL
+    FROM dev_agentprof_capture_process_tree AS pt
     JOIN thread AS th ON th.upid = pt.upid
     JOIN thread_state AS ts ON ts.utid = th.utid
+    CROSS JOIN (
+      SELECT 1 AS edge
+      UNION ALL
+      SELECT -1
+    ) AS e
     WHERE
       ts.dur > 0
-      AND ts.ts < ct.ts + ct.dur
-      AND ts.ts + ts.dur > ct.ts
+  ),
+  -- Threads that enter (1) or leave (-1) each state. Times start at 0, so that
+  -- the sums below fit in 64 bits.
+  changes AS (
+    SELECT
+      capture_id,
+      ts - min(ts) OVER (PARTITION BY capture_id) AS ts,
+      started,
+      ended,
+      tool_id,
+      edge,
+      threads,
+      iif(depth = 0 AND state = 'Running', threads, 0) AS harness,
+      iif(depth >= 1 AND state = 'Running', threads, 0) AS child,
+      iif(state IN ('R', 'R+'), threads, 0) AS runnable,
+      iif(state = 'D', threads, 0) AS blocked
+    FROM points
+  ),
+  -- Time spent in a state until t: the sum of t - start over all starts so far,
+  -- minus the sum of t - end over all ends so far.
+  totals AS (
+    SELECT
+      tool_id,
+      edge,
+      sum(started) OVER w AS started,
+      sum(ended) OVER w AS ended,
+      ts * sum(threads) OVER w - sum(threads * ts) OVER w AS all_ns,
+      ts * sum(harness) OVER w - sum(harness * ts) OVER w AS harness_ns,
+      ts * sum(child) OVER w - sum(child * ts) OVER w AS child_ns,
+      ts * sum(runnable) OVER w - sum(runnable * ts) OVER w AS runnable_ns,
+      ts * sum(blocked) OVER w - sum(blocked * ts) OVER w AS blocked_ns
+    FROM changes
+    WINDOW
+      w AS (PARTITION BY capture_id ORDER BY ts)
+  ),
+  tool_totals AS (
+    SELECT
+      tool_id,
+      sum(CASE edge WHEN 'last' THEN started WHEN 'start' THEN -ended END) - 1 AS concurrent_tools,
+      sum(CASE edge WHEN 'end' THEN all_ns WHEN 'start' THEN -all_ns END) AS all_ns,
+      sum(
+        CASE edge WHEN 'end' THEN harness_ns WHEN 'start' THEN -harness_ns END
+      ) AS harness_ns,
+      sum(CASE edge WHEN 'end' THEN child_ns WHEN 'start' THEN -child_ns END) AS child_ns,
+      sum(
+        CASE edge WHEN 'end' THEN runnable_ns WHEN 'start' THEN -runnable_ns END
+      ) AS runnable_ns,
+      sum(
+        CASE edge WHEN 'end' THEN blocked_ns WHEN 'start' THEN -blocked_ns END
+      ) AS blocked_ns
+    FROM totals
+    WHERE
+      tool_id IS NOT NULL
     GROUP BY
-      ct.tool_id
+      tool_id
   ),
   tool_children AS (
     SELECT
@@ -548,24 +601,63 @@ WITH
       ct.tool_id
   )
 SELECT
-  ct.tool_id,
-  ct.capture_id,
-  ct.root_capture_id,
-  ct.tool,
-  ct.ts,
-  ct.dur,
-  ct.duration_ms,
-  COALESCE(o.concurrent_tools, 0) AS concurrent_tools,
-  ts.harness_running_ms,
-  ts.child_running_ms,
-  ts.runnable_ms,
-  ts.uninterruptible_ms,
-  COALESCE(tc.spawned_children, 0) AS spawned_children,
-  tc.child_processes
-FROM completed_tools AS ct
-LEFT JOIN overlaps AS o ON o.tool_id = ct.tool_id
-LEFT JOIN tool_states AS ts ON ts.tool_id = ct.tool_id
-LEFT JOIN tool_children AS tc ON tc.tool_id = ct.tool_id;
+  t.id AS tool_id,
+  t.capture_id,
+  h.root_capture_id,
+  t.name AS tool,
+  t.ts,
+  t.dur,
+  t.dur / 1e6 AS duration_ms,
+  a.concurrent_tools,
+  -- NULL without any recorded thread state.
+  iif(a.all_ns > 0, a.harness_ns / 1e6, NULL) AS harness_running_ms,
+  iif(a.all_ns > 0, a.child_ns / 1e6, NULL) AS child_running_ms,
+  iif(a.all_ns > 0, a.runnable_ns / 1e6, NULL) AS runnable_ms,
+  iif(a.all_ns > 0, a.blocked_ns / 1e6, NULL) AS uninterruptible_ms,
+  COALESCE(a.spawned_children, 0) AS spawned_children,
+  a.child_processes
+FROM (
+  SELECT
+    tool_id,
+    max(concurrent_tools) AS concurrent_tools,
+    max(all_ns) AS all_ns,
+    max(harness_ns) AS harness_ns,
+    max(child_ns) AS child_ns,
+    max(runnable_ns) AS runnable_ns,
+    max(blocked_ns) AS blocked_ns,
+    max(spawned_children) AS spawned_children,
+    max(child_processes) AS child_processes
+  FROM (
+    SELECT *, NULL AS spawned_children, NULL AS child_processes FROM tool_totals
+    UNION ALL
+    SELECT
+      tool_id,
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      spawned_children,
+      child_processes
+    FROM tool_children
+  )
+  GROUP BY
+    tool_id
+) AS a
+CROSS JOIN dev_agentprof_tool_calls AS t ON t.id = a.tool_id
+JOIN dev_agentprof_capture_hierarchy AS h ON h.capture_id = t.capture_id;
+
+-- Host counters in time order, so that each capture reads only its own window.
+CREATE PERFETTO TABLE _dev_agentprof_host_counters AS
+SELECT c.ts, c.value, t.machine_id, t.type, t.name, cpu.cpu
+FROM counter_track AS t
+LEFT JOIN cpu_counter_track AS cpu USING (id)
+JOIN counter AS c ON c.track_id = t.id
+WHERE
+  t.type IN ('cpustat', 'num_forks', 'vmstat', 'meminfo', 'cpu_frequency')
+ORDER BY
+  c.ts;
 
 -- Per-capture host-level sys_stats summary clipped to the capture window.
 CREATE PERFETTO VIEW dev_agentprof_system_host_summary AS
@@ -586,23 +678,17 @@ WITH
     LEFT JOIN capture_machine AS cm ON cm.capture_id = r.capture_id
   ),
   cpu_deltas AS (
-    SELECT
-      cm.capture_id,
-      ct.name,
-      ct.cpu,
-      MAX(cnt.value) - MIN(cnt.value) AS delta_ns
+    SELECT cm.capture_id, c.name, c.cpu, MAX(c.value) - MIN(c.value) AS delta_ns
     FROM cap_machine AS cm
-    JOIN cpu_counter_track AS ct
-      ON ct.type = 'cpustat'
-      AND ct.machine_id IS cm.machine_id
-    JOIN counter AS cnt ON cnt.track_id = ct.id
-    WHERE
-      (cm.start_ts IS NULL OR cnt.ts >= cm.start_ts)
-      AND (cm.end_ts IS NULL OR cnt.ts <= cm.end_ts)
+    CROSS JOIN _dev_agentprof_host_counters AS c
+      ON c.ts >= cm.start_ts
+      AND c.ts <= cm.end_ts
+      AND c.machine_id IS cm.machine_id
+      AND c.type = 'cpustat'
     GROUP BY
       cm.capture_id,
-      ct.name,
-      ct.cpu
+      c.name,
+      c.cpu
   ),
   cpu_agg AS (
     SELECT
@@ -617,45 +703,35 @@ WITH
   scalar_agg AS (
     SELECT
       cm.capture_id,
-      MAX(CASE WHEN ct.type = 'num_forks' THEN cnt.value END)
-      - MIN(CASE WHEN ct.type = 'num_forks' THEN cnt.value END) AS host_forks,
+      MAX(CASE WHEN c.type = 'num_forks' THEN c.value END)
+      - MIN(CASE WHEN c.type = 'num_forks' THEN c.value END) AS host_forks,
       MAX(
-        CASE
-          WHEN ct.type = 'vmstat'
-          AND ct.name = 'pgmajfault' THEN cnt.value
-        END
+        CASE WHEN c.type = 'vmstat' AND c.name = 'pgmajfault' THEN c.value END
       )
       - MIN(
-        CASE
-          WHEN ct.type = 'vmstat'
-          AND ct.name = 'pgmajfault' THEN cnt.value
-        END
+        CASE WHEN c.type = 'vmstat' AND c.name = 'pgmajfault' THEN c.value END
       ) AS major_page_faults,
       MIN(
         CASE
-          WHEN ct.type = 'meminfo'
-          AND ct.name = 'MemAvailable'
-          AND cnt.value > 0 THEN cnt.value
+          WHEN c.type = 'meminfo'
+          AND c.name = 'MemAvailable'
+          AND c.value > 0 THEN c.value
         END
       ) AS min_mem_avail,
       MAX(
         CASE
-          WHEN ct.type = 'meminfo'
-          AND ct.name = 'MemTotal'
-          AND cnt.value > 0 THEN cnt.value
+          WHEN c.type = 'meminfo'
+          AND c.name = 'MemTotal'
+          AND c.value > 0 THEN c.value
         END
       ) AS mem_total,
-      AVG(
-        CASE WHEN ct.type = 'cpu_frequency' AND cnt.value > 0 THEN cnt.value END
-      ) AS avg_cpufreq_khz
+      AVG(CASE WHEN c.type = 'cpu_frequency' AND c.value > 0 THEN c.value END) AS avg_cpufreq_khz
     FROM cap_machine AS cm
-    JOIN counter_track AS ct
-      ON ct.machine_id IS cm.machine_id
-      AND ct.type IN ('num_forks', 'vmstat', 'meminfo', 'cpu_frequency')
-    JOIN counter AS cnt ON cnt.track_id = ct.id
-    WHERE
-      (cm.start_ts IS NULL OR cnt.ts >= cm.start_ts)
-      AND (cm.end_ts IS NULL OR cnt.ts <= cm.end_ts)
+    CROSS JOIN _dev_agentprof_host_counters AS c
+      ON c.ts >= cm.start_ts
+      AND c.ts <= cm.end_ts
+      AND c.machine_id IS cm.machine_id
+      AND c.type != 'cpustat'
     GROUP BY
       cm.capture_id
   )

@@ -244,8 +244,8 @@ SELECT
   h.root_capture_id,
   r.session,
   r.context_window_tokens AS window_tokens
-FROM counter AS c
-JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
+FROM dev_agentprof_counter_tracks AS t
+CROSS JOIN counter AS c ON c.track_id = t.id
 JOIN dev_agentprof_capture_hierarchy AS h USING (capture_id)
 JOIN dev_agentprof_capture_runs AS r USING (capture_id)
 WHERE

@@ -371,8 +371,8 @@ WITH
   ),
   per_track AS (
     SELECT p.capture_id, t.id, t.name, MAX(c.value) AS maximum
-    FROM counter AS c
-    JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
+    FROM dev_agentprof_counter_tracks AS t
+    CROSS JOIN counter AS c ON c.track_id = t.id
     JOIN dev_agentprof_track_process AS p ON p.track_id = t.id
     WHERE
       t.name IN (
@@ -459,8 +459,8 @@ SELECT
   t.name AS metric_key,
   t.display_name AS metric,
   MAX(c.value) AS value
-FROM counter AS c
-JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
+FROM dev_agentprof_counter_tracks AS t
+CROSS JOIN counter AS c ON c.track_id = t.id
 WHERE
   t.name IN ('tracing.droppedEvents', 'tracing.laneOverflows')
 GROUP BY
@@ -570,24 +570,24 @@ SELECT
   ) AS runtime_metrics,
   (
     SELECT MAX(c.value)
-    FROM counter AS c
-    JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
+    FROM dev_agentprof_counter_tracks AS t
+    CROSS JOIN counter AS c ON c.track_id = t.id
     WHERE
       t.capture_id = r.capture_id
       AND t.name = 'tracing.droppedEvents'
   ) AS dropped_events,
   (
     SELECT MAX(c.value)
-    FROM counter AS c
-    JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
+    FROM dev_agentprof_counter_tracks AS t
+    CROSS JOIN counter AS c ON c.track_id = t.id
     WHERE
       t.capture_id = r.capture_id
       AND t.name = 'tracing.laneOverflows'
   ) AS lane_overflows,
   (
     SELECT MAX(c.value)
-    FROM counter AS c
-    JOIN dev_agentprof_counter_tracks AS t ON t.id = c.track_id
+    FROM dev_agentprof_counter_tracks AS t
+    CROSS JOIN counter AS c ON c.track_id = t.id
     WHERE
       t.capture_id = r.capture_id
       AND t.name = 'tracing.queueDepth'

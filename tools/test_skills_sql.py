@@ -518,6 +518,7 @@ class SqlViewSemanticsTest(unittest.TestCase):
         )
         body = body.replace("CREATE PERFETTO TABLE", "CREATE TABLE")
         body = body.replace("CREATE PERFETTO VIEW", "CREATE VIEW")
+        body = body.replace("CREATE PERFETTO INDEX", "CREATE INDEX")
         with sqlite3.connect(":memory:") as db:
             db.executescript("""
               CREATE TABLE dev_agentprof_capture_runs(capture_id INTEGER, start_ts INTEGER, end_ts INTEGER);
@@ -570,6 +571,8 @@ class SqlViewSemanticsTest(unittest.TestCase):
                 (10, 10000000, 10, 1000), (11, 20000000, 10, 6000),
                 (12, 10000000, 11, 2000), (13, 20000000, 11, 7000);
               INSERT INTO counter_track VALUES
+                (10, 'cpu.times.user_ns', 'cpustat', 1),
+                (11, 'cpu.times.idle_ns', 'cpustat', 1),
                 (20, 'MemTotal', 'meminfo', 1),
                 (21, 'MemAvailable', 'meminfo', 1),
                 (22, 'pgmajfault', 'vmstat', 1);
