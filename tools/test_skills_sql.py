@@ -668,6 +668,28 @@ class PyTorchWorkflowSqlTest(unittest.TestCase):
         )
         self.assertIn("PYTORCH_SQL_OK", out, out[-1000:])
 
+    def test_rank_summary_splits_kernel_time(self):
+        fixture = ROOT / "artifacts/examples/pytorch-synthetic.pftrace"
+        if not fixture.is_file():
+            self.skipTest("run npm run trace:fixture to build pytorch-synthetic.pftrace")
+        out = self.query("""
+            INCLUDE PERFETTO MODULE org.pytorch.ranks;
+            INCLUDE PERFETTO MODULE org.pytorch.operators;
+            SELECT CASE WHEN
+              (SELECT group_concat(org_pytorch_is_collective_kernel(column1)) FROM (VALUES
+                ('ncclDevKernel_AllReduce'), ('rccl_x'), ('hccl_x'), ('aiter::ar_x'), ('all_to_all'),
+                ('crossDeviceReduce'), ('moeA2A'), ('ep_dispatch'), ('sem_wait'))) = '1,1,1,1,1,1,1,1,1'
+              AND (SELECT group_concat(org_pytorch_is_collective_kernel(column1)) FROM (VALUES
+                ('gemm_bf16'), ('aten::reduce'), (NULL))) = '0,0,0'
+              AND (SELECT group_concat(rank || ':' || rank_recorded || ':' || device_index || ':' || step_count)
+                FROM org_pytorch_rank_summary) = '0:0:0:2'
+              AND (SELECT kernel_time > 0 AND compute_kernel_time = kernel_time
+                AND collective_kernel_time = 0 FROM org_pytorch_rank_summary)
+              AND (SELECT operator_kernel_time <= kernel_time FROM org_pytorch_operator_kernel_coverage)
+            THEN 'PYTORCH_SQL_OK' ELSE 'FAILED' END AS result;
+            """, trace=fixture)
+        self.assertIn("PYTORCH_SQL_OK", out, out[-1000:])
+
 
 if __name__ == "__main__":
     unittest.main()

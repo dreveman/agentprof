@@ -121,59 +121,60 @@ responses and tools instead.
 ### Follow a model call into SGLang
 
 For combined harness and SGLang/Kineto recordings, start with all assistant
-messages, including ones with no matching server evidence:
+messages, including ones with no matching server evidence. This needs both SQL
+packages, `dev.agentprof` and `org.pytorch`:
 
 ```sql
-INCLUDE PERFETTO MODULE dev.agentprof.turns;
-INCLUDE PERFETTO MODULE dev.agentprof.inference;
-SELECT c.capture_id, t.prompt_id, c.message_id, c.match_status,
-       r.completion_tokens, s.stage, s.batch_size,
-       count(DISTINCT s.forward_id) AS recorded_steps,
-       count(DISTINCT s.step_id) AS located_steps,
-       count(DISTINCT k.kernel_id) AS linked_kernels
-FROM dev_agentprof_inference_calls c
-LEFT JOIN dev_agentprof_turn_events t ON t.id = c.message_id
-LEFT JOIN dev_agentprof_inference_requests r USING (file_id, rid)
-LEFT JOIN dev_agentprof_inference_steps s USING (file_id, rid)
-LEFT JOIN dev_agentprof_inference_kernels k USING (step_id)
-GROUP BY c.message_id, s.stage, s.batch_size
-ORDER BY c.message_id, s.stage, s.batch_size LIMIT 100;
+INCLUDE PERFETTO MODULE dev.agentprof.inference_links;
+SELECT message_id, capture_id, model, match_status
+FROM dev_agentprof_inference_calls
+ORDER BY message_id
+LIMIT 100;
+SELECT * FROM dev_agentprof_message_inference ORDER BY message_id LIMIT 100;
+SELECT * FROM dev_agentprof_message_steps ORDER BY message_id, forward_id LIMIT 100;
 ```
+
+`dev_agentprof_message_inference` counts the recorded steps of each matched
+message, and `dev_agentprof_message_steps` lists them. The turn of a message is
+`prompt_id` in `dev_agentprof_turn_events` (`dev.agentprof.turns`), where `id` is
+the message ID.
 
 `request_id` and `response_id` are exact match methods. Do not infer a link
 for `unmatched` or `ambiguous` messages from time overlap. Compare server usage
 with captured stages to flag partial coverage; step counts are not token counts.
-For a selected message, inspect `s.forward_id`, `s.query_tokens`, `s.kv_tokens`,
-`s.graph_key`, and `s.step_id`. A missing step slice prevents GPU attribution.
-`k.launch_id` is the host launch inside the step on the same thread; a recorded
-flow connects it to `k.kernel_id` on the GPU, possibly after the host step ends.
-Use these slice IDs for timeline verification. Batched requests share the same
+For a selected message, inspect `forward_id`, `query_tokens`, `kv_tokens` and
+`step_id` in `dev_agentprof_message_steps`. A step without `step_id` has no slice,
+so its GPU work is unknown. `dev_agentprof_inference_kernels` has the kernels of
+each `step_id`: `launch_id` is the host launch inside the step on the same thread,
+and a recorded flow connects it to `kernel_id` on the GPU, possibly after the host
+step ends. Use these slice IDs for timeline verification. Batched requests share the same
 step and kernels: never charge each request the full duration or sum across
 members. Unlinked kernels are not evidence of idle time.
 
 ### Inspect one SGLang step
 
-Choose `message_id` and `forward_id` from the request membership above. The
-numbers below select the prefill step in the bundled eager Pi/Gemma trace
-on the native Trace Processor; slice IDs can differ across imports. The
-`EXISTS` check prevents multiple members of a batch from multiplying work.
+Choose a `step_id` from the steps above. This query takes the first step of the
+first message:
 
 ```sql
 INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
-SELECT s.file_id, s.upid, s.step_id, s.forward_id, s.mode, s.batch_size,
-       b.stage, b.cpu_annotation_ns, b.kernel_count, b.summed_gpu_ns
-FROM dev_agentprof_stage_steps s JOIN dev_agentprof_step_stages b USING (step_id)
-WHERE s.forward_id = 9 AND EXISTS (
-  SELECT 1 FROM dev_agentprof_inference_calls c
-  JOIN dev_agentprof_inference_steps m USING (file_id, rid)
-  WHERE c.message_id = 18101 AND m.step_id = s.step_id
-) ORDER BY b.summed_gpu_ns DESC;
+SELECT * FROM dev_agentprof_step_stages
+WHERE step_id = (
+  SELECT step_id FROM dev_agentprof_message_steps
+  WHERE step_id IS NOT NULL ORDER BY message_id, forward_id LIMIT 1
+)
+ORDER BY summed_gpu_ns DESC;
 ```
+
+`dev_agentprof_stage_steps` has the mode, batch size and process of the step. To
+compare the stages of all steps, use `dev_agentprof_profile_steps`
+(`dev.agentprof.inference_profile`), where each step counts once even when several
+requests share it.
 
 Report CPU annotation self time separately from **summed GPU work**. The
 latter is not accelerator busy time or elapsed time. Keep `Unattributed`;
-missing labels are not evidence that a stage was skipped. Group
-`dev_agentprof_stage_kernels` by `attribution_gap` to distinguish missing
+missing labels are not evidence that a stage was skipped. Read
+`attribution_gap` in `dev_agentprof_stage_kernels` to distinguish missing
 annotations, unresolved graph nodes, and unverified launch or process links.
 A missing operation label does not invalidate the stage. Inspect `op` and
 `layer_id` in `dev_agentprof_stage_kernels` and `dev_agentprof_stage_scopes`
@@ -183,14 +184,10 @@ attach sampling to a nearby step by timestamp. For replayed work, inspect
 
 ```sql
 INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
-SELECT n.file_id, n.graph_key, n.node_type, n.stage, count(*) AS graph_nodes
-FROM dev_agentprof_graph_nodes n WHERE EXISTS (
-  SELECT 1 FROM dev_agentprof_stage_replays r
-  WHERE r.step_id = 30 AND r.file_id = n.file_id AND r.graph_key = n.graph_key
-) GROUP BY n.file_id, n.graph_key, n.node_type, n.stage;
+SELECT * FROM dev_agentprof_replay_nodes ORDER BY step_id, graph_key, node_type, stage LIMIT 100;
 ```
 
-Replace `30` (the first replay step in the standalone SGLang example) with the selected `step_id`. The eager Pi/Gemma example has no graph replays. These are **graph definition counts**,
+It has no rows when no step replayed a graph. These are **graph definition counts**,
 not executed kernel counts or timings. The exporter records enumeration indices,
 not CUDA graph node identities. Do not match them to GPU slices by index,
 timestamp order, or kernel name.

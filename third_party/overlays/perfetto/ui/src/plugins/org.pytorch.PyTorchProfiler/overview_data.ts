@@ -391,6 +391,8 @@ export interface CudaGraphNode {
   readonly p99Duration?: duration;
   readonly maxDuration?: duration;
   readonly callCount: number;
+  /** Moves data between devices, as org_pytorch_is_collective_kernel tells. */
+  readonly collective?: boolean;
   readonly predecessorNodeIds: ReadonlyArray<number>;
 }
 
@@ -1007,6 +1009,7 @@ export interface RawCudaGraphKernelRow {
   readonly nodeId: number | null;
   readonly deps: string | null;
   readonly launchId: number | null;
+  readonly collective?: boolean;
 }
 
 function normalizeGraphNodeId(id: number): number {
@@ -1181,6 +1184,7 @@ export function buildCudaGraphs(
         p99Duration: nodeStats?.p99 ?? k.duration,
         maxDuration: nodeStats?.max ?? k.duration,
         callCount: nodeStats?.count ?? 1,
+        collective: k.collective,
         predecessorNodeIds: [...predSet],
       };
     });
@@ -1966,7 +1970,7 @@ export async function loadProfilerSpanData(
       const cgRes = await engine.query(
         `INCLUDE PERFETTO MODULE org.pytorch.kernels;
          SELECT id, ugpu, ts, dur, name, stream_id, graph_id, node_id,
-           deps, launch_id
+           deps, launch_id, is_collective
          FROM org_pytorch_cuda_graph_kernels
          WHERE span_id = ${span.id};`,
       );
@@ -2035,6 +2039,7 @@ export async function loadProfilerSpanData(
       node_id: NUM_NULL,
       deps: STR_NULL,
       launch_id: NUM_NULL,
+      is_collective: NUM,
     });
     for (; cgIt.valid(); cgIt.next()) {
       cgRows.push({
@@ -2048,6 +2053,7 @@ export async function loadProfilerSpanData(
         nodeId: cgIt.node_id,
         deps: cgIt.deps,
         launchId: cgIt.launch_id,
+        collective: cgIt.is_collective === 1,
       });
     }
     const cudaGraphs = buildCudaGraphs(cgRows, cgEdges);
@@ -2353,17 +2359,19 @@ export async function loadProfilerSpanData(
   const members = spanMembers(span);
   let ranksSummary: RankSummary[] | undefined;
   if (members.length > 1) {
-    const [rankCpuResult, rankStepsResult, rankActivityResult] = await runStep(
+    const [rankResult, rankStepsResult, rankActivityResult] = await runStep(
       'multi_rank',
       async () => {
         const value = await Promise.all([
           engine.query(
             `INCLUDE PERFETTO MODULE org.pytorch.ranks;
-             SELECT upid, operator_calls, step_count, step_time,
-               cpu_start, cpu_end
-             FROM org_pytorch_rank_cpu_stats
+             SELECT rank, rank_recorded, upid, pid, operator_calls, step_count,
+               step_time, active_start, active_end, ugpu, kernel_count,
+               kernel_time, compute_kernel_time, collective_kernel_time,
+               busy_time
+             FROM org_pytorch_rank_summary
              WHERE span_id = ${span.id}
-             ORDER BY upid;`,
+             ORDER BY rank, upid;`,
           ),
           engine.query(
             `INCLUDE PERFETTO MODULE org.pytorch.ranks;
@@ -2385,33 +2393,6 @@ export async function loadProfilerSpanData(
         return {value, rows: value[0].numRows()};
       },
     );
-    const cpuByUpid = new Map<
-      number,
-      {
-        operatorCalls: number;
-        stepCount: number;
-        stepTime: duration;
-        cpuStart: time | null;
-        cpuEnd: time | null;
-      }
-    >();
-    const rcIt = rankCpuResult.iter({
-      upid: NUM,
-      operator_calls: NUM,
-      step_count: NUM,
-      step_time: LONG,
-      cpu_start: LONG_NULL,
-      cpu_end: LONG_NULL,
-    });
-    for (; rcIt.valid(); rcIt.next()) {
-      cpuByUpid.set(rcIt.upid, {
-        operatorCalls: rcIt.operator_calls,
-        stepCount: rcIt.step_count,
-        stepTime: rcIt.step_time,
-        cpuStart: rcIt.cpu_start !== null ? Time.fromRaw(rcIt.cpu_start) : null,
-        cpuEnd: rcIt.cpu_end !== null ? Time.fromRaw(rcIt.cpu_end) : null,
-      });
-    }
     const stepsByUpid = new Map<number, RankStepSpan[]>();
     const rsIt = rankStepsResult.iter({
       id: NUM,
@@ -2448,72 +2429,62 @@ export async function loadProfilerSpanData(
         }
       }
     }
-    const procByUpid = new Map(processRows.map((p) => [p.upid, p]));
-    const devByIndex = new Map(acceleratorDevices.map((d) => [d.index, d]));
     const devById = new Map(acceleratorDevices.map((d) => [d.id, d]));
-    const collectiveRegex =
-      /nccl|rccl|hccl|aiter::ar_|cross_device_reduce|allreduce|all_reduce|allgather|all_gather|reducescatter|reduce_scatter|broadcast|alltoall|all_to_all|moeA2A|ep_dispatch|ep_combine|sem_wait|sem_notify/i;
-
-    ranksSummary = members
-      .map((member, idx) => {
-        const proc = procByUpid.get(member.upid);
-        const labelMatch = proc?.process_label?.match(/^rank #(\d+)$/);
-        const rank = labelMatch ? Number(labelMatch[1]) : idx;
-        const dev =
-          devByIndex.get(rank) ??
-          devById.get(rank) ??
-          acceleratorDevices[idx] ??
-          undefined;
-        const devKernels = dev?.kernels ?? [];
-        let collectiveKernelTime = 0n;
-        for (const k of devKernels) {
-          if (collectiveRegex.test(k.name)) {
-            collectiveKernelTime += k.total;
-          }
-        }
-        const kernelTime = dev?.kernelTime ?? 0n;
-        const computeKernelTime =
-          kernelTime > collectiveKernelTime
-            ? kernelTime - collectiveKernelTime
-            : 0n;
-        const cpu = cpuByUpid.get(member.upid);
-        const activeStart = cpu?.cpuStart ?? member.ts;
-        const activeEnd =
-          cpu?.cpuEnd !== null && cpu?.cpuEnd !== undefined
-            ? cpu.cpuEnd
-            : Time.add(member.ts, member.duration);
-        const activeDuration =
-          activeEnd > activeStart ? activeEnd - activeStart : member.duration;
-        const activityBins =
-          (dev !== undefined ? binsByUgpu.get(dev.id) : undefined) ?? [];
-        return {
-          rank,
-          rankRecorded: labelMatch !== null && labelMatch !== undefined,
-          upid: member.upid,
-          pid: proc?.pid ?? null,
-          spanId: member.id,
-          spanTs: member.ts,
-          spanDuration: member.duration,
-          ugpu: dev?.id ?? null,
-          deviceIndex: dev?.index ?? null,
-          deviceName: dev?.name ?? null,
-          deviceVendor: dev?.vendor ?? null,
-          operatorCalls: cpu?.operatorCalls ?? 0,
-          stepCount: cpu?.stepCount ?? 0,
-          stepTime: cpu?.stepTime ?? 0n,
-          activeStart,
-          activeEnd,
-          activeDuration,
-          kernelCount: dev?.kernelCount ?? 0,
-          kernelTime,
-          computeKernelTime,
-          collectiveKernelTime,
-          deviceBusyTime: dev?.busyTime ?? 0n,
-          activityBins,
-          steps: stepsByUpid.get(member.upid) ?? [],
-        };
-      })
-      .sort((a, b) => a.rank - b.rank);
+    const memberByUpid = new Map(members.map((member) => [member.upid, member]));
+    const ranks: RankSummary[] = [];
+    const it = rankResult.iter({
+      rank: NUM,
+      rank_recorded: NUM,
+      upid: NUM,
+      pid: NUM_NULL,
+      operator_calls: NUM,
+      step_count: NUM,
+      step_time: LONG,
+      active_start: LONG,
+      active_end: LONG,
+      ugpu: NUM_NULL,
+      kernel_count: NUM,
+      kernel_time: LONG,
+      compute_kernel_time: LONG,
+      collective_kernel_time: LONG,
+      busy_time: LONG,
+    });
+    for (; it.valid(); it.next()) {
+      const member = memberByUpid.get(it.upid);
+      if (member === undefined) continue;
+      const dev = it.ugpu === null ? undefined : devById.get(it.ugpu);
+      const activeStart = Time.fromRaw(it.active_start);
+      const activeEnd = Time.fromRaw(it.active_end);
+      ranks.push({
+        rank: it.rank,
+        rankRecorded: it.rank_recorded === 1,
+        upid: it.upid,
+        pid: it.pid,
+        spanId: member.id,
+        spanTs: member.ts,
+        spanDuration: member.duration,
+        ugpu: dev?.id ?? null,
+        deviceIndex: dev?.index ?? null,
+        deviceName: dev?.name ?? null,
+        deviceVendor: dev?.vendor ?? null,
+        operatorCalls: it.operator_calls,
+        stepCount: it.step_count,
+        stepTime: it.step_time,
+        activeStart,
+        activeEnd,
+        activeDuration:
+          activeEnd > activeStart ? activeEnd - activeStart : member.duration,
+        kernelCount: it.kernel_count,
+        kernelTime: it.kernel_time,
+        computeKernelTime: it.compute_kernel_time,
+        collectiveKernelTime: it.collective_kernel_time,
+        deviceBusyTime: it.busy_time,
+        activityBins:
+          (dev !== undefined ? binsByUgpu.get(dev.id) : undefined) ?? [],
+        steps: stepsByUpid.get(it.upid) ?? [],
+      });
+    }
+    ranksSummary = ranks;
   } else {
     skipStep('multi_rank');
   }

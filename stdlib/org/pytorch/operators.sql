@@ -791,6 +791,36 @@ ORDER BY
   a.total DESC,
   a.name;
 
+-- How much of the kernel time in each span was launched by operators. The rest
+-- was launched outside of any operator, for example by a CUDA/HIP graph replay,
+-- and is missing from org_pytorch_operator_kernels.
+CREATE PERFETTO VIEW org_pytorch_operator_kernel_coverage(
+  -- Grouped profiler span ID.
+  span_id LONG,
+  -- Summed duration of all kernels.
+  kernel_time DURATION,
+  -- Summed duration of the kernels that an operator launched, each counted once.
+  operator_kernel_time DURATION
+)
+AS
+WITH
+  launched AS (
+    -- A kernel is here once for each operator around its launch.
+    SELECT span_id, gpu_id, max(gpu_dur) AS dur
+    FROM _org_pytorch_parent_kernel_chains
+    GROUP BY
+      span_id,
+      gpu_id
+  )
+SELECT
+  s.span_id,
+  s.kernel_time,
+  coalesce(
+    (SELECT sum(l.dur) FROM launched AS l WHERE l.span_id = s.span_id),
+    0
+  ) AS operator_kernel_time
+FROM org_pytorch_span_stats AS s;
+
 -- Individual CPU operator call instances per profiler span.
 CREATE PERFETTO VIEW org_pytorch_operator_instances(
   -- Grouped profiler span ID.

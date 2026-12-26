@@ -95,9 +95,6 @@ export interface CudaGraphLayoutOptions {
   readonly selectedNodeId?: number;
 }
 
-const COLLECTIVE_REGEX =
-  /nccl|rccl|aiter::ar_|cross_device_reduce|allreduce|all_reduce|allgather|all_gather|reducescatter|reduce_scatter|broadcast|alltoall|all_to_all|ep_dispatch|ep_combine/i;
-
 function shortKernelLabel(name: string): string {
   const trimmed = name.replace(/^void\s+/, '').trim();
   return trimmed.length > 48 ? `${trimmed.slice(0, 45)}…` : trimmed;
@@ -343,7 +340,7 @@ export function computeCudaGraphLayout(
         node,
         count: 1,
         critical: criticalNodeIds.has(node.nodeId),
-        collective: COLLECTIVE_REGEX.test(node.name),
+        collective: node.collective ?? false,
         nodeIds: [node.nodeId],
       });
     }
@@ -396,7 +393,7 @@ export function computeCudaGraphLayout(
             node,
             count: 1,
             critical: criticalNodeIds.has(node.nodeId),
-            collective: COLLECTIVE_REGEX.test(node.name),
+            collective: node.collective ?? false,
             nodeIds: [node.nodeId],
           });
         } else {
@@ -415,7 +412,7 @@ export function computeCudaGraphLayout(
             sumDur += BigInt(n.duration);
             if (n.duration > longest.duration) longest = n;
             if (criticalNodeIds.has(n.nodeId)) anyCrit = true;
-            if (COLLECTIVE_REGEX.test(n.name)) anyColl = true;
+            if (n.collective) anyColl = true;
             ids.push(n.nodeId);
           }
           const xPct = ((Number(sOff) - winStartFloat) / winSpanFloat) * 100;

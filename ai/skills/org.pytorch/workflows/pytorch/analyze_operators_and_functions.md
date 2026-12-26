@@ -52,36 +52,17 @@ attributed to an operator. Before naming the operator that launches the most GPU
 time, check how much of the kernel time operators launched:
 
 ```sql
-INCLUDE PERFETTO MODULE org.pytorch.kernels;
-SELECT
-  k.span_id,
-  sum(k.dur) AS kernel_time,
-  sum(
-    iif(
-      EXISTS (
-        SELECT 1 FROM ancestor_slice(f.slice_out) AS a WHERE a.category = 'cpu_op'
-      ),
-      k.dur,
-      0
-    )
-  ) AS operator_kernel_time
-FROM org_pytorch_kernel_instances AS k
-LEFT JOIN flow AS f
-  ON f.slice_in = k.id
-GROUP BY k.span_id;
+INCLUDE PERFETTO MODULE org.pytorch.operators;
+SELECT * FROM org_pytorch_operator_kernel_coverage ORDER BY span_id;
 ```
 
 When `operator_kernel_time` is well below `kernel_time`, report the rest by the
 annotated function that launched it (`org_pytorch_function_kernels` in section
-1) and, for CUDA/HIP graph replays, by graph. `org_pytorch_cuda_graph_kernels`
-has one row for each replayed kernel, with its `dur`:
+1) and, for CUDA/HIP graph replays, by graph:
 
 ```sql
 INCLUDE PERFETTO MODULE org.pytorch.kernels;
-SELECT span_id, graph_id, count(*) AS kernels, sum(dur) AS kernel_time
-FROM org_pytorch_cuda_graph_kernels
-GROUP BY span_id, graph_id
-ORDER BY kernel_time DESC;
+SELECT * FROM org_pytorch_cuda_graphs ORDER BY kernel_time DESC LIMIT 100;
 ```
 
 A kernel is in `org_pytorch_operator_kernels` once for each operator around its

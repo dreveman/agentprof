@@ -15,25 +15,14 @@ Load `org.pytorch.spans`, `org.pytorch.workload`, and `org.pytorch.accelerators`
 INCLUDE PERFETTO MODULE org.pytorch.spans;
 INCLUDE PERFETTO MODULE org.pytorch.workload;
 INCLUDE PERFETTO MODULE org.pytorch.accelerators;
-SELECT
-  s.span_id,
-  s.name,
-  s.dur,
-  st.operator_calls,
-  st.kernel_count,
-  st.kernel_time,
-  w.duration_s,
-  w.output_token_throughput,
-  w.total_token_throughput,
-  w.request_throughput,
-  w.mean_ttft_ms,
-  w.mean_ttit_ms,
-  w.mean_e2e_latency_ms
-FROM org_pytorch_spans AS s
-JOIN org_pytorch_span_stats AS st USING (span_id)
-LEFT JOIN org_pytorch_workload_metrics AS w USING (span_id)
-ORDER BY s.ts, s.span_id;
+SELECT * FROM org_pytorch_spans ORDER BY ts, span_id;
+SELECT * FROM org_pytorch_span_stats ORDER BY span_id;
+SELECT * FROM org_pytorch_workload_metrics ORDER BY span_id;
+SELECT * FROM org_pytorch_accelerator_devices ORDER BY span_id, device_index, id;
 ```
+
+Match the rows of all queries by `span_id`. A span without a row in
+`org_pytorch_workload_metrics` has no benchmark results.
 
 Polarity rules when computing deltas against a baseline span, rank, or kernel:
 

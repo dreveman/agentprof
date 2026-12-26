@@ -40,9 +40,10 @@ PyTorch Profiler PerfettoSQL stdlib modules (start queries with the needed INCLU
   - \`org_pytorch_accelerator_devices(span_id, id, device_index, name, vendor, device_work, stream_count, kernel_count, kernel_time, busy_time, transfer_count, transfer_time, transfer_bytes)\` — \`id\` is \`ugpu\`, \`device_index\` is the rank/GPU index
   - \`org_pytorch_accelerator_utilization(span_id, ugpu, utilization_pct, memory_utilization_pct, hbm_bytes, llc_bytes, llc_read_hit_rate_pct, peak_memory_bytes)\`
 - \`INCLUDE PERFETTO MODULE org.pytorch.kernels;\`
-  - \`org_pytorch_kernels(span_id, ugpu, name, count, total, min_duration, p50_duration, p90_duration, p95_duration, p99_duration, max_duration, sample_id, sample_ts, sample_duration)\` — \`ugpu\` matches \`org_pytorch_accelerator_devices.id\`; collective kernels match \`name GLOB '*nccl*' OR name GLOB '*allreduce*' OR name GLOB '*allgather*' OR name GLOB '*reducescatter*'\`
+  - \`org_pytorch_kernels(span_id, ugpu, name, count, total, mean_duration, min_duration, p50_duration, p90_duration, p95_duration, p99_duration, max_duration, sample_id, sample_ts, sample_duration, is_collective)\` — \`ugpu\` matches \`org_pytorch_accelerator_devices.id\`; \`is_collective\` is 1 for kernels that move data between devices
   - \`org_pytorch_kernel_instances(span_id, ugpu, name, id, ts, dur)\`
 - \`INCLUDE PERFETTO MODULE org.pytorch.ranks;\`
+  - \`org_pytorch_rank_summary(span_id, rank, rank_recorded, upid, pid, operator_calls, step_count, step_time, active_start, active_end, ugpu, device_index, kernel_count, kernel_time, compute_kernel_time, collective_kernel_time, busy_time)\` — one row per rank with its device
   - \`org_pytorch_rank_cpu_stats(span_id, upid, operator_calls, step_count, step_time, cpu_start, cpu_end)\`
   - \`org_pytorch_rank_step_spans(span_id, id, upid, name, ts, dur)\`
 - \`INCLUDE PERFETTO MODULE org.pytorch.operators;\`

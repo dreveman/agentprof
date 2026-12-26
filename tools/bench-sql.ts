@@ -33,6 +33,7 @@ const FUNCTIONS: Readonly<Record<string, string>> = {
   dev_agentprof_turn_system_activity: 'dev_agentprof_turn_system_activity(NULL, 1000) AS f',
   dev_agentprof_turn_waterfall: `(SELECT prompt_id FROM dev_agentprof_turns ORDER BY events DESC, prompt_id LIMIT 1) AS t,
     dev_agentprof_turn_waterfall(t.prompt_id, 1000) AS f`,
+  org_pytorch_is_collective_kernel: '(SELECT org_pytorch_is_collective_kernel(name) AS value FROM org_pytorch_kernel_instances) AS f',
   org_pytorch_kernel_instance_metrics: `(SELECT sample_id FROM org_pytorch_kernels ORDER BY total DESC LIMIT 1) AS k,
     org_pytorch_kernel_instance_metrics(k.sample_id) AS f`,
   org_pytorch_recording_waterfall: `(SELECT span_id FROM org_pytorch_spans ORDER BY dur DESC LIMIT 1) AS s,
@@ -86,8 +87,10 @@ export function readModules(stdlib: string, trace: string, filter = '', skipUnkn
       const from = FUNCTIONS[name!];
       if (from === undefined && skipUnknown) continue;
       if (from === undefined) throw new Error(`Add ${name} to FUNCTIONS in tools/bench-sql.ts, so that it is benchmarked too.`);
-      items.push({name: name!, from, signature, columns: [...result!.matchAll(/(\w+)\s+[A-Z]+\w*/g)].map((match) => match[1]!)
-        .filter((column) => column !== 'TABLE')});
+      // A function that returns one value has no columns. FUNCTIONS calls it `value`.
+      const columns = result!.startsWith('TABLE') ? [...result!.matchAll(/(\w+)\s+[A-Z]+\w*/g)].map((match) => match[1]!)
+        .filter((column) => column !== 'TABLE') : ['value'];
+      items.push({name: name!, from, signature, columns});
     }
     const name = file.slice(0, -'.sql'.length).replaceAll('/', '.');
     return [name, {name, items, includes: [...sql.matchAll(/^INCLUDE PERFETTO MODULE ([\w.]+)/gm)].map((match) => match[1]!)}];

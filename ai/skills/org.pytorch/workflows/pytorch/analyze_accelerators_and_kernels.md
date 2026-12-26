@@ -16,19 +16,12 @@ accelerated?** summary card and the per-device cards on the **Accelerator** tab)
 
 ```sql
 INCLUDE PERFETTO MODULE org.pytorch.accelerators;
-SELECT
-  d.*,
-  u.utilization_pct,
-  u.memory_utilization_pct,
-  u.hbm_bytes,
-  u.llc_bytes,
-  u.llc_read_hit_rate_pct,
-  u.peak_memory_bytes
-FROM org_pytorch_accelerator_devices AS d
-LEFT JOIN org_pytorch_accelerator_utilization AS u
-  ON u.span_id = d.span_id AND u.ugpu = d.id
-ORDER BY d.span_id, d.device_index, d.id;
+SELECT * FROM org_pytorch_accelerator_devices ORDER BY span_id, device_index, id;
+SELECT * FROM org_pytorch_accelerator_utilization ORDER BY span_id, ugpu;
 ```
+
+The first query has one row for each device. The second adds hardware counters:
+its `ugpu` is the device `id`, and a device without a row has no counters.
 
 Key metrics and polarities:
 
@@ -47,7 +40,7 @@ Key metrics and polarities:
 ## 2. Inspect aggregated GPU kernels and CUDA/HIP graphs
 
 Load `org.pytorch.kernels` to inspect aggregated kernel statistics (`count`,
-`total`, `total / count` mean, `min_duration`, `p50_duration`, `p90_duration`,
+`total`, `mean_duration`, `min_duration`, `p50_duration`, `p90_duration`,
 `p95_duration`, `p99_duration`, `max_duration`) across launches of each kernel
 (mirrors expanding **Device kernels** and **Execution & Timing** on the
 Accelerator tab):
@@ -58,9 +51,10 @@ SELECT
   span_id,
   ugpu,
   name,
+  is_collective,
   count,
   total,
-  total / max(1, count) AS mean_duration,
+  mean_duration,
   min_duration,
   p50_duration,
   p90_duration,
@@ -71,6 +65,9 @@ FROM org_pytorch_kernels
 ORDER BY span_id, ugpu, total DESC, name
 LIMIT 30;
 ```
+
+`is_collective` is 1 for kernels that move data between devices, such as NCCL. Their
+duration includes waiting for other ranks.
 
 ## 3. Drill into individual kernel launch instances and per-launch metrics
 
@@ -96,6 +93,7 @@ the Accelerator tab):
 
 ```sql
 INCLUDE PERFETTO MODULE org.pytorch.kernels;
+SELECT * FROM org_pytorch_cuda_graphs ORDER BY kernel_time DESC LIMIT 100;
 SELECT * FROM org_pytorch_cuda_graph_kernels ORDER BY span_id, ugpu, graph_id, ts LIMIT 100;
 SELECT * FROM org_pytorch_cuda_graph_edges LIMIT 100;
 ```

@@ -1,5 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 
+INCLUDE PERFETTO MODULE org.pytorch.accelerators;
+
+INCLUDE PERFETTO MODULE org.pytorch.kernels;
+
 INCLUDE PERFETTO MODULE org.pytorch.spans;
 
 -- Multi-rank distributed execution statistics, step spans, and 48-bin device
@@ -98,6 +102,129 @@ GROUP BY
 ORDER BY
   span_id,
   upid;
+
+-- One row for each rank of a profiler span, with its process, steps and device.
+CREATE PERFETTO TABLE org_pytorch_rank_summary(
+  -- Grouped profiler span ID.
+  span_id LONG,
+  -- Rank from the process label, or the position of the process in the span.
+  rank LONG,
+  -- 1 if the rank was recorded, 0 if it is only the position.
+  rank_recorded LONG,
+  -- Process unique ID.
+  upid LONG,
+  -- OS process ID.
+  pid LONG,
+  -- Count of cpu_op slices on this rank.
+  operator_calls LONG,
+  -- Count of ProfilerStep#N slices on this rank.
+  step_count LONG,
+  -- Summed duration of ProfilerStep#N slices on this rank.
+  step_time DURATION,
+  -- Start of the first operator or step, or of the recording without any.
+  active_start TIMESTAMP,
+  -- End of the last operator or step, or of the recording without any.
+  active_end TIMESTAMP,
+  -- Unique GPU/accelerator ID (ugpu) of the rank's device.
+  ugpu LONG,
+  -- Resolved per-machine index of the rank's device.
+  device_index LONG,
+  -- Count of compute kernel slices on the device.
+  kernel_count LONG,
+  -- Summed kernel duration on the device.
+  kernel_time DURATION,
+  -- Part of kernel_time in kernels that compute.
+  compute_kernel_time DURATION,
+  -- Part of kernel_time in collective kernels, including waiting for other ranks.
+  collective_kernel_time DURATION,
+  -- Unioned busy duration across streams on the device.
+  busy_time DURATION
+)
+AS
+WITH
+  members AS (
+    SELECT
+      m.span_id,
+      m.upid,
+      m.ts,
+      m.dur,
+      p.pid,
+      row_number() OVER (PARTITION BY m.span_id ORDER BY m.ts, m.id) - 1 AS position,
+      CASE
+        WHEN p.process_label GLOB 'rank #[0-9]*'
+        AND substr(p.process_label, 7) NOT GLOB '*[^0-9]*' THEN CAST(substr(
+          p.process_label,
+          7
+        ) AS INT)
+      END AS label_rank
+    FROM org_pytorch_span_members AS m
+    LEFT JOIN (
+      SELECT DISTINCT span_id, upid, pid, process_label
+      FROM org_pytorch_span_processes
+    ) AS p USING (span_id, upid)
+  ),
+  devices AS (
+    SELECT
+      *,
+      row_number() OVER (PARTITION BY span_id ORDER BY device_index, id) - 1 AS position
+    FROM org_pytorch_accelerator_devices
+  ),
+  -- The device with the index of the rank. Otherwise the one with that ID, and
+  -- without any, the one at the same position as the process.
+  matched AS (
+    SELECT
+      m.*,
+      coalesce(m.label_rank, m.position) AS rank,
+      (
+        SELECT d.id
+        FROM devices AS d
+        WHERE
+          d.span_id = m.span_id
+          AND (d.device_index = coalesce(m.label_rank, m.position)
+          OR d.id = coalesce(m.label_rank, m.position)
+          OR d.position = m.position)
+        ORDER BY
+          d.device_index = coalesce(m.label_rank, m.position) DESC,
+          d.id = coalesce(m.label_rank, m.position) DESC
+        LIMIT 1
+      ) AS ugpu
+    FROM members AS m
+  ),
+  collectives AS (
+    SELECT span_id, ugpu, sum(total) AS total
+    FROM org_pytorch_kernels
+    WHERE
+      is_collective
+    GROUP BY
+      span_id,
+      ugpu
+  )
+SELECT
+  m.span_id,
+  m.rank,
+  m.label_rank IS NOT NULL AS rank_recorded,
+  m.upid,
+  m.pid,
+  coalesce(c.operator_calls, 0) AS operator_calls,
+  coalesce(c.step_count, 0) AS step_count,
+  coalesce(c.step_time, 0) AS step_time,
+  coalesce(c.cpu_start, m.ts) AS active_start,
+  coalesce(c.cpu_end, m.ts + m.dur) AS active_end,
+  m.ugpu,
+  d.device_index,
+  coalesce(d.kernel_count, 0) AS kernel_count,
+  coalesce(d.kernel_time, 0) AS kernel_time,
+  coalesce(d.kernel_time, 0) - coalesce(k.total, 0) AS compute_kernel_time,
+  coalesce(k.total, 0) AS collective_kernel_time,
+  coalesce(d.busy_time, 0) AS busy_time
+FROM matched AS m
+LEFT JOIN org_pytorch_rank_cpu_stats AS c USING (span_id, upid)
+LEFT JOIN devices AS d ON d.span_id = m.span_id AND d.id = m.ugpu
+LEFT JOIN collectives AS k ON k.span_id = m.span_id AND k.ugpu = m.ugpu
+ORDER BY
+  m.span_id,
+  m.rank,
+  m.position;
 
 -- Per-rank step and phase (forward/backward/optimizer) annotations.
 CREATE PERFETTO TABLE org_pytorch_rank_step_spans(
