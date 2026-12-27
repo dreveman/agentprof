@@ -24,10 +24,16 @@
       {
         "id": "dev.agentprof.Views",
         "state": {
+          "agentprof.layout.route": "/agentprof/inference/steps",
           "agentprof.overview.profile": 7,
-          "agentprof.overview.span": 8,
           "agentprof.overview.response": 17273,
-          "agentprof.layout.route": "/agentprof/inference/steps"
+          "agentprof.overview.span": 8,
+          "agentprof.profile.turns.open": [
+            2
+          ],
+          "agentprof.profile.turns.responses": [
+            17273
+          ]
         }
       }
     ],

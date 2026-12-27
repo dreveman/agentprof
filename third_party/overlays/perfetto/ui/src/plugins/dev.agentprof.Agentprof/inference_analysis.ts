@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import m from 'mithril';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
+import {viewState, type ViewState} from '../../core/embedder/agentprof_view_state';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {Card} from '../../widgets/card';
-import {inferenceStep, stepMode} from './inference_view';
+import {inferenceStep, pageOffset, stepMode} from './inference_view';
 import {stageName} from './stage_table';
 import {inferenceWindowQuery, INFERENCE_PAGE_SIZE} from './overview_queries';
 
@@ -25,10 +26,11 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
   private rows?: Row[];
   private failed = false;
   private disposed = false;
-  private offset = 0;
-  private readonly expanded = new Set<number>();
+  private state!: ViewState;
 
   oninit({attrs}: m.CVnode<Attrs>) {
+    this.state = viewState(attrs.host, 'agentprof.profile.inference')
+      .part(attrs.spanId).part(attrs.messageId ?? 'all');
     void this.load(attrs);
   }
 
@@ -85,13 +87,16 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
           m('span.ap-muted', label),
           m('.ap-cellbar__track', m('.ap-cellbar__fill', {style: {width: `${pct}%`}}))));
     };
-    const end = Math.min(this.offset + INFERENCE_PAGE_SIZE, items.length);
+    const offset = pageOffset(this.state);
+    // A saved page can be past the last step.
+    const first = offset.get() < items.length ? offset.get() : 0;
+    const end = Math.min(first + INFERENCE_PAGE_SIZE, items.length);
     return m(Card, {className: 'ap-card ap-engine-analysis'},
       m('.ap-card-header', m('h2', title),
         steps ? m('label.ap-selector', 'Response ', m('select', {
           value: String(messageId ?? ''),
           onchange: (event: Event) => {
-            this.offset = 0;
+            offset.set(0);
             const value = (event.target as HTMLSelectElement).value;
             selectSteps?.(value ? Number(value) : undefined);
           },
@@ -112,12 +117,12 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
             [...phases.keys()].map(phase => durationCell(phase, group.get(phase)))))),
         )),
         work.size > 0 && m('p.ap-muted', 'Each percentage is a share of the column’s summed kernel durations, not elapsed time. A dash means no timing was recorded.'),
-        steps && m('.ap-turns', items.slice(this.offset, end).map(row =>
-          inferenceStep(row, this.expanded, {host, read, select: id => host.open({id})}))),
+        steps && m('.ap-turns', items.slice(first, end).map(row =>
+          inferenceStep(row, {host, read, state: this.state, select: id => host.open({id})}))),
         steps && items.length > INFERENCE_PAGE_SIZE && m('.ap-inference-counts',
-          m(Button, {label: 'Previous', disabled: !this.offset, onclick: () => {this.offset -= INFERENCE_PAGE_SIZE;}}),
-          `${this.offset + 1}–${end} of ${items.length}`,
-          m(Button, {label: 'Next', disabled: end >= items.length, onclick: () => {this.offset += INFERENCE_PAGE_SIZE;}})),
+          m(Button, {label: 'Previous', disabled: !first, onclick: () => offset.set(first - INFERENCE_PAGE_SIZE)}),
+          `${first + 1}–${end} of ${items.length}`,
+          m(Button, {label: 'Next', disabled: end >= items.length, onclick: () => offset.set(first + INFERENCE_PAGE_SIZE)})),
       ],
     );
   }

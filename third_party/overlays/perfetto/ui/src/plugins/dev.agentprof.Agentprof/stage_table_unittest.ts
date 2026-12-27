@@ -4,6 +4,7 @@ import m from 'mithril';
 import {expect, test} from 'vitest';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import type {SqlValue} from '../../trace_processor/query_result';
+import {viewState} from '../../core/embedder/agentprof_view_state';
 import {StageTable} from './stage_table';
 
 type Row = Record<string, SqlValue>;
@@ -11,7 +12,8 @@ const host = {live: true} as ViewHost;
 
 function mount(rows: Row[]) {
   const root = document.createElement('div');
-  const draw = () => m.render(root, m(StageTable, {host, rows}));
+  const state = viewState(host, 'stages');
+  const draw = () => m.render(root, m(StageTable, {host, rows, state}));
   draw();
   return {
     root,

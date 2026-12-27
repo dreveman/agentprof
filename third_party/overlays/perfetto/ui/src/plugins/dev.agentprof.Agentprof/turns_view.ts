@@ -5,12 +5,14 @@ import {spanAcceleratorPresentation} from "../org.pytorch.PyTorchProfiler/views"
 import {disclosureRow, disclosureToggle, keepDisclosureKeysLocal} from "../../core/embedder/agentprof_disclosure";
 import {Button, ButtonVariant} from "../../widgets/button";
 import {eventLinkIcon, eventLinkTitle, type ViewHost} from "../../core/embedder/agentprof_view_host";
+import {isId, viewState, type ViewState} from "../../core/embedder/agentprof_view_state";
 import type {SqlValue} from "../../trace_processor/query_result";
 import type {QueryState} from "./overview_loader";
 import {toolDescription} from "./tool_description";
 import {modelDisplayName} from "./model_display";
 import {intervalPosition, nanoseconds, turnDuration} from "./turns_timeline";
 import {InferenceView} from "./inference_view";
+import {TURN_PAGE_SIZE} from "./overview_queries";
 import "./turns_view.scss";
 
 type Row = Record<string, SqlValue>;
@@ -21,7 +23,7 @@ export interface TurnSource {
   readonly turnPageError?: string;
   openTurn(id: number): unknown;
   retryTurn(id: number): void;
-  moreTurns(): void;
+  moreTurns(): unknown;
 }
 interface Attrs {
   host: ViewHost;
@@ -75,11 +77,20 @@ function renderTurnSystemSummary(sys: Row | undefined): m.Children {
   return m(".ap-turn-system", m("strong", "System: "), parts.join(" · "));
 }
 
+const turnsState = (host: ViewHost) => viewState(host, "agentprof.profile.turns");
+
+/** How many turns were loaded. Open turns can be on any page. */
+export const loadedTurns = (host: ViewHost) =>
+  turnsState(host).value("loaded", isId, TURN_PAGE_SIZE);
+
 export class TurnsView implements m.ClassComponent<Attrs> {
-  private readonly expanded = new Set<number>();
-  private readonly expandedResponses = new Set<number>();
+  private state!: ViewState;
+
+  private get expanded() {return this.state.ids("open");}
+  private get expandedResponses() {return this.state.ids("responses");}
 
   oninit({attrs}: m.CVnode<Attrs>) {
+    this.state = turnsState(attrs.host);
     for (const id of attrs.open ?? []) this.expanded.add(id);
   }
 
@@ -145,10 +156,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
         other > 0 && `${other} other`,
       ].filter(Boolean).join(" · ");
       const open = expandable && this.expandedResponses.has(responseId);
-      const toggle = () => {
-        if (open) this.expandedResponses.delete(responseId);
-        else this.expandedResponses.add(responseId);
-      };
+      const toggle = () => this.expandedResponses.toggle(responseId);
       const tool = kind === "tool-execution";
       const duration = nanoseconds(event.measured_ns);
       const label = model
@@ -293,7 +301,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
           "The steps of this response are not included in this report.",
         ),
         open && inference && read && m(InferenceView, {
-          target: {messageId: responseId}, read, host,
+          target: {messageId: responseId}, read, host, state: this.state.part(responseId),
           explore: event.inference_span_ids == null || !exploreInference ? undefined :
             () => exploreInference(Number(text(event.inference_span_ids).split(',')[0]), responseId),
           select: (sliceId: number) => this.select(host, sliceId),
@@ -358,6 +366,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
 
   view({attrs}: m.CVnode<Attrs>) {
     const {rows, loader, clockAligned, host} = attrs;
+    if (host.live) loadedTurns(host).set(Math.max(rows.length, TURN_PAGE_SIZE));
     return m(
       ".ap-turns",
       {onkeydown: keepDisclosureKeysLocal},
@@ -365,11 +374,8 @@ export class TurnsView implements m.ClassComponent<Attrs> {
         const id = number(row.prompt_id);
         const open = this.expanded.has(id);
         const toggle = () => {
-          if (this.expanded.has(id)) this.expanded.delete(id);
-          else {
-            this.expanded.add(id);
-            loader.openTurn(id);
-          }
+          this.expanded.toggle(id);
+          if (!open) loader.openTurn(id);
         };
         const session = text(row.session);
         const sessionLabel = session.replace(

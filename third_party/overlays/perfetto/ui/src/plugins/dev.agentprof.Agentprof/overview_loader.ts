@@ -127,15 +127,15 @@ export class OverviewLoader<Row> {
     this.openTurn(id);
   }
 
-  moreTurns() {
+  moreTurns(): Promise<void> | undefined {
     const rows = this.data.turns?.rows;
-    if (this.disposed || this.loadingMoreTurns || !rows || !this.turnQueries) return;
+    if (this.disposed || this.loadingMoreTurns || !rows || !this.turnQueries) return undefined;
     const query = this.turnQueries;
     const generation = this.turnGeneration;
     this.loadingMoreTurns = true;
     this.turnPageError = undefined;
     this.changed();
-    void Promise.resolve()
+    return Promise.resolve()
       .then(() => this.current(generation) ? query.page(rows.length) : [])
       .then((next) => {if (this.current(generation)) this.data.turns = {rows: [...rows, ...next]};})
       .catch((error) => {if (this.current(generation)) this.turnPageError = String(error);})

@@ -2,6 +2,7 @@
 import m from 'mithril';
 import {disclosureLabel, disclosureRow} from '../../core/embedder/agentprof_disclosure';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
+import {isFlag, type ViewState} from '../../core/embedder/agentprof_view_state';
 import {Button} from '../../widgets/button';
 import {Duration, Time} from '../../base/time';
 import type {SqlValue} from '../../trace_processor/query_result';
@@ -11,6 +12,8 @@ import {
 
 type Row = Record<string, SqlValue>;
 interface Attrs {host: ViewHost; rows: Row[]}
+interface StageAttrs extends Attrs {state: ViewState}
+interface NodeAttrs {rows: Row[]; state: ViewState}
 const labels = new Map(Object.entries({
   attention: 'Attention', dense_ffn: 'Dense FFN', lm_head: 'LM head', sampling: 'Sampling',
   embedding: 'Embedding', expert_ffn: 'Expert FFN', moe_routing: 'MoE routing', moe_finalize: 'MoE finalize',
@@ -76,13 +79,12 @@ class StepKernels implements m.ClassComponent<Attrs> {
 const NODE_LIMIT = 10;
 
 // Kernel nodes of a graph definition. They have no timings to aggregate.
-class GraphNodes implements m.ClassComponent<{rows: Row[]}> {
-  private showAll = false;
-
-  view({attrs: {rows}}: m.CVnode<{rows: Row[]}>) {
+class GraphNodes implements m.ClassComponent<NodeAttrs> {
+  view({attrs: {rows, state}}: m.CVnode<NodeAttrs>) {
+    const showAll = state.value('showAll', isFlag, false);
     const hasLayer = rows.some(row => row.layer_id != null);
     const sorted = [...rows].sort((a, b) => Number(a.idx ?? 0) - Number(b.idx ?? 0));
-    const visible = this.showAll ? sorted : sorted.slice(0, NODE_LIMIT);
+    const visible = showAll.get() ? sorted : sorted.slice(0, NODE_LIMIT);
     return m('.pf-pytorch-workload-table-wrap',
       m('p.ap-muted', 'Kernel nodes in the graph definition. Capture indices are not CUDA node IDs; this recording cannot link them to timed launches.'),
       m('table.pf-pytorch-session-table.pf-pytorch-session-table--subagents',
@@ -93,8 +95,8 @@ class GraphNodes implements m.ClassComponent<{rows: Row[]}> {
           m('td', String(row.idx ?? '—')), m('td', String(row.gpu_idx ?? '—'))))),
       ),
       rows.length > NODE_LIMIT && m('.pf-pytorch-function__more', m(Button, {
-        label: this.showAll ? `Show first ${NODE_LIMIT} nodes` : `Show all ${rows.length.toLocaleString()} nodes`,
-        onclick: () => {this.showAll = !this.showAll;},
+        label: showAll.get() ? `Show first ${NODE_LIMIT} nodes` : `Show all ${rows.length.toLocaleString()} nodes`,
+        onclick: () => {showAll.set(!showAll.get());},
       })),
     );
   }
@@ -118,10 +120,8 @@ function nameFor(column: string, key: string) {
   return key || 'No operation label';
 }
 
-export class StageTable implements m.ClassComponent<Attrs> {
-  private readonly expanded = new Set<string>();
-
-  private table(host: ViewHost, rows: Row[], graph: string, level = 0, path: string[] = []): m.Children {
+export class StageTable implements m.ClassComponent<StageAttrs> {
+  private table({host, state}: StageAttrs, rows: Row[], graph: string, level = 0, path: string[] = []): m.Children {
     // Skip unrecorded dimensions rather than inventing intermediate stages.
     while (level < dimensions.length) {
       const column = dimensions[level]!;
@@ -130,8 +130,9 @@ export class StageTable implements m.ClassComponent<Attrs> {
     }
     const column = dimensions[level];
     if (!column) {
-      return graph ? m(GraphNodes, {rows}) : m(StepKernels, {host, rows});
+      return graph ? m(GraphNodes, {rows, state: state.part(JSON.stringify([graph, ...path]))}) : m(StepKernels, {host, rows});
     }
+    const expanded = state.names('open');
     const measure = graph ? 'kernels' : 'gpu_ns';
     const total = sum(rows, measure) ?? 0n;
     const groups = Array.from(group(rows, column), ([key, items]) => ({
@@ -148,11 +149,8 @@ export class StageTable implements m.ClassComponent<Attrs> {
           const id = JSON.stringify([graph, ...next]);
           const expandable = items.some(row => row.idx != null || row.gpu_ns != null ||
             dimensions.slice(level + 1).some(d => row[d] != null));
-          const open = this.expanded.has(id);
-          const toggle = () => {
-            if (open) this.expanded.delete(id);
-            else this.expanded.add(id);
-          };
+          const open = expanded.has(id);
+          const toggle = () => expanded.toggle(id);
           const cpu = sum(items, 'cpu_ns');
           return m.fragment({key: id}, [
             m('tr.pf-pytorch-session-row.ap-stage-line', {
@@ -168,14 +166,15 @@ export class StageTable implements m.ClassComponent<Attrs> {
             m('td', String(sum(items, 'kernels') ?? 0n)),
             ),
             open && m('tr.pf-pytorch-session-expanded', m('td', {colspan: graph ? 3 : 5},
-              this.table(host, items, graph, level + 1, next))),
+              this.table({host, state, rows}, items, graph, level + 1, next))),
           ]);
         })),
       ),
     );
   }
 
-  view({attrs: {host, rows}}: m.CVnode<Attrs>) {
+  view({attrs}: m.CVnode<StageAttrs>) {
+    const {rows} = attrs;
     const groups = group(rows, 'graph_key');
     const measured = groups.get('') ?? [];
     const replay = sum(measured.filter(r => Number(r.replay) === 1), 'kernels');
@@ -192,11 +191,11 @@ export class StageTable implements m.ClassComponent<Attrs> {
           'GPU durations may overlap. CPU annotations count nested work once.'),
         replay !== undefined && replay > 0n && m('p.ap-muted', `${replay} of ${sum(measured, 'kernels')} linked kernels ran in graph replays. `,
           'The trace records their durations but does not link CUDA node IDs to stage labels. Expand Unattributed to inspect them.'),
-        this.table(host, measured, '')),
+        this.table(attrs, measured, '')),
       Array.from(groups, ([key, nodes]) => m('.ap-stage-section.ap-stage-graph',
         m('strong', {title: key}, `Graph definition · ${sum(nodes, 'kernels')} kernel nodes`),
         m('p.ap-muted', 'These are node counts, not timings. Expand stages to inspect operations and captured kernel nodes.'),
-        this.table(host, nodes, key))),
+        this.table(attrs, nodes, key))),
     ];
   }
 }

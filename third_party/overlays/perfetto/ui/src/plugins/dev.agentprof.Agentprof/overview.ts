@@ -8,7 +8,7 @@ import {Tabs} from '../../widgets/tabs';
 import {Icon} from '../../widgets/icon';
 import {renderProfileLoadProgress, renderProfileLoadTimings, type ProfileLoadStep} from '../org.pytorch.PyTorchProfiler/profile_load_progress';
 import {isIPhone} from '../../core/embedder/agentprof_open_trace';
-import {isId, isOneOf, viewState} from '../../core/embedder/agentprof_view_state';
+import {isFlag, isId, isOneOf, viewState} from '../../core/embedder/agentprof_view_state';
 import {Menu, MenuItem} from '../../widgets/menu';
 import {Popup, PopupPosition} from '../../widgets/popup';
 import {
@@ -49,7 +49,7 @@ import {harnessIcons, profileDisplayLabel, sessionLabels} from './profile_cells'
 import {duration, number, value, type Row} from './profile_format';
 import {ProfileViews, type ProfileData} from './profile_views';
 import {addInference} from './turn_inference';
-import {TurnsView} from './turns_view';
+import {loadedTurns, TurnsView} from './turns_view';
 import {InferenceAnalysis} from './inference_analysis';
 import './overview.scss';
 
@@ -112,6 +112,7 @@ function savedSelection(trace: Trace) {
     // The profiling window and the model response in the Inference tab.
     span: state.optional('span', isId),
     response: state.optional('response', isId),
+    timings: state.value('timings', isFlag, false),
   };
 }
 
@@ -303,6 +304,14 @@ export class Overview implements m.ClassComponent<Attrs> {
         // Bound queued work so a profile switch doesn't monopolize the engine.
         for (let i = 0; current() && i < rows.length; i += 16) {
           await Promise.all(rows.slice(i, i + 16).map(row => loader.openTurn(number(row.prompt_id))));
+        }
+        // Turns that were loaded when the UI state was saved.
+        const wanted = Math.min(loadedTurns(traceHost(this.trace!)).get(), number(rows[0]?.total_turns));
+        for (let loaded = rows.length; current() && loaded < wanted;) {
+          await loader.moreTurns();
+          const now = loader.data.turns?.rows?.length ?? 0;
+          if (now <= loaded) break;
+          loaded = now;
         }
       });
       if (profileId !== undefined) {
@@ -886,7 +895,10 @@ export class Overview implements m.ClassComponent<Attrs> {
       // Keep a single component mounted across profiler tabs so links between
       // functions, operators and kernels retain the selected span and focus.
       profilerActive && this.renderInference(trace, linked, inferenceSection),
-      this.loadSteps.length > 0 && m('details.ap-profile-load-timings',
+      this.loadSteps.length > 0 && m('details.ap-profile-load-timings', {
+        open: this.saved.timings.get(),
+        ontoggle: (event: Event) => this.saved.timings.set((event.target as HTMLDetailsElement).open),
+      },
         m('summary', 'Profile load timings'),
         renderProfileLoadTimings({steps: this.loadSteps, totalLoadMs: this.totalLoadMs, className: 'ap-card'})),
       ],

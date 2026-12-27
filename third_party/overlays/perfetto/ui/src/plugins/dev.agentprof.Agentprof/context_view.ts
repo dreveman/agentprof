@@ -4,6 +4,7 @@ import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_dis
 import {Button, ButtonVariant} from '../../widgets/button';
 import {Card} from '../../widgets/card';
 import {eventLinkIcon, eventLinkTitle, type ViewHost} from '../../core/embedder/agentprof_view_host';
+import {isFlag, isId, isOneOf, viewState} from '../../core/embedder/agentprof_view_state';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {deltaInfo, type DeltaKind, type DeltaMode, type MetricPolarity} from './baseline';
 
@@ -215,30 +216,44 @@ export function contextSummary(
   );
 }
 
+function savedContext(host: ViewHost) {
+  const state = viewState(host, 'agentprof.profile.context');
+  return {
+    session: state.optional('session', isId),
+    sample: state.optional('sample', isId),
+    allChanges: state.value('allChanges', isFlag, false),
+    category: state.value('category', isOneOf('', ...Object.keys(CATEGORIES)), ''),
+    selectedOnly: state.value('selectedOnly', isFlag, false),
+    sort: state.value('sort', isOneOf('size', 'time'), 'size'),
+    items: state.names('items'),
+  };
+}
+
 export class ContextView implements m.ClassComponent<Attrs> {
-  private capture?: number;
-  private selected?: number;
-  private allChanges = false;
-  private category = '';
-  private selectedOnly = false;
-  private sort = 'size';
-  private readonly expanded = new Set<string>();
+  private saved!: ReturnType<typeof savedContext>;
+
+  oninit({attrs}: m.CVnode<Attrs>) {
+    this.saved = savedContext(attrs.host);
+  }
 
   view({attrs}: m.CVnode<Attrs>): m.Children {
+    const {saved} = this;
+    const allChanges = saved.allChanges.get(), category = saved.category.get();
+    const selectedOnly = saved.selectedOnly.get(), sort = saved.sort.get();
     const {host, latest = [], snapshots, changes, history, compactions, detailed, baseline, deltaMode = 'both'} = attrs;
     const sessions = new Map<number, Row>();
     for (const row of [...latest, ...history, ...snapshots]) sessions.set(n(row.capture_id), row);
     if (!sessions.size) return m('p.ap-muted', 'Context usage was not recorded.');
-    if (this.capture === undefined || !sessions.has(this.capture)) {
+    let capture = saved.session.get();
+    if (capture === undefined || !sessions.has(capture)) {
       const primary = [...sessions.values()].find(r => n(r.capture_id) === n(r.root_capture_id));
-      this.capture = primary ? n(primary.capture_id) : undefined;
-      this.capture ??= sessions.keys().next().value;
+      capture = primary ? n(primary.capture_id) : sessions.keys().next().value;
     }
-    const retained = snapshots.filter(s => n(s.capture_id) === this.capture);
-    const samples = retained.length ? retained : latest.filter(s => n(s.capture_id) === this.capture);
-    const totals = history.filter(s => n(s.capture_id) === this.capture);
-    const compact = compactions.filter(s => n(s.capture_id) === this.capture);
-    const selected = samples.find(s => n(s.event_id) === this.selected) ?? samples.at(-1);
+    const retained = snapshots.filter(s => n(s.capture_id) === capture);
+    const samples = retained.length ? retained : latest.filter(s => n(s.capture_id) === capture);
+    const totals = history.filter(s => n(s.capture_id) === capture);
+    const compact = compactions.filter(s => n(s.capture_id) === capture);
+    const selected = samples.find(s => n(s.event_id) === saved.sample.get()) ?? samples.at(-1);
     const points = samples.length ? samples : totals;
     const allCur = [...points, ...totals];
     const start = allCur.length ? Math.min(...allCur.map(s => n(s.ts))) : 0;
@@ -298,10 +313,10 @@ export class ContextView implements m.ClassComponent<Attrs> {
     const maxCategoryTokens = comparedCategories.length
       ? Math.max(1, ...comparedCategories.map(([, cur, base]) => Math.max(cur, base)))
       : 1;
-    const additions = changes.filter(c => n(c.capture_id) === this.capture &&
-      (!this.category || c.category === this.category) && (!this.selectedOnly || n(c.snapshot_id) === n(selected?.event_id)) &&
-      (this.allChanges || (!n(c.baseline) && n(c.delta_tokens) > 0)))
-      .sort((a, b) => this.sort === 'time' ? n(a.ts) - n(b.ts) : Math.abs(n(b.delta_tokens)) - Math.abs(n(a.delta_tokens)))
+    const additions = changes.filter(c => n(c.capture_id) === capture &&
+      (!category || c.category === category) && (!selectedOnly || n(c.snapshot_id) === n(selected?.event_id)) &&
+      (allChanges || (!n(c.baseline) && n(c.delta_tokens) > 0)))
+      .sort((a, b) => sort === 'time' ? n(a.ts) - n(b.ts) : Math.abs(n(b.delta_tokens)) - Math.abs(n(a.delta_tokens)))
       .slice(0, detailed ? 100 : 5);
     const quality = selected?.basis === 'native-summary' ? 'Harness estimates' : selected?.basis === 'native-bytes/4' ? 'Request text estimates (bytes ÷ 4)' : 'Text estimates (characters ÷ 4)';
     const transcript = selected?.stage === 'transcript-observed';
@@ -359,18 +374,19 @@ export class ContextView implements m.ClassComponent<Attrs> {
       compareCards,
       m('.ap-context-controls',
         m('label', 'Session ', m('select', {
-          value: String(this.capture),
+          value: String(capture),
           'aria-label': 'Context session',
           onupdate: ({dom}) => {
             const el = dom as HTMLSelectElement;
-            if (this.capture !== undefined && el.value !== String(this.capture)) {
-              el.value = String(this.capture);
+            if (capture !== undefined && el.value !== String(capture)) {
+              el.value = String(capture);
             }
           },
           onchange: (e: Event) => {
-            this.capture = Number((e.target as HTMLSelectElement).value); this.selected = undefined;
+            saved.session.set(Number((e.target as HTMLSelectElement).value));
+            saved.sample.set(undefined);
           },
-        }, [...sessions.entries()].map(([id, s]) => m('option', {value: String(id), selected: id === this.capture},
+        }, [...sessions.entries()].map(([id, s]) => m('option', {value: String(id), selected: id === capture},
           `${s.harness ? `${s.harness} · ` : ''}${String(s.session).slice(0, 20)}${String(s.session).length > 20 ? '…' : ''}${n(s.root_capture_id) !== id ? ' · subagent' : ''}`)))),
         selected && m('span.ap-muted', `${quality} · ${selected.coverage === 'complete' ? 'Complete' : 'Partial attribution'}`)),
       !retained.length && samples.length > 0 && m('p.ap-muted', 'Only the latest sample is shown for this session; older detail is outside the bounded overview.'),
@@ -397,9 +413,9 @@ export class ContextView implements m.ClassComponent<Attrs> {
             c.after_tokens !== null && c.after_tokens !== undefined
               ? `Compaction: ${format(c.before_tokens)} → ${format(c.after_tokens)} tokens (${format(c.reclaimed_tokens)} reclaimed)`
               : 'Compaction'))),
-        samples.map(s => m('g', {onclick: () => {this.selected = n(s.event_id);}, role: 'button', tabindex: 0,
+        samples.map(s => m('g', {onclick: () => {saved.sample.set(n(s.event_id));}, role: 'button', tabindex: 0,
           'aria-label': `Inspect context at ${((n(s.ts) - start) / 1e9).toFixed(2)} seconds`,
-          onkeydown: (e: KeyboardEvent) => {if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); this.selected = n(s.event_id);}}},
+          onkeydown: (e: KeyboardEvent) => {if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); saved.sample.set(n(s.event_id));}}},
           m('circle', {cx: x(s.ts), cy: y(n(s.estimated_tokens)), r: selected === s ? 5 : 3, fill: 'currentColor'}),
           m('circle', {cx: x(s.ts), cy: y(n(s.estimated_tokens)), r: 12, fill: 'transparent'},
             m('title', `${format(s.estimated_tokens)} estimated tokens · ${((n(s.ts) - start) / 1e9).toFixed(2)} s`)))),
@@ -444,23 +460,23 @@ export class ContextView implements m.ClassComponent<Attrs> {
             m('strong', format(amount)), m('span.ap-muted', limit ? `${(amount / limit * 100).toFixed(1)}%` : '')))),
         n(selected.omitted_changes) > 0 && m('p.ap-muted', `${format(selected.omitted_changes)} smaller item changes omitted; category totals include them.`),
       ],
-      m('.ap-context-heading', m('h3', this.allChanges ? 'Recorded changes' : 'Largest additions'), detailed &&
-        m('label', m('input', {type: 'checkbox', checked: this.allChanges, onchange: (e: Event) => {
-          this.allChanges = (e.target as HTMLInputElement).checked;
+      m('.ap-context-heading', m('h3', allChanges ? 'Recorded changes' : 'Largest additions'), detailed &&
+        m('label', m('input', {type: 'checkbox', checked: allChanges, onchange: (e: Event) => {
+          saved.allChanges.set((e.target as HTMLInputElement).checked);
         }}), ' Include baseline and removals')),
       detailed && m('.ap-context-controls',
-        m('label', 'Category ', m('select', {value: this.category, 'aria-label': 'Context category', onchange: (e: Event) => {this.category = (e.target as HTMLSelectElement).value;}},
+        m('label', 'Category ', m('select', {value: category, 'aria-label': 'Context category', onchange: (e: Event) => {saved.category.set((e.target as HTMLSelectElement).value);}},
           m('option', {value: ''}, 'All categories'), Object.entries(CATEGORIES).map(([key, [label]]) => m('option', {value: key}, label)))),
-        m('label', 'Order ', m('select', {value: this.sort, 'aria-label': 'Context order', onchange: (e: Event) => {this.sort = (e.target as HTMLSelectElement).value;}},
+        m('label', 'Order ', m('select', {value: sort, 'aria-label': 'Context order', onchange: (e: Event) => {saved.sort.set((e.target as HTMLSelectElement).value as 'size' | 'time');}},
           m('option', {value: 'size'}, 'Largest change'), m('option', {value: 'time'}, 'Time'))),
-        m('label', m('input', {type: 'checkbox', checked: this.selectedOnly, onchange: (e: Event) => {this.selectedOnly = (e.target as HTMLInputElement).checked;}}), ' Selected observation only')),
+        m('label', m('input', {type: 'checkbox', checked: selectedOnly, onchange: (e: Event) => {saved.selectedOnly.set((e.target as HTMLInputElement).checked);}}), ' Selected observation only')),
       !additions.length ? m('p.ap-muted',
         'No attributed additions in the retained 500 largest changes for this selection. Older or smaller changes may exist in the ' +
           (host.live ? 'timeline.' : 'trace.')) :
         m('table.ap-context-table', m('thead', m('tr', (detailed ? ['Source', 'Category', 'Estimated change', 'Estimated context', 'Time'] : ['Source', 'Category', 'Estimated change', 'Time']).map(t => m('th', t)))),
           m('tbody', additions.map(c => {
-            const key = `${c.snapshot_id}:${c.item_id}`, expanded = this.expanded.has(key);
-            const toggle = () => {expanded ? this.expanded.delete(key) : this.expanded.add(key);};
+            const key = `${c.snapshot_id}:${c.item_id}`, expanded = saved.items.has(key);
+            const toggle = () => saved.items.toggle(key);
             const label = String(c.tool ?? c.label ?? 'Context item');
             return [m('tr', {...disclosureRow(expanded, toggle),
               className: expanded ? 'ap-context-row--expanded' : undefined},

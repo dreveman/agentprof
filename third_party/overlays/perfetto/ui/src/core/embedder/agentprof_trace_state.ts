@@ -17,7 +17,9 @@ export function saveViewsWithTrace(trace: Trace): void {
     read: (key) => storage.get()[key],
     write: (key, value) => {
       const {[key]: _, ...others} = storage.get();
-      storage.set(value === undefined ? others : {...others, [key]: value});
+      const values = value === undefined ? others : {...others, [key]: value};
+      // Sorted, so that the same state always gives the same file.
+      storage.set(Object.fromEntries(Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1))));
     },
     keys: () => Object.keys(storage.get()),
   });

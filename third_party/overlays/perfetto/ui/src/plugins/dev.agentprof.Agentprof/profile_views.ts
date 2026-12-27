@@ -4,6 +4,7 @@
 import m from 'mithril';
 import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
 import {eventLinkIcon, eventLinkTitle, type ViewHost} from '../../core/embedder/agentprof_view_host';
+import {viewState} from '../../core/embedder/agentprof_view_state';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {Card} from '../../widgets/card';
@@ -44,6 +45,11 @@ export interface ProfileActions {
 
 type SortDirection = 'asc' | 'desc';
 interface TableSortState {column: string; direction: SortDirection;}
+
+const isTableSort = (value: unknown): value is TableSortState => {
+  const {column, direction} = (value ?? {}) as Partial<TableSortState>;
+  return typeof column === 'string' && (direction === 'asc' || direction === 'desc');
+};
 
 /** Comparable form of a cell value: nulls sort last in either direction,
  * numbers compare numerically, everything else compares as text. */
@@ -112,17 +118,30 @@ const DELTA_POLARITIES: Record<string, MetricPolarity> = {
   peak_model_responses: 'neutral',
 };
 
+/** Everything about one profile that UI state files keep. The names of other
+ * views of a profile start with this, so they are reset together. */
+export const PROFILE_STATE = 'agentprof.profile';
+
 export class ProfileViews {
   private scope: ProfileScope = {data: {}, deltaMode: 'both'};
-  private readonly expandedSessions = new Set<number>();
-  private readonly expandedScripts = new Set<number>();
-  private readonly tableSorts = new Map<string, TableSortState>();
-  private readonly showAllTables = new Set<string>();
+  private readonly state;
+  private readonly expandedSessions;
+  private readonly expandedScripts;
+  private readonly showAllTables;
 
   constructor(
     private readonly host: ViewHost,
     private readonly actions: ProfileActions = {},
-  ) {}
+  ) {
+    this.state = viewState(host, PROFILE_STATE);
+    this.expandedSessions = this.state.ids('sessions');
+    this.expandedScripts = this.state.ids('scripts');
+    this.showAllTables = this.state.names('showAll');
+  }
+
+  private tableSort(id: string) {
+    return this.state.part('sort').optional(id, isTableSort);
+  }
 
   /** Selects what the cards draw from now on. Sorting and open rows are kept. */
   show(scope: ProfileScope): void {
@@ -131,10 +150,7 @@ export class ProfileViews {
 
   /** Closes all rows and forgets sorting, for example for another profile. */
   reset(): void {
-    this.expandedSessions.clear();
-    this.expandedScripts.clear();
-    this.tableSorts.clear();
-    this.showAllTables.clear();
+    this.state.clear();
   }
 
   private facts() {
@@ -651,9 +667,9 @@ export class ProfileViews {
    * a new column sorts text ascending and numbers descending. No state means
    * the query order. */
   private toggleTableSort(id: string, column: string, rows: Row[]): void {
-    const current = this.tableSorts.get(id);
+    const current = this.tableSort(id).get();
     if (current?.column === column) {
-      this.tableSorts.set(id, {column, direction: current.direction === 'desc' ? 'asc' : 'desc'});
+      this.tableSort(id).set({column, direction: current.direction === 'desc' ? 'asc' : 'desc'});
       return;
     }
     const numeric = rows.some(row => {
@@ -663,11 +679,11 @@ export class ProfileViews {
       const v = tableSortText(row, column);
       return typeof v === 'string' && v !== '';
     });
-    this.tableSorts.set(id, {column, direction: numeric ? 'desc' : 'asc'});
+    this.tableSort(id).set({column, direction: numeric ? 'desc' : 'asc'});
   }
 
   private sortedTableRows(rows: Row[], id: string): Row[] {
-    const state = this.tableSorts.get(id);
+    const state = this.tableSort(id).get();
     if (state === undefined) return rows;
     const dir = state.direction === 'asc' ? 1 : -1;
     return rows.map((row, index) => ({row, index}))
@@ -676,7 +692,7 @@ export class ProfileViews {
   }
 
   private sortableHeader(id: string, key: string, label: string, rows: Row[], title?: string, className?: string): m.Children {
-    const state = this.tableSorts.get(id);
+    const state = this.tableSort(id).get();
     const active = state?.column === key;
     return m('th.ap-sortable', {
       className: [className, active ? 'ap-sortable--active' : undefined].filter(Boolean).join(' ') || undefined,
@@ -699,7 +715,7 @@ export class ProfileViews {
       label: showingAll ? `Show top ${limit} ${noun}` : `Show all ${total} ${noun}`,
       variant: ButtonVariant.Minimal,
       onclick: () => {
-        if (showingAll) this.showAllTables.delete(id); else this.showAllTables.add(id);
+        this.showAllTables.toggle(id);
       },
     }));
   }
@@ -757,7 +773,7 @@ export class ProfileViews {
       m('tbody', visible.map(row => {
         const id = number(row.id);
         const expanded = this.expandedScripts.has(id);
-        const toggle = () => expanded ? this.expandedScripts.delete(id) : this.expandedScripts.add(id);
+        const toggle = () => this.expandedScripts.toggle(id);
         const canExpand = number(row.calls) > 0;
         return [m('tr.ap-script-row', canExpand ? disclosureRow(expanded, toggle) : {},
           m('td', canExpand && disclosureToggle(expanded, `${expanded ? 'Collapse' : 'Expand'} script`, toggle)),
@@ -959,10 +975,7 @@ export class ProfileViews {
       m('tbody', ordered.flatMap(row => {
         const id = number(row.capture_id);
         const expanded = this.expandedSessions.has(id);
-        const toggle = () => {
-          if (this.expandedSessions.has(id)) this.expandedSessions.delete(id);
-          else this.expandedSessions.add(id);
-        };
+        const toggle = () => this.expandedSessions.toggle(id);
         const children = nested ? [] : allRows.filter(child =>
           number(child.root_capture_id) === id && number(child.capture_id) !== id);
         const isBaseline = !nested && this.isBaseline(row);

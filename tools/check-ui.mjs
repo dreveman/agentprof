@@ -1645,8 +1645,7 @@ try {
   await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 3);
   await hybridTabs.getByText('Turns', {exact: true}).click();
-  await page.getByRole('button', {name: /^Expand turn /}).first().click();
-  await model.click();
+  // The turn and the response are still open.
   await page.locator('.ap-inference-metric').filter({hasText: 'Matched by'}).getByText('Request ID', {exact: true}).waitFor();
   assert.equal(await page.locator('.ap-inference-step').count(), 3);
   const step = page.locator('.ap-inference-step').first();

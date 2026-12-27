@@ -3,6 +3,7 @@
 import m from 'mithril';
 import {expect, test, vi} from 'vitest';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
+import {isId, viewState} from '../../core/embedder/agentprof_view_state';
 import {drawView, liveHost, onlyIn, reportHost} from '../../core/embedder/agentprof_view_testing';
 import {CustomSqlCard} from './custom_tab_view';
 import type {CustomCardState} from './custom_tabs';
@@ -40,6 +41,30 @@ test('a turn shows the same in the UI and in a report', async () => {
       '[Explore inference for this response]', '[Open turn in timeline]']);
   expect(onlyIn(saved.content(), live.content())).toEqual(
     ['[Copy the event ID of model response]', '[Copy the event ID of #1]', '[Copy the event ID of CPU launch]']);
+});
+
+test('turns, responses, steps and stages open again from their saved state', async () => {
+  const {host} = liveHost();
+  const before = drawTurns(host, {read});
+  await before.openAllRows();
+  const after = drawTurns(host, {read});
+  // Each level reads its rows when it is drawn.
+  for (let i = 0; i < 4; i++) await after.redraw();
+  expect(after.root.textContent).toContain('Dense FFN');
+  expect(after.root.querySelectorAll('[aria-expanded="true"]').length)
+    .toBeGreaterThanOrEqual(5);
+  expect(after.root.querySelectorAll('.ap-turns [aria-expanded="true"]').length).toBeGreaterThan(0);
+});
+
+test('a saved page of steps that no longer exists shows the first page', async () => {
+  const {host} = liveHost();
+  viewState(host, 'agentprof.profile.turns').ids('open').add(100);
+  viewState(host, 'agentprof.profile.turns').ids('responses').add(501);
+  viewState(host, 'agentprof.profile.turns').part(501).optional('offset', isId).set(990);
+  const view = drawTurns(host, {read: async (sql) => sql.includes('OFFSET 990') ? [] : read(sql)});
+  for (let i = 0; i < 3; i++) await view.redraw();
+  expect(view.root.textContent).not.toContain('No matching SGLang request');
+  expect(view.root.textContent).toContain('Server prompt tokens');
 });
 
 test('a report can show turns open, and says when it has no inference steps', async () => {

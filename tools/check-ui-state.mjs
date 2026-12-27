@@ -149,7 +149,8 @@ try {
   // What a user sets up on the overview pages looks the same after opening the
   // state in a new browser. Comparing the pages, not the files, shows that views
   // use what was saved.
-  const openPage = async hash => {
+  // `start` is a link to an example, or the path of a trace.
+  const openPage = async start => {
     const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
     const page = await context.newPage();
     page.setDefaultTimeout(60_000);
@@ -163,7 +164,12 @@ try {
         }
       }).observe(document, {childList: true, subtree: true});
     });
-    await page.goto(`http://127.0.0.1:10000/${hash}`);
+    const isLink = start.startsWith('#');
+    await page.goto(`http://127.0.0.1:10000/${isLink ? start : ''}`);
+    if (!isLink) {
+      await page.waitForFunction(() => window.app?.plugins !== undefined);
+      await page.locator('input.trace_file').setInputFiles(resolve(start));
+    }
     await settle(page);
     return page;
   };
@@ -192,21 +198,32 @@ try {
           element.closest('details')?.open].filter(value => value != null && value !== false && value !== '').join(' | ')),
     };
   });
-  const roundTrip = async (name, hash, setUp) => {
-    const page = await openPage(hash);
+  // With tabs, compares all of them, and not only the one that is open.
+  const roundTrip = async (name, link, setUp, tabs = []) => {
+    const seenOnTabs = async page => {
+      const seen = [await seenOn(page)];
+      for (const title of tabs) {
+        await tab(page, title);
+        await settle(page);
+        seen.push(await seenOn(page));
+      }
+      return seen;
+    };
+    const page = await openPage(link);
     const start = await seenOn(page);
     await setUp(page);
     await settle(page);
-    const before = await seenOn(page);
-    assert.notDeepEqual(before, start, `${name} changes the page`);
+    const before = await seenOnTabs(page);
+    assert.notDeepEqual(before[0], start, `${name} changes the page`);
     const saved = await page.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false));
     await page.context().close();
-    const other = await openPage(`#!/?${hash.split('?')[1]}`);
+    const other = await openPage(link.replace(/^#![^?]*/, '#!/'));
     const loaded = await other.evaluate(() => window.loadScreens);
     assert.deepEqual(await other.evaluate(
       text => window.app.commands.runCommand('dev.agentprof.OpenUiState', text), saved), [], name);
     await settle(other);
-    assert.deepEqual(await seenOn(other), before, `${name} looks the same`);
+    assert.deepEqual(await seenOn(other), before.at(-1), `${name} looks the same`);
+    assert.deepEqual((await seenOnTabs(other)).slice(1), before.slice(1), `${name} looks the same on every tab`);
     assert.ok(await other.evaluate(() => window.loadScreens) - loaded <= 1, `${name} loads once`);
     assert.equal(await other.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false)), saved, name);
     await other.context().close();
@@ -214,6 +231,24 @@ try {
   };
   const button = (page, name) => page.getByRole('button', {name}).first();
   const tab = (page, name) => page.locator('.pf-tab-strip__tab-title').getByText(name, {exact: true}).first().click();
+  // Opens every row, also the ones that appear, and sorts by the last column.
+  const openEverything = async page => {
+    await page.evaluate(() => {
+      for (const table of document.querySelectorAll('.ap-page table')) [...table.querySelectorAll('th.ap-sortable')].at(-1)?.click();
+      for (const button of document.querySelectorAll('.ap-page .ap-show-all button')) button.click();
+    });
+    await settle(page);
+    for (let round = 0; round < 20; round++) {
+      const opened = await page.evaluate(() => {
+        const closed = [...document.querySelectorAll('.ap-page .ap-disclosure-toggle[aria-expanded="false"]')];
+        for (const toggle of closed) toggle.click();
+        return closed.length;
+      });
+      if (opened === 0) return;
+      await settle(page);
+    }
+    throw new Error('Rows keep appearing');
+  };
   const compareProfiles = async page => {
     await button(page, 'Set as baseline').click();
     await page.locator('.ap-profile-trigger').click();
@@ -236,6 +271,28 @@ try {
     await tab(page, 'Operators');
     await button(page, 'Open timeline').click();
   });
+
+  await roundTrip('an open turn on the second page', 'artifacts/examples/many-turns.pftrace', async page => {
+    await tab(page, 'Turns');
+    await button(page, 'Load more turns').click();
+    await page.locator('.ap-turn').nth(200).waitFor();
+    await settle(page);
+    await page.locator('.ap-turn').nth(220).locator('.ap-turn-toggle').click();
+  });
+  const everyTab = tabs => async page => {
+    for (const title of tabs) {
+      await tab(page, title);
+      await settle(page);
+      await openEverything(page);
+    }
+  };
+  for (const [example, tabs] of [
+    ['glimmer', ['Turns', 'Tools', 'Context', 'Sessions', 'Summary']],
+    ['comparison', ['Turns', 'Tools', 'Context', 'Sessions', 'Summary']],
+    ['claude', ['Tools', 'System']],
+  ]) {
+    await roundTrip(`open and sorted rows on all tabs of ${example}`, `#!/agentprof?agentprof_example=${example}`, everyTab(tabs), tabs);
+  }
 
   assert.deepEqual(errors, []);
   console.log('PASS browser: UI state files');

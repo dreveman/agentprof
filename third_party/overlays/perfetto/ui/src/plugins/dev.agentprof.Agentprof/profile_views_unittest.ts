@@ -111,6 +111,33 @@ test('a section says when it is loading, failed, or was not recorded', () => {
   expect(models({rows: []})).toContain('Not recorded in this trace.');
 });
 
+test.each(Object.keys(CARDS))('%s looks the same when it is drawn again from its saved state', async (name) => {
+  const card = name as Card;
+  const {host} = liveHost();
+  const before = draw(host, card);
+  const headers = [...before.root.querySelectorAll('.ap-sortable')].map((header) => header.textContent!.trim());
+  for (const header of headers.slice(-1)) await before.click(header);
+  await before.openAllRows();
+  expect(draw(host, card).root.innerHTML).toBe(before.root.innerHTML);
+});
+
+test('the context view keeps its session, sample and filters', async () => {
+  const {host} = liveHost();
+  const before = draw(host, 'contextCard');
+  const change = (selector: string, value: string) => {
+    const element = before.root.querySelector<HTMLSelectElement>(selector)!;
+    element.value = value;
+    element.dispatchEvent(new Event('change'));
+  };
+  change('[aria-label="Context order"]', 'time');
+  change('[aria-label="Context category"]', 'results');
+  before.root.querySelector<SVGElement>('.ap-context-chart g')!.dispatchEvent(new Event('click'));
+  await before.redraw();
+  const after = draw(host, 'contextCard');
+  expect(after.root.innerHTML).toBe(before.root.innerHTML);
+  expect(after.root.querySelector<HTMLSelectElement>('[aria-label="Context order"]')!.value).toBe('time');
+});
+
 test('sorting and open rows last until the views are reset', async () => {
   const views = new ProfileViews(reportHost());
   views.show(SCOPE);
