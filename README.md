@@ -217,10 +217,11 @@ See the [Pi extension guide](packages/pi-tracing/README.md),
 
 ## Getting started
 
-Install the tracing extension for your Pi account from the published Git repository:
+Install the tracing extension for your Pi account, together with the
+[AI skill](#ai-analysis-skills):
 
 ```bash
-pi install git:github.com/dreveman/agentprof
+pi install git:github.com/dreveman/agentprof@ai-agents
 pi --tracing
 ```
 

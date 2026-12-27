@@ -328,14 +328,14 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
         '1',
         'Install agent tracing',
         isPi
-          ? 'Install the tracing extension for your Pi account:'
+          ? 'Install the tracing extension and the analysis skill for your Pi account:'
           : isMuse
             ? 'Install the Muse Code plugin. Requires Muse Code 1.4.1 or later with plugins enabled, and Node.js 16.20.2 or later.'
             : isCodex
               ? 'Install the native Codex plugin. Requires Codex CLI 0.160.0 or later, and Node.js 16.20.2 or later.'
               : 'Install the Claude Code plugin. Requires Claude Code 2.1.289 or later with mods enabled, and Node.js 16.20.2 or later.',
         isPi
-          ? command('pi install git:github.com/dreveman/agentprof')
+          ? command('pi install git:github.com/dreveman/agentprof@ai-agents')
           : !isCodex && !isMuse
             ? m(
                 '.ap-home__commands',
