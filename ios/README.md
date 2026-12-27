@@ -58,6 +58,10 @@ xcodebuild test \
 
 - `AgentProfTests` runs unit tests, real `WKWebView` scheme/bridge tests, a live `127.0.0.1` loopback test verifying `WKContentRuleList` network blocking, and `BundledUITests` (which boots the staged AgentProf UI offline in `WKWebView`, verifies all `dev.agentprof.*` PerfettoSQL modules in WASM Trace Processor, streams a recording, and checks native bar layout and glyph rendering).
 
+CI runs these tests only when a change touches `ios/`. Changes to the UI or the SQL
+modules also end up in the app, so before a release start the **CI** workflow by hand:
+`gh workflow run ci.yml --ref <branch>`.
+
 ---
 
 ## Install on a Physical iPhone or iPad
