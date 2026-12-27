@@ -21,6 +21,7 @@ the headers and package metadata. Preserve third-party copyright and license not
 | `ios/` | Offline native iPhone and iPad app (`WKWebView` + `window.agentprofHost`) and Swift tests |
 | `tools/` | Checkout manager and synthetic trace/browser validation |
 | `ai/skills/dev.agentprof/` | Portable workflows overlaid onto the upstream Perfetto skill |
+| `ai/evals/` | Questions that test the skill with a real agent, run by hand |
 | `third_party/perfetto.toml` | Upstream Perfetto URL and initial revision pin |
 | `third_party/patches/perfetto/` | Patches to upstream-owned files |
 | `third_party/overlays/perfetto/` | Agent Profiler-owned files, mirroring upstream paths |
@@ -173,9 +174,11 @@ Both the UI and the Markdown workflows execute against the same `dev.agentprof.*
 PerfettoSQL modules, running on any trace with only Trace Processor. Tests cover
 packaging, overlay collisions, every fenced workflow query across all four
 harness recordings, missing measurements, prompt-level turns, capture scoping
-and overlap. No model calls are needed. Run model-based Perfetto evals
-separately only with explicit approval; do not attach private traces to eval
-artifacts.
+and overlap. No model calls are needed.
+
+To see whether a change to the skill helps an agent, run the
+[skill evals](ai/evals/README.md). They call a model, so they cost money and are not
+part of CI. `npm test` only checks that their expected answers match the recordings.
 
 ### Build the AI release artifact
 

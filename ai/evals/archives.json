@@ -1,0 +1,16 @@
+{
+  "subagents.tar": [
+    "examples/pi-opus-5/workflow-parent.pftrace",
+    "examples/pi-opus-5/workflow-implementation.pftrace",
+    "examples/pi-opus-5/workflow-tests.pftrace",
+    "examples/pi-opus-5/workflow-reviewer.pftrace"
+  ],
+  "comparison.tar": [
+    "examples/pi-codemode/classic.pftrace",
+    "examples/pi-codemode/codemode.pftrace"
+  ],
+  "system.tar": [
+    "examples/claude-coding/coding.pftrace",
+    "examples/claude-coding/coding.system.pftrace"
+  ]
+}
