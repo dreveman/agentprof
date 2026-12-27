@@ -27,6 +27,7 @@ import type {SerializedAppState} from '../../core/state_serialization_schema';
 import type {RouteArgs} from '../../public/route_schema';
 import {registerHostOpenTrace} from '../../core/embedder/agentprof_open_trace';
 import {enableSplitViewByDefault} from '../../core/embedder/agentprof_split_view';
+import {keepUiStateOnReload} from '../../core/embedder/agentprof_reload';
 import {saveViewsWithTrace} from '../../core/embedder/agentprof_trace_state';
 import type {App} from '../../public/app';
 import type {Trace} from '../../public/trace';
@@ -159,6 +160,7 @@ export default class implements PerfettoPlugin {
       window.history.replaceState(null, '', exampleHref(route, example.routeId, stateName));
       void openExample(example, route, stateName);
     };
+    keepUiStateOnReload(app.initialRouteArgs.example_state !== undefined);
     openLink(app.initialRouteArgs);
     // A link with a UI state can also be followed while the UI is open.
     window.addEventListener('hashchange', () => {
@@ -172,6 +174,8 @@ export default class implements PerfettoPlugin {
   }
 
   async onTraceLoad(trace: Trace): Promise<void> {
+    // First, because what follows reads the saved state.
+    saveViewsWithTrace(trace);
     registerUiStateCommands(trace);
     try {
       const intelletto = trace.plugins?.getPlugin?.(IntellettoPlugin);
@@ -183,7 +187,6 @@ export default class implements PerfettoPlugin {
     }
     const detected = await trace.engine.query(DETECT_QUERY);
     if (detected.firstRow({count: NUM}).count === 0) return;
-    saveViewsWithTrace(trace);
     restoreLayout(trace);
     const rawSource = (
       trace.traceInfo as {

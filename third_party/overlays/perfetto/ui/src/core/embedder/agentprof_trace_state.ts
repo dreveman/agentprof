@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {z} from 'zod';
 import type {Trace} from '../../public/trace';
+import {restoreAfterReload} from './agentprof_reload';
 import {setTraceState} from './agentprof_view_state';
 
 /** Keeps the state of our views with the trace, in the part of Perfetto's saved
@@ -13,6 +14,7 @@ export function saveViewsWithTrace(trace: Trace): void {
   });
   // Minimal traces in tests can't save anything.
   if (storage === undefined) return;
+  restoreAfterReload(trace);
   setTraceState(trace, {
     read: (key) => storage.get()[key],
     write: (key, value) => {

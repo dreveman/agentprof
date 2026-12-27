@@ -44,6 +44,12 @@ SGLang](examples/glimmer/README.md) links five agent responses to five
 prefill steps and 10 decode steps. The same archive includes GPU power,
 temperature, and utilization tracks, and the prompt, tool output and replies.
 
+Jump straight to [the server steps behind the first
+response](https://ui.agentprof.dev/#!/?agentprof_example=glimmer&example_state=first-response-steps)
+or [the slowest GPU
+kernel](https://ui.agentprof.dev/#!/?agentprof_example=glimmer&example_state=slowest-kernel),
+or find them yourself:
+
 On **Summary**, choose **Explore in Turns** next to **SGLang inference**.
 Expand the turn and the first **Model response** marked **SGLang · 3 steps**.
 Open **Prefill (EXTEND) #1817**, then expand a stage and operation to see the

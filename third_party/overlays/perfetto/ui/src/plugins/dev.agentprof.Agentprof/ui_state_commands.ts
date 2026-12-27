@@ -5,6 +5,7 @@ import {AppImpl} from '../../core/app_impl';
 import {
   captureUiState,
   parseUiState,
+  readUiState,
   reopenWithUiState,
 } from '../../core/embedder/agentprof_ui_state';
 import type {TraceImpl} from '../../core/trace_impl';
@@ -42,9 +43,9 @@ export function registerUiStateCommands(trace: Trace): void {
     name: 'Agent Profiler: Open UI state',
     // Takes the file's text, or asks for a file. Returns what was not restored.
     callback: async (content: unknown) => {
-      const text = typeof content === 'string' ? content : await pickFile();
-      if (text === undefined) return undefined;
-      const state = parseUiState(text);
+      const file = typeof content === 'string' ? undefined : await pickFile();
+      if (typeof content !== 'string' && file === undefined) return undefined;
+      const state = file ? await readUiState(file) : parseUiState(content);
       if (!state.ok) {
         showUiStateError(state.error);
         return [state.error];
@@ -94,12 +95,12 @@ export function showMissingUiState(missing: ReadonlyArray<string>): void {
   });
 }
 
-function pickFile(): Promise<string | undefined> {
+function pickFile(): Promise<File | undefined> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json,application/json';
-    input.onchange = () => resolve(input.files?.[0]?.text());
+    input.onchange = () => resolve(input.files?.[0]);
     input.oncancel = () => resolve(undefined);
     input.click();
   });

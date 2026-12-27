@@ -216,6 +216,23 @@ and can be updated or removed by asking the assistant again. Custom tabs
 are per-trace and are not persisted with the recording. The assistant
 needs a configured LLM provider in Settings before it can answer.
 
+## Save the state of the UI
+
+**More options → Save UI state** downloads a small file with what you see: the
+open page and tab, open rows, sorting, selected profile and baseline, timeline
+tracks, zoom, pins and notes, the selected event, and tabs that the assistant
+made. To see it again, open the same recording and choose **Open UI state**.
+
+Queries of assistant tabs don't run until you choose **Run query**.
+
+The file doesn't contain the recording, but it can contain names from it, such
+as tool, kernel and track names, and the queries of assistant tabs. It works
+only with the recording that it was saved from. Reloading the page keeps the
+state too.
+
+The [end-to-end example](../examples/glimmer/README.md#saved-ui-states) has
+states that a link can open.
+
 ## Compare captures
 
 Pin a session as the **baseline** (bookmark button on its row in the Sessions

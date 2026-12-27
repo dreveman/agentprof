@@ -33,6 +33,10 @@ import {
   setOverviewCollapsed as setPytorchOverviewCollapsed,
 } from '../../plugins/org.pytorch.PyTorchProfiler/navigation';
 import {EXAMPLES} from '../../plugins/dev.agentprof.Agentprof/examples';
+import {
+  OPEN_UI_STATE_COMMAND,
+  SAVE_UI_STATE_COMMAND,
+} from '../../plugins/dev.agentprof.Agentprof/ui_state_commands';
 import './agentprof_topbar.scss';
 
 const REPO = 'https://github.com/dreveman/agentprof';
@@ -352,6 +356,13 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
                   },
                 ]
               : []),
+            ...[
+              {id: SAVE_UI_STATE_COMMAND, label: 'Save UI state', icon: 'bookmark_add'},
+              {id: OPEN_UI_STATE_COMMAND, label: 'Open UI state', icon: 'bookmarks'},
+            ].map((action) => ({
+              ...action,
+              run: () => app.commands.runCommand(action.id),
+            })),
             {
               id: 'trace-details',
               label: 'Trace details',

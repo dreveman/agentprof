@@ -15,6 +15,8 @@ export interface Example {
   readonly harnesses: readonly RecordingAgent[];
   /** Vendor of the accelerator, for recordings with inference data. */
   readonly accelerator?: 'nvidia' | 'amd';
+  /** Saved UI states to link to on the front page: name and label. */
+  readonly moments?: ReadonlyArray<readonly [state: string, label: string]>;
 }
 
 export const EXAMPLES = {
@@ -27,6 +29,7 @@ export const EXAMPLES = {
     metadata: 'Pi · Muse Glimmer 1.5 · High effort · SGLang · NVIDIA H100 · 1 session',
     harnesses: ['pi'], accelerator: 'nvidia',
     icon: 'account_tree',
+    moments: [['first-response-steps', 'Server steps of a response'], ['slowest-kernel', 'Slowest GPU kernel']],
   },
   comparison: {
     routeId: 'comparison',
@@ -37,6 +40,7 @@ export const EXAMPLES = {
     metadata: 'Pi and Claude Code · Anthropic Haiku 4.5 · Thinking off · 2 sessions',
     harnesses: ['pi', 'claude'],
     icon: 'compare_arrows',
+    moments: [['compare-tools', 'Compare their tools']],
   },
   claude: {
     routeId: 'claude',

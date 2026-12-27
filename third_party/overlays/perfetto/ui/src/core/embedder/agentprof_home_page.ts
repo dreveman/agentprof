@@ -35,6 +35,7 @@ import {
 } from '../../plugins/org.pytorch.PyTorchProfiler/accelerator_presentation';
 import {resolveActiveOverview} from './agentprof_topbar';
 import {
+  exampleHref,
   closeSecondaryPane,
   setOverviewCollapsed,
 } from '../../plugins/dev.agentprof.Agentprof/navigation';
@@ -560,11 +561,10 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
         'section.ap-home__examples',
         {'aria-label': 'Example recordings'},
         m('h2', 'Or explore an example'),
-        examples.map((example) =>
+        examples.map((example) => [
           m(
             'button.ap-home__example',
             {
-              'key': example.commandId,
               'type': 'button',
               'disabled': isBusy,
               'aria-busy': String(this.loadingExampleId === example.commandId),
@@ -593,7 +593,16 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
                 : example.metadata,
             ),
           ),
-        ),
+          example.moments !== undefined &&
+            m(
+              'p.ap-home__moments',
+              'Go to: ',
+              example.moments.map(([state, label], index) => [
+                index > 0 && ' · ',
+                m('a', {href: exampleHref('/', example.routeId, state)}, label),
+              ]),
+            ),
+        ]),
         this.error && m('p.ap-home__error', {role: 'alert'}, this.error),
       ),
       ios &&

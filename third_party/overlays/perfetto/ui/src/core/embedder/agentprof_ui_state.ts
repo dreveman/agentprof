@@ -17,6 +17,7 @@ import {
 } from '../state_serialization';
 import type {SerializedAppState} from '../state_serialization_schema';
 import type {TraceImpl} from '../trace_impl';
+import {captureScroll, restoreScroll, SCROLL_SCHEMA} from './agentprof_scroll';
 
 const FORMAT = 'agentprof-ui-state';
 /** Raise this only for changes that older versions of the UI can't read. */
@@ -59,6 +60,7 @@ const UI_STATE_SCHEMA = z.object({
       detailsPanel: z.unknown().optional(),
     })
     .optional(),
+  scroll: SCROLL_SCHEMA.optional(),
   // Perfetto checks this part itself.
   perfetto: z.unknown(),
 });
@@ -103,6 +105,14 @@ export function parseUiState(input: unknown): Result<UiState> {
   return okResult({...file.data, perfetto: perfetto.value});
 }
 
+/** Reads a state file that can be of any size. */
+export async function readUiState(file: Blob): Promise<Result<UiState>> {
+  // Every character takes at least a byte.
+  return file.size > 4 * MAX_FILE_CHARS
+    ? errResult('The UI state file is too large.')
+    : parseUiState(await file.text());
+}
+
 /** The current state of the UI for a trace, as the text of a state file. */
 export function captureUiState(trace: TraceImpl): string {
   const perfetto = serializeAppState(trace);
@@ -129,6 +139,7 @@ export function captureUiState(trace: TraceImpl): string {
     },
     page: page === '' || page === '/' ? undefined : page + subpage,
     selectedEvent,
+    scroll: captureScroll(),
     perfetto: {
       ...perfetto,
       selection: perfetto.selection.filter((s) => s.kind !== 'TRACK_EVENT'),
@@ -169,13 +180,25 @@ export async function openWithUiState(
       missing.push('the open page');
     }
   }
-  if (!(await restoreSelectedEvent(trace, state))) {
+  if (!(await restoreOpenTrace(trace, state))) {
     missing.push('the selected event');
   }
   return [...missing, ...missingPerfettoState(trace, state.perfetto)];
 }
 
-function hasPage(trace: TraceImpl, route: string): boolean {
+/** Restores what Perfetto doesn't, once the trace is open. Returns whether the
+ * selected event was found. */
+export async function restoreOpenTrace(
+  trace: TraceImpl,
+  state: UiState,
+): Promise<boolean> {
+  const found = await restoreSelectedEvent(trace, state);
+  restoreScroll(state.scroll);
+  return found;
+}
+
+/** Whether the trace has the page of a saved state. */
+export function hasPage(trace: TraceImpl, route: string): boolean {
   const page = route.split('/')[1] ?? '';
   const command = OVERVIEW_COMMANDS[page];
   return command === undefined

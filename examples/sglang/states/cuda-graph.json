@@ -6,6 +6,13 @@
     "title": "TP-0"
   },
   "page": "/pytorch/accelerator",
+  "scroll": {
+    "overview": {
+      "row": "expand_moreGraph #1524785117.72ms17.73ms17.73ms70.83ms99.7%",
+      "nth": 0,
+      "top": 19
+    }
+  },
   "perfetto": {
     "version": 1,
     "expandedTrackGroups": [],

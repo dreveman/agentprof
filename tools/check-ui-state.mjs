@@ -20,6 +20,13 @@ try {
   browser = await chromium.launch({headless: true});
   const errors = [];
   await mkdir('artifacts/screenshots', {recursive: true});
+  const save = page => page.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false));
+  const open = (page, text) => page.evaluate(text => window.app.commands.runCommand('dev.agentprof.OpenUiState', text), text);
+  // Scrolling is checked on its own, as rows can be off by a pixel.
+  const withoutScroll = text => {
+    const {scroll, ...state} = JSON.parse(text);
+    return JSON.stringify(state, null, 2);
+  };
 
   // Save the state of the UI, and open it in a browser that hasn't seen the trace.
   {
@@ -121,7 +128,7 @@ try {
       const {selectedEvent} = JSON.parse(state.text);
       await linked.waitForFunction(id => id === undefined || window.app.trace.selection.selection.eventId === id, selectedEvent?.id);
       const now = await linked.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false));
-      assert.equal(now, state.text, `${state.example}/${state.name} after ${how}`);
+      assert.equal(withoutScroll(now), withoutScroll(state.text), `${state.example}/${state.name} after ${how}`);
       assert.equal(await linked.getByText('could not be restored').count(), 0);
     };
     for (const state of states) {
@@ -217,7 +224,7 @@ try {
     await settle(page);
     const before = await seenOnTabs(page);
     assert.notDeepEqual(before[0], start, `${name} changes the page`);
-    const saved = await page.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false));
+    const saved = await save(page);
     await page.context().close();
     const other = await openPage(link.replace(/^#![^?]*/, '#!/'));
     const loaded = await other.evaluate(() => window.loadScreens);
@@ -227,7 +234,7 @@ try {
     assert.deepEqual(await seenOn(other), before.at(-1), `${name} looks the same`);
     assert.deepEqual((await seenOnTabs(other)).slice(1), before.slice(1), `${name} looks the same on every tab`);
     assert.ok(await other.evaluate(() => window.loadScreens) - loaded <= 1, `${name} loads once`);
-    assert.equal(await other.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false)), saved, name);
+    assert.equal(withoutScroll(await save(other)), withoutScroll(saved), name);
     await other.context().close();
     console.log(`  ${name}: ${saved.length} bytes, ${Math.round((performance.now() - started) / 1000)} s`);
   };
@@ -322,6 +329,135 @@ try {
     await page.waitForTimeout(1000);
     await page.screenshot({path: 'artifacts/screenshots/agentprof-ui-state-graph.png'});
   });
+
+  // Scrolling, a tab that the assistant made, and reloading.
+  {
+    const scrolled = page => page.evaluate(() => {
+      const top = row => {
+        let view = row?.parentElement;
+        while (view && !(/auto|scroll/.test(getComputedStyle(view).overflowY) && view.scrollHeight > view.clientHeight + 1)) view = view.parentElement;
+        return view;
+      };
+      return [top([...document.querySelectorAll('.ap-page tr')].at(-1)), top([...document.querySelectorAll('.pf-track')].at(-1))]
+        .map(view => view?.scrollTop ?? 0);
+    });
+    // The same rows are at the top. The distance scrolled can differ, as tracks
+    // get their height when they are first shown.
+    const sameScroll = (now, wanted, name) => {
+      for (const view of ['overview', 'timeline']) {
+        const [a, b] = [now, wanted].map(text => JSON.parse(text).scroll?.[view]);
+        assert.equal(a?.row, b?.row, `${name}: ${view}`);
+        assert.ok(a === undefined || Math.abs(a.top - b.top) <= 2, `${name}: ${view} is at ${a?.top}, not ${b?.top}`);
+      }
+    };
+    const page = await openPage('#!/agentprof/tools?agentprof_example=comparison');
+    await openEverything(page, 60);
+    await button(page, 'Open timeline').click();
+    await settle(page);
+    await page.evaluate(() => {
+      for (const node of window.app.trace.defaultWorkspace.flatTracks) if (node.hasChildren) node.expand();
+      window.app.raf.scheduleFullRedraw();
+    });
+    await settle(page);
+    await page.locator('.ap-page').hover();
+    await page.mouse.wheel(0, 700);
+    await page.locator('.pf-track').last().hover();
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(500);
+    const before = await scrolled(page);
+    assert.ok(before.every(top => top > 100), `Both views are scrolled: ${before}`);
+    const saved = JSON.parse(await save(page));
+    assert.ok(saved.scroll.overview && saved.scroll.timeline);
+
+    // Also in a window of another size: the same row is at the top.
+    const other = await openPage('#!/?agentprof_example=comparison');
+    assert.deepEqual(await open(other, JSON.stringify(saved)), []);
+    await settle(other);
+    await other.waitForTimeout(1_000);
+    sameScroll(await save(other), JSON.stringify(saved), 'After opening the state');
+    await other.setViewportSize({width: 1300, height: 700});
+    assert.deepEqual(await open(other, JSON.stringify(saved)), []);
+    await settle(other);
+    await other.waitForTimeout(1_000);
+    assert.equal(JSON.parse(await save(other)).scroll.overview.row, saved.scroll.overview.row);
+
+    // Definitions of tabs are saved. Their queries wait for a click, as someone
+    // else can have written them.
+    const store = saved.perfetto.store.find(({id}) => id === 'dev.agentprof.Views').state;
+    store['agentprof.custom.tabs'] = [{id: 'calls', title: 'Calls by tool', icon: 'build', cards: [
+      {id: 'counts', kind: 'table', title: 'Counts', defaultLimit: 2,
+        sql: 'INCLUDE PERFETTO MODULE dev.agentprof.tools; SELECT name AS tool, COUNT(*) AS calls FROM dev_agentprof_tool_calls GROUP BY name'}]}];
+    store['agentprof.custom.cards.calls.counts.sort'] = 'calls';
+    store['agentprof.layout.route'] = '/agentprof/custom:calls';
+    delete saved.scroll;
+    assert.deepEqual(await open(other, JSON.stringify(saved)), []);
+    await settle(other);
+    await other.getByText('check them before you run them').waitFor();
+    assert.ok(await other.getByText('GROUP BY name').isVisible());
+    assert.equal(await other.locator('.ap-custom-card tbody tr').count(), 0);
+    await other.getByRole('button', {name: 'Run query'}).click();
+    await other.locator('.ap-custom-card').filter({hasText: 'Showing 2 of'}).waitFor();
+    assert.equal(await other.locator('.ap-custom-card tbody tr').count(), 2);
+    assert.equal(await other.locator('.ap-custom-card th[aria-sort="descending"]').count(), 1);
+    assert.deepEqual(JSON.parse(await save(other)).perfetto.store, saved.perfetto.store);
+    await other.context().close();
+
+    // A trace of one's own keeps everything on reload. Closing it forgets.
+    await page.goto('about:blank');
+    await page.goto('http://127.0.0.1:10000/');
+    await page.locator('input.trace_file').setInputFiles('examples/claude-coding/coding.pftrace');
+    await settle(page);
+    await tab(page, 'Turns');
+    await openEverything(page, 5);
+    await button(page, 'Open timeline').click();
+    await settle(page);
+    await page.locator('.ap-page').hover();
+    await page.mouse.wheel(0, 400);
+    await page.evaluate(() => {
+      const {trace} = window.app;
+      trace.defaultWorkspace.flatTracks.find(node => node.uri && !node.hasChildren).pin();
+      window.app.raf.scheduleFullRedraw();
+    });
+    await page.waitForTimeout(500);
+    const [seen, text] = [await seenOn(page), await save(page)];
+    assert.ok(JSON.parse(text).scroll.overview);
+    await page.reload();
+    await settle(page);
+    await page.waitForTimeout(1_500);
+    assert.deepEqual(await seenOn(page), seen, 'The page looks the same after reloading');
+    assert.equal(withoutScroll(await save(page)), withoutScroll(text));
+    sameScroll(await save(page), text, 'After reloading');
+    assert.ok(await page.evaluate(() => window.loadScreens) <= 1, 'Reloading loads once');
+    await page.context().close();
+    console.log('  scrolling, assistant tabs and reloading');
+  }
+
+  // The front page links to moments in the examples.
+  {
+    const page = await (await browser.newContext({viewport: {width: 1440, height: 1000}})).newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto('http://127.0.0.1:10000/');
+    const links = page.locator('.ap-home__moments a');
+    await links.first().waitFor();
+    await page.screenshot({path: 'artifacts/screenshots/agentprof-moments.png', fullPage: true});
+    assert.ok(await links.count() >= 3);
+    const hrefs = await links.evaluateAll(links => links.map(link => link.getAttribute('href')));
+    for (const readme of ['README.md', 'examples/glimmer/README.md', 'examples/sglang/README.md', 'examples/harness-comparison/README.md']) {
+      hrefs.push(...(await readFile(readme, 'utf8')).match(/#!\/\?agentprof_example=\w+&example_state=[\w-]+/g));
+    }
+    for (const href of hrefs) {
+      const [, example, state] = /agentprof_example=(\w+)&example_state=([\w-]+)/.exec(href);
+      const directory = {comparison: 'harness-comparison'}[example] ?? example;
+      await readFile(`examples/${directory}/states/${state}.json`);
+    }
+    await links.last().click();
+    await page.waitForFunction(() => window.app.trace && !window.app.isLoadingTrace && location.hash.includes('/viewer?'));
+    await page.getByRole('button', {name: 'Clear baseline'}).waitFor();
+    await page.getByRole('button', {name: 'More options'}).click();
+    await page.getByRole('button', {name: 'Save UI state'}).waitFor();
+    await page.context().close();
+    console.log('  front page links');
+  }
 
   assert.deepEqual(errors, []);
   console.log('PASS browser: UI state files');

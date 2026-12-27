@@ -7,6 +7,7 @@
 import m from 'mithril';
 import {Time} from '../../base/time';
 import {eventLinkIcon, type ViewHost} from '../../core/embedder/agentprof_view_host';
+import {CardState, unsavedState, type ViewState} from '../../core/embedder/agentprof_view_state';
 import type {Trace} from '../../public/trace';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {Button, ButtonVariant} from '../../widgets/button';
@@ -193,27 +194,25 @@ function renderCustomCellWithVisuals(opts: {
   return formatted;
 }
 
+const CARD_CLASS = 'ap-card ap-custom-card';
+
 export interface CustomSqlCardAttrs {
   readonly host: ViewHost;
   readonly card: CustomCardState;
+  /** Keeps sorting and filters. Without it, they last as long as the card. */
+  readonly state?: ViewState;
   readonly onRemoveCard?: () => void;
 }
 
 export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
-  private readonly filters = new Map<string, string>();
-  private sortColumn?: string;
-  private sortDirection: 'asc' | 'desc' = 'desc';
-  private showAll = false;
-  private showSql = false;
-  private localBaselineRow?: Record<string, SqlValue | number>;
+  private state!: CardState;
+
+  oninit({attrs}: m.CVnode<CustomSqlCardAttrs>) {
+    this.state = new CardState(attrs.state ?? unsavedState());
+  }
 
   private toggleSort(column: string, isNumeric: boolean) {
-    if (this.sortColumn === column) {
-      this.sortDirection = this.sortDirection === 'desc' ? 'asc' : 'desc';
-    } else {
-      this.sortColumn = column;
-      this.sortDirection = isNumeric ? 'desc' : 'asc';
-    }
+    this.state.sortBy(column, isNumeric ? 'desc' : 'asc');
   }
 
   private async refreshCard(host: ViewHost, card: CustomCardState) {
@@ -251,16 +250,16 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
             icon: 'filter_alt_off',
             compact: true,
             variant: ButtonVariant.Outlined,
-            onclick: () => {this.filters.clear();},
+            onclick: () => {this.state.clearFilters();},
           }),
         card.sql && [
           m(Button, {
-            label: this.showSql ? 'Hide SQL' : 'SQL',
+            label: this.state.showSql ? 'Hide SQL' : 'SQL',
             icon: 'code',
             compact: true,
-            active: this.showSql,
+            active: this.state.showSql,
             variant: ButtonVariant.Outlined,
-            onclick: () => {this.showSql = !this.showSql;},
+            onclick: () => {this.state.showSql = !this.state.showSql;},
           }),
           host.live && m(Button, {
             label: 'Refresh',
@@ -291,7 +290,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
     return m(Card, {className: 'ap-card ap-custom-card', 'data-card-id': card.id},
       this.renderCardHeader(host, card, false, false, () => undefined, onRemoveCard),
       card.description && m('p.ap-muted', card.description),
-      this.showSql && card.sql && m('pre.ap-custom-card__sql', m('code', card.sql)),
+      this.state.showSql && card.sql && m('pre.ap-custom-card__sql', m('code', card.sql)),
       card.result?.error
         ? m('p.ap-muted.ap-custom-card__error', {role: 'alert'}, 'Query error: ', card.result.error)
         : items.length === 0
@@ -330,11 +329,11 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
       if (typeof b === 'number' && b > maxVal) maxVal = b;
     }
     const defaultLimit = Math.max(1, card.defaultLimit || DEFAULT_ROW_LIMIT);
-    const visibleRows = this.showAll ? allRows : allRows.slice(0, defaultLimit);
+    const visibleRows = this.state.showAll ? allRows : allRows.slice(0, defaultLimit);
     return m(Card, {className: 'ap-card ap-custom-card', 'data-card-id': card.id},
       this.renderCardHeader(host, card, false, false, () => undefined, onRemoveCard),
       card.description && m('p.ap-muted', card.description),
-      this.showSql && card.sql && m('pre.ap-custom-card__sql', m('code', card.sql)),
+      this.state.showSql && card.sql && m('pre.ap-custom-card__sql', m('code', card.sql)),
       res?.error
         ? m('p.ap-muted.ap-custom-card__error', {role: 'alert'}, 'Query error: ', res.error)
         : !labelCol || !valueCol || allRows.length === 0
@@ -393,8 +392,8 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                   m('span.ap-custom-card__summary',
                     `Showing ${visibleRows.length.toLocaleString()} of ${allRows.length.toLocaleString()} rows`),
                   m(Button, {
-                    label: this.showAll ? `Show top ${defaultLimit} rows` : `Show all ${allRows.length.toLocaleString()} rows`,
-                    onclick: () => {this.showAll = !this.showAll;},
+                    label: this.state.showAll ? `Show top ${defaultLimit} rows` : `Show all ${allRows.length.toLocaleString()} rows`,
+                    onclick: () => {this.state.showAll = !this.state.showAll;},
                   }),
                 ),
             ],
@@ -402,6 +401,16 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
   }
 
   view({attrs: {host, card, onRemoveCard}}: m.CVnode<CustomSqlCardAttrs>) {
+    // A card from a UI state file. Its query can be someone else's.
+    if (isWaiting(card)) {
+      return m(
+        Card,
+        {'className': CARD_CLASS, 'data-card-id': card.id},
+        this.renderCardHeader(host, card, false, false, () => undefined, onRemoveCard),
+        // Always, whatever the file says about showing it.
+        m('pre.ap-custom-card__sql', m('code', card.sql)),
+      );
+    }
     if (card.kind === 'metrics') return this.renderMetricsCard(host, card, onRemoveCard);
     if (card.kind === 'bars') return this.renderBarsCard(host, card, onRemoveCard);
     const result = card.result;
@@ -435,11 +444,8 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
       }
     }
     const baselineRow =
-      this.localBaselineRow ??
-      (card.baselineRowIndex !== undefined && card.baselineRowIndex >= 0 && card.baselineRowIndex < allRows.length
-        ? allRows[card.baselineRowIndex]
-        : undefined);
-    const activeFilterEntries = Array.from(this.filters.entries()).filter(
+      allRows[this.state.baselineRow.get() ?? card.baselineRowIndex ?? -1];
+    const activeFilterEntries = Array.from(this.state.filters.entries()).filter(
       ([col, val]) => columns.includes(col) && val.trim() !== '',
     );
     const hasActiveFilters = activeFilterEntries.length > 0;
@@ -453,10 +459,10 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
         )
       : allRows;
     const sortedRows =
-      this.sortColumn !== undefined && columns.includes(this.sortColumn)
+      columns.includes(this.state.sortColumn)
         ? [...filteredRows].sort((a, b) => {
-            const col = this.sortColumn!;
-            const dir = this.sortDirection === 'asc' ? 1 : -1;
+            const col = this.state.sortColumn;
+            const dir = this.state.sortDirection === 'asc' ? 1 : -1;
             const va = a[col];
             const vb = b[col];
             if (va === vb) return 0;
@@ -467,7 +473,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
           })
         : filteredRows;
     const defaultLimit = Math.max(1, card.defaultLimit || DEFAULT_ROW_LIMIT);
-    const visibleRows = this.showAll ? sortedRows : sortedRows.slice(0, defaultLimit);
+    const visibleRows = this.state.showAll ? sortedRows : sortedRows.slice(0, defaultLimit);
     const canSetBaselineRow = host.live && allRows.length > 1;
     // In a report, a table that shows all its rows at once is easier to read without filters.
     const canFilter = host.live || allRows.length > defaultLimit;
@@ -477,11 +483,11 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
         card,
         hasActiveFilters,
         baselineRow !== undefined,
-        () => {this.localBaselineRow = undefined; card.baselineRowIndex = undefined;},
+        () => {this.state.baselineRow.set(-1);},
         onRemoveCard,
       ),
       card.description && m('p.ap-muted', card.description),
-      this.showSql && card.sql && m('pre.ap-custom-card__sql', m('code', card.sql)),
+      this.state.showSql && card.sql && m('pre.ap-custom-card__sql', m('code', card.sql)),
       result?.error
         ? m('p.ap-muted.ap-custom-card__error', {role: 'alert'}, 'Query error: ', result.error)
         : columns.length === 0
@@ -494,13 +500,13 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                       const spec = colSpecByName.get(col);
                       const label = spec?.label ?? col;
                       const isNum = numericByCol.get(col) ?? false;
-                      const isSorted = this.sortColumn === col;
+                      const isSorted = this.state.sortColumn === col;
                       return m('th.ap-sortable', {
                         key: col,
                         'data-label': label,
                         'data-align': isNum ? 'right' : 'left',
                         className: isSorted ? 'ap-sortable--active' : undefined,
-                        'aria-sort': isSorted ? (this.sortDirection === 'desc' ? 'descending' : 'ascending') : 'none',
+                        'aria-sort': isSorted ? (this.state.sortDirection === 'desc' ? 'descending' : 'ascending') : 'none',
                         tabindex: 0,
                         role: 'button',
                         onclick: () => this.toggleSort(col, isNum),
@@ -514,7 +520,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                       const spec = colSpecByName.get(col);
                       const label = spec?.label ?? col;
                       const isNum = numericByCol.get(col) ?? false;
-                      const currentFilter = this.filters.get(col) ?? '';
+                      const currentFilter = this.state.filters.get(col) ?? '';
                       return m('th.ap-custom-table__filter-cell', {key: col},
                         m('input.ap-custom-table__filter-input', {
                           type: 'text',
@@ -524,7 +530,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                           'aria-label': `Filter ${label}`,
                           oninput: (e: Event) => {
                             const next = (e.target as HTMLInputElement).value;
-                            if (next === '') this.filters.delete(col); else this.filters.set(col, next);
+                            this.state.setFilter(col, next);
                           },
                         }));
                     }),
@@ -586,8 +592,8 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                                 'aria-label': isBaseline ? 'Clear baseline row' : 'Set row as baseline',
                                 onclick: (e: MouseEvent) => {
                                   e.stopPropagation();
-                                  if (isBaseline) {this.localBaselineRow = undefined; card.baselineRowIndex = undefined;}
-                                  else this.localBaselineRow = row;
+                                  if (isBaseline) {this.state.baselineRow.set(-1);}
+                                  else this.state.baselineRow.set(allRows.indexOf(row));
                                 },
                               })),
                           );
@@ -602,10 +608,10 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                     : `Showing ${visibleRows.length.toLocaleString()} of ${allRows.length.toLocaleString()}${result?.truncated ? '+' : ''} ${allRows.length === 1 ? 'row' : 'rows'}`),
                 sortedRows.length > defaultLimit &&
                   m(Button, {
-                    label: this.showAll
+                    label: this.state.showAll
                       ? `Show top ${defaultLimit} rows`
                       : `Show all ${sortedRows.length.toLocaleString()} ${hasActiveFilters ? 'matching rows' : 'rows'}`,
-                    onclick: () => {this.showAll = !this.showAll;},
+                    onclick: () => {this.state.showAll = !this.state.showAll;},
                   }),
               ),
             ],
@@ -622,16 +628,55 @@ export interface CustomTabViewAttrs {
 export class CustomTabView implements m.ClassComponent<CustomTabViewAttrs> {
   view({attrs: {trace, tab, onTabEmpty}}: m.CVnode<CustomTabViewAttrs>) {
     const store = getCustomTabStore(trace);
-    return tab.cards.map((card) =>
-      m(CustomSqlCard, {
-        key: card.id,
-        host: traceHost(trace),
-        card,
-        onRemoveCard: () => {
-          store.removeCard(tab.id, card.id);
-          if (tab.cards.length === 0) onTabEmpty?.();
-        },
-      }),
-    );
+    return [
+      renderWaiting(traceHost(trace).engine, tab),
+      tab.cards.map((card) =>
+        m(CustomSqlCard, {
+          key: card.id,
+          host: traceHost(trace),
+          card,
+          state: store.cardState(tab.id, card.id),
+          onRemoveCard: () => {
+            store.removeCard(tab.id, card.id);
+            if (tab.cards.length === 0) onTabEmpty?.();
+          },
+        }),
+      ),
+    ];
   }
+}
+
+/** Whether the card's query hasn't run, because it came with a UI state. */
+function isWaiting(card: CustomCardState): boolean {
+  return Boolean(card.sql) && card.result === undefined && !card.loading;
+}
+
+function renderWaiting(
+  engine: Parameters<typeof executeCustomCardQuery>[0],
+  tab: CustomTabState,
+): m.Children {
+  const waiting = tab.cards.filter(isWaiting);
+  if (waiting.length === 0) return undefined;
+  const run = async () => {
+    for (const card of waiting) card.loading = true;
+    for (const card of waiting) {
+      card.result = await executeCustomCardQuery(engine, card.sql!);
+      card.loading = false;
+      m.redraw();
+    }
+  };
+  return m(
+    Card,
+    {className: CARD_CLASS},
+    m(
+      'p',
+      'The queries of this tab came with a saved UI state. If someone else saved it, check them before you run them.',
+    ),
+    m(Button, {
+      label: waiting.length === 1 ? 'Run query' : 'Run queries',
+      icon: 'play_arrow',
+      variant: ButtonVariant.Filled,
+      onclick: () => void run(),
+    }),
+  );
 }

@@ -15,6 +15,8 @@
 
 import m from 'mithril';
 import {Duration, Time} from '../../base/time';
+import {SavedTabs} from '../../core/embedder/agentprof_saved_tabs';
+import {CardState, isId, traceState, unsavedState, type StateStore, type ViewState} from '../../core/embedder/agentprof_view_state';
 import type {Trace} from '../../public/trace';
 import type {Engine} from '../../trace_processor/engine';
 import type {SqlValue} from '../../trace_processor/query_result';
@@ -246,6 +248,27 @@ async function buildCardState(
 
 export class CustomTabStore {
   private readonly tabs = new Map<string, CustomTabState>();
+  private readonly saved: SavedTabs;
+
+  constructor(state?: StateStore) {
+    this.saved = new SavedTabs(state, 'pytorch.custom');
+    for (const tab of this.saved.load()) {
+      this.tabs.set(tab.id, {
+        ...tab,
+        key: CUSTOM_TAB_PREFIX + tab.id,
+        cards: tab.cards.map((card) => ({...card}) as CustomCardState),
+      });
+    }
+  }
+
+  private save(): void {
+    this.saved.save(this.tabs.values());
+  }
+
+  /** The sorting and filters of a card. */
+  cardState(tabId: string, cardId: string): ViewState {
+    return this.saved.card(tabId, cardId);
+  }
 
   listTabs(): ReadonlyArray<CustomTabState> {
     return Array.from(this.tabs.values());
@@ -300,6 +323,7 @@ export class CustomTabStore {
       cards,
     };
     this.tabs.set(id, tab);
+    this.save();
     return tab;
   }
 
@@ -346,12 +370,17 @@ export class CustomTabStore {
     } else {
       tab.cards.push(nextCard);
     }
+    this.cardState(id, nextCard.id).optional('baselineRow', isId).set(undefined);
+    this.save();
     return {tab, card: nextCard};
   }
 
   removeTab(tabIdOrKey: string): boolean {
     const id = normalizeCustomSlug(tabIdOrKey, '');
-    return this.tabs.delete(id);
+    const removed = this.tabs.delete(id);
+    this.saved.removeCards(id);
+    this.save();
+    return removed;
   }
 
   removeCard(tabIdOrKey: string, cardId: string): boolean {
@@ -366,6 +395,7 @@ export class CustomTabStore {
     if (tab.cards.length === 0) {
       this.tabs.delete(tab.id);
     }
+    this.save();
     return true;
   }
 }
@@ -373,7 +403,7 @@ export class CustomTabStore {
 export function getCustomTabStore(trace: Trace): CustomTabStore {
   let store = customTabStores.get(trace);
   if (!store) {
-    store = new CustomTabStore();
+    store = new CustomTabStore(traceState(trace));
     customTabStores.set(trace, store);
   }
   return store;
@@ -967,28 +997,26 @@ function renderCustomCellWithVisuals(opts: {
   return formatted;
 }
 
+const CARD_CLASS = 'pf-pytorch-workload pf-pytorch-custom-card';
+
 export interface CustomSqlCardAttrs {
   readonly trace: Trace;
   readonly tab: CustomTabState;
   readonly card: CustomCardState;
+  /** Keeps sorting and filters. Without it, they last as long as the card. */
+  readonly state?: ViewState;
   readonly onRemoveCard?: () => void;
 }
 
 export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
-  private readonly filters = new Map<string, string>();
-  private sortColumn?: string;
-  private sortDirection: 'asc' | 'desc' = 'desc';
-  private showAll = false;
-  private showSql = false;
-  private localBaselineRow?: Record<string, SqlValue | number>;
+  private state!: CardState;
+
+  oninit({attrs}: m.CVnode<CustomSqlCardAttrs>) {
+    this.state = new CardState(attrs.state ?? unsavedState());
+  }
 
   private toggleSort(column: string, isNumeric: boolean) {
-    if (this.sortColumn === column) {
-      this.sortDirection = this.sortDirection === 'desc' ? 'asc' : 'desc';
-    } else {
-      this.sortColumn = column;
-      this.sortDirection = isNumeric ? 'desc' : 'asc';
-    }
+    this.state.sortBy(column, isNumeric ? 'desc' : 'asc');
   }
 
   private async refreshCard(trace: Trace, card: CustomCardState) {
@@ -1029,18 +1057,18 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
             compact: true,
             variant: ButtonVariant.Outlined,
             onclick: () => {
-              this.filters.clear();
+              this.state.clearFilters();
             },
           }),
         card.sql && [
           m(Button, {
-            label: this.showSql ? 'Hide SQL' : 'SQL',
+            label: this.state.showSql ? 'Hide SQL' : 'SQL',
             icon: 'code',
             compact: true,
-            active: this.showSql,
+            active: this.state.showSql,
             variant: ButtonVariant.Outlined,
             onclick: () => {
-              this.showSql = !this.showSql;
+              this.state.showSql = !this.state.showSql;
             },
           }),
           m(Button, {
@@ -1087,7 +1115,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
       ),
       card.description &&
         m('p.pf-pytorch-workload__message', card.description),
-      this.showSql &&
+      this.state.showSql &&
         card.sql &&
         m('pre.pf-pytorch-custom-card__sql', m('code', card.sql)),
       card.result?.error
@@ -1149,7 +1177,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
     }
 
     const defaultLimit = Math.max(1, card.defaultLimit || DEFAULT_ROW_LIMIT);
-    const visibleRows = this.showAll
+    const visibleRows = this.state.showAll
       ? allRows
       : allRows.slice(0, defaultLimit);
 
@@ -1169,7 +1197,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
       ),
       card.description &&
         m('p.pf-pytorch-workload__message', card.description),
-      this.showSql &&
+      this.state.showSql &&
         card.sql &&
         m('pre.pf-pytorch-custom-card__sql', m('code', card.sql)),
       res?.error
@@ -1297,11 +1325,11 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                   m(
                     '.pf-pytorch-function__more',
                     m(Button, {
-                      label: this.showAll
+                      label: this.state.showAll
                         ? `Show top ${defaultLimit} rows`
                         : `Show all ${allRows.length.toLocaleString()} rows`,
                       onclick: () => {
-                        this.showAll = !this.showAll;
+                        this.state.showAll = !this.state.showAll;
                       },
                     }),
                   ),
@@ -1311,6 +1339,16 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
   }
 
   view({attrs: {trace, card, onRemoveCard}}: m.CVnode<CustomSqlCardAttrs>) {
+    // A card from a UI state file. Its query can be someone else's.
+    if (isWaiting(card)) {
+      return m(
+        Card,
+        {'className': CARD_CLASS, 'data-card-id': card.id},
+        this.renderCardHeader(trace, card, false, false, () => undefined, onRemoveCard),
+        // Always, whatever the file says about showing it.
+        m('pre.pf-pytorch-custom-card__sql', m('code', card.sql)),
+      );
+    }
     if (card.kind === 'metrics') {
       return this.renderMetricsCard(trace, card, onRemoveCard);
     }
@@ -1351,14 +1389,9 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
     }
 
     const baselineRow =
-      this.localBaselineRow ??
-      (card.baselineRowIndex !== undefined &&
-      card.baselineRowIndex >= 0 &&
-      card.baselineRowIndex < allRows.length
-        ? allRows[card.baselineRowIndex]
-        : undefined);
+      allRows[this.state.baselineRow.get() ?? card.baselineRowIndex ?? -1];
 
-    const activeFilterEntries = Array.from(this.filters.entries()).filter(
+    const activeFilterEntries = Array.from(this.state.filters.entries()).filter(
       ([col, val]) => columns.includes(col) && val.trim() !== '',
     );
     const hasActiveFilters = activeFilterEntries.length > 0;
@@ -1377,10 +1410,10 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
       : allRows;
 
     const sortedRows =
-      this.sortColumn !== undefined && columns.includes(this.sortColumn)
+      columns.includes(this.state.sortColumn)
         ? [...filteredRows].sort((a, b) => {
-            const col = this.sortColumn!;
-            const dir = this.sortDirection === 'asc' ? 1 : -1;
+            const col = this.state.sortColumn;
+            const dir = this.state.sortDirection === 'asc' ? 1 : -1;
             const va = a[col];
             const vb = b[col];
             if (va === vb) return 0;
@@ -1397,7 +1430,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
         : filteredRows;
 
     const defaultLimit = Math.max(1, card.defaultLimit || DEFAULT_ROW_LIMIT);
-    const visibleRows = this.showAll
+    const visibleRows = this.state.showAll
       ? sortedRows
       : sortedRows.slice(0, defaultLimit);
     const canSetBaselineRow = allRows.length > 1;
@@ -1414,14 +1447,13 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
         hasActiveFilters,
         baselineRow !== undefined,
         () => {
-          this.localBaselineRow = undefined;
-          card.baselineRowIndex = undefined;
+          this.state.baselineRow.set(-1);
         },
         onRemoveCard,
       ),
       card.description &&
         m('p.pf-pytorch-workload__message', card.description),
-      this.showSql &&
+      this.state.showSql &&
         card.sql &&
         m('pre.pf-pytorch-custom-card__sql', m('code', card.sql)),
       result?.error
@@ -1451,7 +1483,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                         const spec = colSpecByName.get(col);
                         const label = spec?.label ?? col;
                         const isNum = numericByCol.get(col) ?? false;
-                        const isSorted = this.sortColumn === col;
+                        const isSorted = this.state.sortColumn === col;
                         return m(
                           'th.pf-pytorch-sortable',
                           {
@@ -1462,7 +1494,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                               ? 'pf-pytorch-sortable--active'
                               : undefined,
                             'aria-sort': isSorted
-                              ? this.sortDirection === 'desc'
+                              ? this.state.sortDirection === 'desc'
                                 ? 'descending'
                                 : 'ascending'
                               : 'none',
@@ -1487,7 +1519,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                         const spec = colSpecByName.get(col);
                         const label = spec?.label ?? col;
                         const isNum = numericByCol.get(col) ?? false;
-                        const currentFilter = this.filters.get(col) ?? '';
+                        const currentFilter = this.state.filters.get(col) ?? '';
                         return m(
                           'th.pf-pytorch-custom-table__filter-cell',
                           {key: col},
@@ -1501,11 +1533,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                             'aria-label': `Filter ${label}`,
                             oninput: (e: Event) => {
                               const next = (e.target as HTMLInputElement).value;
-                              if (next === '') {
-                                this.filters.delete(col);
-                              } else {
-                                this.filters.set(col, next);
-                              }
+                              this.state.setFilter(col, next);
                             },
                           }),
                         );
@@ -1623,10 +1651,9 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                                   onclick: (e: MouseEvent) => {
                                     e.stopPropagation();
                                     if (isBaseline) {
-                                      this.localBaselineRow = undefined;
-                                      card.baselineRowIndex = undefined;
+                                      this.state.baselineRow.set(-1);
                                     } else {
-                                      this.localBaselineRow = row;
+                                      this.state.baselineRow.set(allRows.indexOf(row));
                                     }
                                   },
                                 }),
@@ -1648,11 +1675,11 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                   m(
                     '.pf-pytorch-function__more',
                     m(Button, {
-                      label: this.showAll
+                      label: this.state.showAll
                         ? `Show top ${defaultLimit} rows`
                         : `Show all ${sortedRows.length.toLocaleString()} ${hasActiveFilters ? 'matching rows' : 'rows'}`,
                       onclick: () => {
-                        this.showAll = !this.showAll;
+                        this.state.showAll = !this.state.showAll;
                       },
                     }),
                   ),
@@ -1671,19 +1698,58 @@ export interface CustomTabViewAttrs {
 export class CustomTabView implements m.ClassComponent<CustomTabViewAttrs> {
   view({attrs: {trace, tab, onTabEmpty}}: m.CVnode<CustomTabViewAttrs>) {
     const store = getCustomTabStore(trace);
-    return tab.cards.map((card) =>
-      m(CustomSqlCard, {
-        key: card.id,
-        trace,
-        tab,
-        card,
-        onRemoveCard: () => {
-          store.removeCard(tab.id, card.id);
-          if (tab.cards.length === 0) {
-            onTabEmpty?.();
-          }
-        },
-      }),
-    );
+    return [
+      renderWaiting(trace.engine, tab),
+      tab.cards.map((card) =>
+        m(CustomSqlCard, {
+          key: card.id,
+          trace,
+          tab,
+          card,
+          state: store.cardState(tab.id, card.id),
+          onRemoveCard: () => {
+            store.removeCard(tab.id, card.id);
+            if (tab.cards.length === 0) {
+              onTabEmpty?.();
+            }
+          },
+        }),
+      ),
+    ];
   }
+}
+
+/** Whether the card's query hasn't run, because it came with a UI state. */
+function isWaiting(card: CustomCardState): boolean {
+  return Boolean(card.sql) && card.result === undefined && !card.loading;
+}
+
+function renderWaiting(
+  engine: Parameters<typeof executeCustomCardQuery>[0],
+  tab: CustomTabState,
+): m.Children {
+  const waiting = tab.cards.filter(isWaiting);
+  if (waiting.length === 0) return undefined;
+  const run = async () => {
+    for (const card of waiting) card.loading = true;
+    for (const card of waiting) {
+      card.result = await executeCustomCardQuery(engine, card.sql!);
+      card.loading = false;
+      m.redraw();
+    }
+  };
+  return m(
+    Card,
+    {className: CARD_CLASS},
+    m(
+      'p',
+      'The queries of this tab came with a saved UI state. If someone else saved it, check them before you run them.',
+    ),
+    m(Button, {
+      label: waiting.length === 1 ? 'Run query' : 'Run queries',
+      icon: 'play_arrow',
+      variant: ButtonVariant.Filled,
+      onclick: () => void run(),
+    }),
+  );
 }

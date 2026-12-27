@@ -222,6 +222,53 @@ export class TableState<Column extends string> {
   }
 }
 
+const isTexts = (value: unknown): value is Readonly<Record<string, string>> =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.values(value).every(isString);
+
+/** What the user did to a card with the result of a query. */
+export class CardState extends TableState<string> {
+  /** Index of the row that the others are compared with. -1 is none, also if
+   * the card was made with one. */
+  readonly baselineRow: SavedValue<number | undefined>;
+  private readonly sql: SavedValue<boolean>;
+  private readonly texts: SavedValue<Readonly<Record<string, string>> | undefined>;
+
+  constructor(state: ViewState) {
+    // No column is called ''.
+    super(state, '');
+    this.baselineRow = state.optional('baselineRow', isId);
+    this.sql = state.value('sql', isFlag, false);
+    this.texts = state.optional('filters', isTexts);
+  }
+
+  get showSql(): boolean {
+    return this.sql.get();
+  }
+
+  set showSql(value: boolean) {
+    this.sql.set(value);
+  }
+
+  /** Filters by column. */
+  get filters(): ReadonlyMap<string, string> {
+    return new Map(Object.entries(this.texts.get() ?? {}));
+  }
+
+  setFilter(column: string, filter: string): void {
+    const filters = new Map(this.filters);
+    if (filter === '') filters.delete(column);
+    else filters.set(column, filter);
+    this.texts.set(filters.size > 0 ? Object.fromEntries(filters) : undefined);
+  }
+
+  clearFilters(): void {
+    this.texts.set(undefined);
+  }
+}
+
 /** State that nothing saves, for a part of a view that got none. */
 export function unsavedState(): ViewState {
   return new ViewState(memoryStore(), '');

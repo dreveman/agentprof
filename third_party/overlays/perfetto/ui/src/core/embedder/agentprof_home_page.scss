@@ -282,8 +282,17 @@
     padding: 12px;
     overflow-wrap: anywhere;
   }
-  &__examples .ap-home__example + .ap-home__example {
+  &__examples .ap-home__example:not(:first-of-type) {
     margin-top: 9px;
+  }
+  &__moments {
+    margin: 6px 0 0;
+    padding: 0 16px;
+    font-size: 13px;
+    color: var(--pf-color-text-muted);
+    a {
+      color: var(--pf-color-accent);
+    }
   }
   &__example {
     box-sizing: border-box;

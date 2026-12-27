@@ -6,6 +6,8 @@
 // This module has no widget imports so the store and helpers stay unit
 // testable; rendering lives in custom_tab_view.ts.
 
+import {SavedTabs} from '../../core/embedder/agentprof_saved_tabs';
+import {isId, traceState, type StateStore, type ViewState} from '../../core/embedder/agentprof_view_state';
 import type {QueryEngine} from '../../core/embedder/agentprof_view_host';
 import type {Trace} from '../../public/trace';
 import type {Engine} from '../../trace_processor/engine';
@@ -219,6 +221,27 @@ async function buildCardState(
 
 export class CustomTabStore {
   private readonly tabs = new Map<string, CustomTabState>();
+  private readonly saved: SavedTabs;
+
+  constructor(state?: StateStore) {
+    this.saved = new SavedTabs(state, 'agentprof.custom');
+    for (const tab of this.saved.load()) {
+      this.tabs.set(tab.id, {
+        ...tab,
+        key: CUSTOM_TAB_PREFIX + tab.id,
+        cards: tab.cards.map((card) => ({...card}) as CustomCardState),
+      });
+    }
+  }
+
+  private save(): void {
+    this.saved.save(this.tabs.values());
+  }
+
+  /** The sorting and filters of a card. */
+  cardState(tabId: string, cardId: string): ViewState {
+    return this.saved.card(tabId, cardId);
+  }
 
   listTabs(): ReadonlyArray<CustomTabState> {
     return Array.from(this.tabs.values());
@@ -265,6 +288,7 @@ export class CustomTabStore {
       cards,
     };
     this.tabs.set(id, tab);
+    this.save();
     return tab;
   }
 
@@ -296,12 +320,17 @@ export class CustomTabStore {
     const existingIdx = tab.cards.findIndex((c) => c.id === nextCard.id);
     if (existingIdx >= 0) tab.cards[existingIdx] = nextCard;
     else tab.cards.push(nextCard);
+    this.cardState(id, nextCard.id).optional('baselineRow', isId).set(undefined);
+    this.save();
     return {tab, card: nextCard};
   }
 
   removeTab(tabIdOrKey: string): boolean {
     const id = normalizeCustomSlug(tabIdOrKey, '');
-    return this.tabs.delete(id);
+    const removed = this.tabs.delete(id);
+    this.saved.removeCards(id);
+    this.save();
+    return removed;
   }
 
   removeCard(tabIdOrKey: string, cardId: string): boolean {
@@ -312,6 +341,7 @@ export class CustomTabStore {
     if (idx === -1) return false;
     tab.cards.splice(idx, 1);
     if (tab.cards.length === 0) this.tabs.delete(tab.id);
+    this.save();
     return true;
   }
 }
@@ -319,7 +349,7 @@ export class CustomTabStore {
 export function getCustomTabStore(trace: Trace): CustomTabStore {
   let store = customTabStores.get(trace);
   if (!store) {
-    store = new CustomTabStore();
+    store = new CustomTabStore(traceState(trace));
     customTabStores.set(trace, store);
   }
   return store;
