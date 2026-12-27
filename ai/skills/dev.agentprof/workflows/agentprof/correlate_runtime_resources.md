@@ -152,6 +152,21 @@ Check `concurrent_tools`: when `concurrent_tools > 0`, multiple tools overlapped
 in time, so the reported process-tree CPU and child counts are shared across the
 overlapping window rather than exclusively attributable to one tool call.
 
+Then add up the same numbers for each tool, turn and capture, to see whether a
+slow call is an exception or the rule:
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.system;
+INCLUDE PERFETTO MODULE dev.agentprof.turn_system;
+SELECT * FROM dev_agentprof_tool_system_summary ORDER BY root_capture_id, cpu_ms DESC LIMIT 50;
+SELECT * FROM dev_agentprof_turn_system_activity(NULL, 50) ORDER BY prompt_id;
+SELECT * FROM dev_agentprof_session_system_summary ORDER BY root_capture_id, capture_id LIMIT 100;
+```
+
+`concurrent_calls` counts the calls that overlapped another tool: their CPU time is
+in both. The arguments of `dev_agentprof_turn_system_activity` are a root capture ID,
+or NULL for all profiles, and the largest number of turns, earliest first.
+
 ## 5. Classify the bottleneck and report
 
 - **Harness CPU bound**: harness main thread (`relation = 'harness'`,

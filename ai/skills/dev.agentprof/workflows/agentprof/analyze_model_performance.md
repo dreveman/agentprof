@@ -19,6 +19,9 @@ INCLUDE PERFETTO MODULE dev.agentprof.models;
 SELECT * FROM dev_agentprof_model_cohorts LIMIT 100;
 ```
 
+For a run with subagents, `dev_agentprof_profile_models` (`dev.agentprof.sessions`)
+adds up each model over the whole profile.
+
 Rows are grouped by capture, provider, raw model identity and recorded timing
 semantics. Columns include response/incomplete counts, duration sample count,
 mean/median/p95 duration, first-content mean/sample count, reported usage/sample

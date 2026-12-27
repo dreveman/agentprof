@@ -13,7 +13,9 @@ It analyzes existing recordings from Pi, Claude Code, Codex and Muse. It does no
 launch a harness, call a model, record a session or upload a trace. If there is
 no recording yet, capture one first and return here once the artifact is verified.
 
-These queries use the `dev.agentprof` PerfettoSQL package.
+These queries use the `dev.agentprof` PerfettoSQL package. A TAR or ZIP with several
+recordings opens as one trace: load the archive itself, without unpacking or joining
+its files.
 
 ## 1. Inventory before interpreting
 
@@ -66,6 +68,29 @@ capture events plus measured response intervals, not the entire session or trace
 Script/model-call containers are not extra model responses or nested tool work.
 Counter token peaks are not interchangeable with response-usage sums.
 
+For a run with subagents, read whole profiles instead: a root capture together with
+its subagents, so that work in several captures at once counts only once:
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.activity;
+SELECT * FROM dev_agentprof_profile_summary ORDER BY root_capture_id LIMIT 100;
+SELECT * FROM dev_agentprof_profile_activity_summary ORDER BY root_capture_id LIMIT 100;
+```
+
+To see when the work happened, load the bins behind the UI's timelines. There are 48
+equal time bins for each profile, and 40 equal windows of measured activity for the
+number of tools running at once:
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.activity;
+SELECT * FROM dev_agentprof_session_activity_bins ORDER BY capture_id, bin LIMIT 480;
+SELECT * FROM dev_agentprof_profile_tool_concurrency_bins ORDER BY root_capture_id, n LIMIT 400;
+```
+
+In the first query, `capture_id` is the root capture and `busy_fraction` includes its
+subagents. `dev_agentprof_capture_activity_bins` has the same bins for each capture
+on its own.
+
 Occupancy uses interval unions, not summed durations. A large model-only share
 means recorded responses dominate the measured activity—not proof of provider
 compute time. Gaps are **unattributed**, not inferred thinking, queueing, approval
@@ -107,90 +132,42 @@ explicit capture-scoped flows, ancestry, then unambiguous containment. Ambiguous
 work stays unassigned; provider-request rows linked to responses are not counted
 twice. Report unknown models/tools and unassigned counts alongside occupancy.
 
+To see what happened inside a turn, list its events in order (mirrors expanding a
+turn in the **Turns** tab). This query takes the longest turn. For another one,
+replace the subquery with its `prompt_id`:
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.turns;
+SELECT id, kind, name, start_ts, measured_ns, depth, incomplete, is_error,
+  model, input_tokens, output_tokens, first_content_ms, call_id, parent_call_id,
+  child_session, child_prompt_id, has_inference, total_events
+FROM dev_agentprof_turn_waterfall(
+  (
+    SELECT prompt_id FROM dev_agentprof_turns
+    ORDER BY display_end_ts - start_ts DESC, prompt_id LIMIT 1
+  ),
+  200
+)
+ORDER BY start_ts, id;
+```
+
+It returns at most the number of rows in the last argument; `total_events` is how
+many there are. Follow a subagent with `child_prompt_id`. When `has_inference` is 1,
+continue with [agent inference]($SKILL_ROOT/workflows/agentprof/analyze_agent_inference.md).
+The function also returns `intent`, `arguments` and `response_text`. Select those
+only when the question needs them, because they are recorded content.
+
 Without prompts, do not manufacture turns from iterations. Analyze recorded
 responses and tools instead.
 
 ## 3. Drill into the strongest evidence
 
 - Response latency/usage: [model performance]($SKILL_ROOT/workflows/agentprof/analyze_model_performance.md).
+- The model server's inference steps and GPU work, when it was recorded too: [agent inference]($SKILL_ROOT/workflows/agentprof/analyze_agent_inference.md).
 - Tool serialization, scripts or workers: [tools and delegation]($SKILL_ROOT/workflows/agentprof/analyze_tools_and_delegation.md).
 - Context growth or compaction: [context pressure]($SKILL_ROOT/workflows/agentprof/analyze_context_pressure.md).
 - Before/after or harness comparisons: [compare runs]($SKILL_ROOT/workflows/agentprof/compare_agent_runs.md).
 - Recorded CPU/memory samples and companion Linux system traces (CPU scheduling, child processes, host stats): [runtime resources]($SKILL_ROOT/workflows/agentprof/correlate_runtime_resources.md).
-
-### Follow a model call into SGLang
-
-For combined harness and SGLang/Kineto recordings, start with all assistant
-messages, including ones with no matching server evidence. This needs both SQL
-packages, `dev.agentprof` and `org.pytorch`:
-
-```sql
-INCLUDE PERFETTO MODULE dev.agentprof.inference_links;
-SELECT message_id, capture_id, model, match_status
-FROM dev_agentprof_inference_calls
-ORDER BY message_id
-LIMIT 100;
-SELECT * FROM dev_agentprof_message_inference ORDER BY message_id LIMIT 100;
-SELECT * FROM dev_agentprof_message_steps ORDER BY message_id, forward_id LIMIT 100;
-```
-
-`dev_agentprof_message_inference` counts the recorded steps of each matched
-message, and `dev_agentprof_message_steps` lists them. The turn of a message is
-`prompt_id` in `dev_agentprof_turn_events` (`dev.agentprof.turns`), where `id` is
-the message ID.
-
-`request_id` and `response_id` are exact match methods. Do not infer a link
-for `unmatched` or `ambiguous` messages from time overlap. Compare server usage
-with captured stages to flag partial coverage; step counts are not token counts.
-For a selected message, inspect `forward_id`, `query_tokens`, `kv_tokens` and
-`step_id` in `dev_agentprof_message_steps`. A step without `step_id` has no slice,
-so its GPU work is unknown. `dev_agentprof_inference_kernels` has the kernels of
-each `step_id`: `launch_id` is the host launch inside the step on the same thread,
-and a recorded flow connects it to `kernel_id` on the GPU, possibly after the host
-step ends. Use these slice IDs for timeline verification. Batched requests share the same
-step and kernels: never charge each request the full duration or sum across
-members. Unlinked kernels are not evidence of idle time.
-
-### Inspect one SGLang step
-
-Choose a `step_id` from the steps above. This query takes the first step of the
-first message:
-
-```sql
-INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
-SELECT * FROM dev_agentprof_step_stages
-WHERE step_id = (
-  SELECT step_id FROM dev_agentprof_message_steps
-  WHERE step_id IS NOT NULL ORDER BY message_id, forward_id LIMIT 1
-)
-ORDER BY summed_gpu_ns DESC;
-```
-
-`dev_agentprof_stage_steps` has the mode, batch size and process of the step. To
-compare the stages of all steps, use `dev_agentprof_profile_steps`
-(`dev.agentprof.inference_profile`), where each step counts once even when several
-requests share it.
-
-Report CPU annotation self time separately from **summed GPU work**. The
-latter is not accelerator busy time or elapsed time. Keep `Unattributed`;
-missing labels are not evidence that a stage was skipped. Read
-`attribution_gap` in `dev_agentprof_stage_kernels` to distinguish missing
-annotations, unresolved graph nodes, and unverified launch or process links.
-A missing operation label does not invalidate the stage. Inspect `op` and
-`layer_id` in `dev_agentprof_stage_kernels` and `dev_agentprof_stage_scopes`
-for the selected `step_id`. Null step IDs denote detached annotations; do not
-attach sampling to a nearby step by timestamp. For replayed work, inspect
-`dev_agentprof_stage_replays` by `step_id`, `replay_id` and `launch_id`.
-
-```sql
-INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
-SELECT * FROM dev_agentprof_replay_nodes ORDER BY step_id, graph_key, node_type, stage LIMIT 100;
-```
-
-It has no rows when no step replayed a graph. These are **graph definition counts**,
-not executed kernel counts or timings. The exporter records enumeration indices,
-not CUDA graph node identities. Do not match them to GPU slices by index,
-timestamp order, or kernel name.
 
 ## Reporting and privacy
 

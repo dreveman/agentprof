@@ -144,7 +144,7 @@ class PackagedSkillTest(unittest.TestCase):
             skill_builder_spec.loader.exec_module(skill_builder)
             router = (skill / "SKILL.md").read_text()
             for domain, source, expected_pages in (
-                ("agentprof", ROOT / "ai/skills/dev.agentprof/workflows/agentprof", 8),
+                ("agentprof", ROOT / "ai/skills/dev.agentprof/workflows/agentprof", 9),
                 ("pytorch", ROOT / "ai/skills/org.pytorch/workflows/pytorch", 6),
             ):
                 for path in sorted(source.rglob("*")):

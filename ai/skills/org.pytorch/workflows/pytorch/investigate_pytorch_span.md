@@ -50,6 +50,13 @@ SELECT * FROM org_pytorch_span_processes ORDER BY span_id, upid;
 SELECT * FROM org_pytorch_distributed_info;
 ```
 
+For what each span ran on, and whether it trained a model:
+
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.workload;
+SELECT * FROM org_pytorch_span_labels ORDER BY span_id, label;
+```
+
 If no rows are returned from `org_pytorch_spans`, the trace contains no
 `PyTorch Profiler` or `PyTorch Workload` recording spans; fall back to general
 GPU or CPU Perfetto workflows.
