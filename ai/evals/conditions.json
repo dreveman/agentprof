@@ -10,7 +10,7 @@
     },
     "skill": {
       "_doc": "The skill of this checkout, packaged as in a release.",
-      "plugin_dirs": ["{assets}/skill/plugins/perfetto"],
+      "plugin_dirs": ["{assets}/plugin"],
       "path": ["{assets}/bin"]
     }
   }

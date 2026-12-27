@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Package Perfetto's assembled skill with the AgentProf workflow overlay."""
+"""Package the agentprof skill: its workflows, SQL modules, report tool and Trace Processor launcher."""
 
 import argparse
 import hashlib
@@ -21,6 +21,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKOUT = ROOT / "third_party/src/perfetto"
+SKILL = "agentprof"
+SKILL_SOURCE = ROOT / "ai/skills/agentprof"
+WRAPPER = CHECKOUT / "tools/trace_processor"
 OVERLAY = ROOT / "ai/skills/dev.agentprof/workflows/agentprof"
 PYTORCH_OVERLAY = ROOT / "ai/skills/org.pytorch/workflows/pytorch"
 STDLIB = ROOT / "stdlib"
@@ -43,6 +46,32 @@ def stdlib_packages():
     )
 
 
+def assemble(destination, report_tool=REPORT_TOOL):
+    """Write the skill to destination/agentprof, with Perfetto's own bundler."""
+    with tempfile.TemporaryDirectory(prefix="agentprof-ai-source-") as temporary:
+        source = Path(temporary)
+        shutil.copytree(SKILL_SOURCE, source, dirs_exist_ok=True)
+        (source / "infra-references").mkdir()
+        shutil.copy(CHECKOUT / "ai/skills/perfetto/infra-references/querying.md", source / "infra-references")
+        for domain, overlay in workflow_overlays():
+            shutil.copytree(overlay, source / "workflows" / domain)
+        for prefix, package in stdlib_packages():
+            shutil.copytree(package, source / prefix)
+        subprocess.run([sys.executable, str(CHECKOUT / "tools/gen_skill_bundle.py"), "--skill", str(source),
+                        "--adapter", str(source / "environment-references/cli.md"), "--out", str(destination)],
+                       check=True, stdout=subprocess.DEVNULL)
+    skill = destination / SKILL
+    (skill / "bin").mkdir()
+    for tool, name in ((WRAPPER, "trace_processor"), (report_tool, "agentprof-report.mjs")):
+        shutil.copyfile(tool, skill / "bin" / name)
+        (skill / "bin" / name).chmod(0o755)
+    return skill
+
+
+def perfetto_release():
+    return json.loads((CHECKOUT / "ai/extensions/claude-code/plugin.json").read_text())["version"]
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -57,8 +86,7 @@ def provenance(revision, epoch, wrapper, perfetto_version):
     if epoch < 0:
         raise ValueError("epoch must be nonnegative")
     manifest = wrapper_manifest(wrapper)
-    expected_version = json.loads((CHECKOUT / "ai/extensions/claude-code/plugin.json").read_text())["version"]
-    if perfetto_version != expected_version or any(f"/{perfetto_version}/" not in item["url"] for item in manifest):
+    if perfetto_version != perfetto_release() or any(f"/{perfetto_version}/" not in item["url"] for item in manifest):
         raise ValueError("Perfetto manifests and bundled runtime version disagree")
     return {
         "agentprof_revision": revision,
@@ -84,7 +112,7 @@ def write_archive(skill, archive, metadata):
             if not path.is_file():
                 continue
             mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
-            info = zipfile.ZipInfo("perfetto/" + path.relative_to(skill).as_posix(), timestamp)
+            info = zipfile.ZipInfo(f"{SKILL}/" + path.relative_to(skill).as_posix(), timestamp)
             info.create_system = 3
             info.external_attr = (stat.S_IFREG | mode) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
@@ -128,7 +156,7 @@ def extract_verified(archive, destination):
             path = PurePosixPath(info.filename)
             mode = info.external_attr >> 16
             if (path.is_absolute() or ".." in path.parts or "\\" in info.filename
-                    or not path.parts or path.parts[0] != "perfetto"
+                    or not path.parts or path.parts[0] != SKILL
                     or path.as_posix() != info.filename or info.filename in seen
                     or not stat.S_ISREG(mode) or stat.S_IMODE(mode) not in (0o644, 0o755)):
                 raise ValueError(f"unsafe or duplicate ZIP entry: {info.filename}")
@@ -137,17 +165,17 @@ def extract_verified(archive, destination):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(bundle.read(info))
             target.chmod(mode & 0o777)
-    skill = destination / "perfetto"
+    skill = destination / SKILL
     metadata = json.loads((skill / PROVENANCE).read_text())
     if (skill / "SKILL-template.md").exists() or not (skill / "SKILL.md").is_file():
-        raise ValueError("expected one assembled perfetto skill, not a source template")
+        raise ValueError("expected one assembled skill, not a source template")
     router = (skill / "SKILL.md").read_text()
-    if not router.startswith("---\nname: perfetto\n"):
+    if not router.startswith(f"---\nname: {SKILL}\n"):
         raise ValueError("invalid skill identity")
     if (skill / "LICENSE").read_bytes() != (ROOT / "LICENSE").read_bytes():
         raise ValueError("license mismatch")
     wrapper = skill / "bin/trace_processor"
-    if (wrapper.read_bytes() != (CHECKOUT / "tools/trace_processor").read_bytes()
+    if (wrapper.read_bytes() != WRAPPER.read_bytes()
             or not wrapper.stat().st_mode & stat.S_IXUSR):
         raise ValueError("bundled wrapper must be upstream-identical and executable")
     expected_metadata = provenance(metadata["agentprof_revision"], metadata["build_epoch"],
@@ -196,26 +224,26 @@ def verify_runtime(skill, metadata):
     env = {**os.environ, "PERFETTO_TRACE_PROCESSOR": str(wrapper), "AGENTPROF_SKILL_ROOT": str(skill)}
     subprocess.run([sys.executable, str(ROOT / "tools/test_skills_sql.py")], env=env, check=True, timeout=300)
     with tempfile.TemporaryDirectory(prefix="ap-ai-") as temporary:
-        root = Path(temporary)
-        trace = root / "empty.json"
+        trace = Path(temporary) / "empty.json"
         trace.write_text('{"traceEvents": []}')
-        socket = root / "trace.sock"
-        log = root / "server.log"
-        pkg_dir = skill / "workflows/agentprof/stdlib/dev/agentprof"
-        pytorch_pkg_dir = skill / "workflows/pytorch/stdlib/org/pytorch"
-        with log.open("w") as output:
-            server = subprocess.Popen([str(wrapper), "server", "unix", "--path", str(socket),
-                                       "--add-sql-package", f"{pkg_dir}@dev.agentprof",
-                                       "--add-sql-package", f"{pytorch_pkg_dir}@org.pytorch",
-                                       "--idle-timeout", "60s", str(trace)],
-                                      stdout=output, stderr=output)
-            try:
-                deadline = time.monotonic() + 30
-                while not socket.exists():
-                    if server.poll() is not None or time.monotonic() >= deadline:
-                        raise RuntimeError(f"packaged warm session failed: {log.read_text()}")
-                    time.sleep(.05)
-                subprocess.run([str(wrapper), "query", "--remote", str(socket),
+        # The command that SKILL.md tells agents to run. Two agents must get different sessions.
+        start = re.search(r"^trace_processor server unix (?:.*\\\n)*.*$", (skill / "SKILL.md").read_text(), re.M)
+        if start is None:
+            raise ValueError("SKILL.md does not say how to load a trace")
+        env = {**os.environ, "SKILL_ROOT": str(skill), "PATH": f"{wrapper.parent}{os.pathsep}{os.environ['PATH']}"}
+        sessions = []
+        try:
+            for _ in range(2):
+                # In a file, because the session keeps a pipe open.
+                log = Path(temporary) / "server.log"
+                with log.open("w") as output:
+                    subprocess.run(["sh", "-c", start[0].replace("TRACE_FILE", str(trace))], env=env, check=True,
+                                   stdin=subprocess.DEVNULL, stdout=output, stderr=output, timeout=60)
+                sessions += re.findall(r"\bsession=(\S+)", log.read_text())
+            if len(set(sessions)) != 2:
+                raise RuntimeError(f"expected two sessions with different names: {sessions}")
+            for session in sessions:
+                subprocess.run([str(wrapper), "query", "--remote", session,
                                 "INCLUDE PERFETTO MODULE dev.agentprof.captures; "
                                 "INCLUDE PERFETTO MODULE dev.agentprof.activity; "
                                 "INCLUDE PERFETTO MODULE dev.agentprof.turns; "
@@ -223,14 +251,9 @@ def verify_runtime(skill, metadata):
                                 "SELECT * FROM dev_agentprof_inventory; "
                                 "SELECT * FROM org_pytorch_spans;"],
                                check=True, capture_output=True, timeout=60)
-            finally:
-                if server.poll() is None:
-                    server.terminate()
-                    try:
-                        server.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        server.kill()
-                        server.wait(timeout=10)
+        finally:
+            for session in sessions:
+                subprocess.run([str(wrapper), "server", "kill", session], capture_output=True, timeout=60)
     return {"native_version": version, "native_sha256": entry["sha256"],
             "platform": entry["arch"], "packaged_sql_tests": True, "warm_session": True}
 
@@ -241,14 +264,8 @@ def build(out, revision, epoch, verify=False, report_tool=REPORT_TOOL):
     out.mkdir(parents=True, exist_ok=True)
     (out / "agentprof-ai-skill.verification.json").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="agentprof-ai-build-") as temporary:
-        assembled = Path(temporary) / "assembled"
-        subprocess.run([sys.executable, str(CHECKOUT / "tools/release/build_ai_agents.py"),
-                        "--output", str(assembled)], check=True, cwd=CHECKOUT)
-        skill = assembled / "plugins/perfetto/skills/perfetto"
-        shutil.copyfile(report_tool, skill / "bin/agentprof-report.mjs")
-        (skill / "bin/agentprof-report.mjs").chmod(0o755)
-        metadata = provenance(revision, epoch, skill / "bin/trace_processor",
-                              json.loads((assembled / "BRANCH_METADATA.json").read_text())["tag"])
+        skill = assemble(Path(temporary), report_tool)
+        metadata = provenance(revision, epoch, skill / "bin/trace_processor", perfetto_release())
         archive = out / ARCHIVE
         checksum = write_archive(skill, archive, metadata)
         (out / "agentprof-ai-skill.provenance.json").write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")

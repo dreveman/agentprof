@@ -5,7 +5,7 @@ workloads. It’s designed for agents to efficiently investigate complex systems
 and produce visual evidence that makes their findings easy for people to
 understand and verify.
 
-[Explore the UI](https://ui.agentprof.dev/) · [Getting started](#getting-started) · [AI analysis skills](#ai-analysis-skills) · [Investigation guide](docs/investigating-agents.md) · [Evidence reports](docs/evidence-reports.md) · [Development](CONTRIBUTING.md)
+[Explore the UI](https://ui.agentprof.dev/) · [Getting started](#getting-started) · [AI skill](#ai-analysis-skills) · [Investigation guide](docs/investigating-agents.md) · [Evidence reports](docs/evidence-reports.md) · [Development](CONTRIBUTING.md)
 
 ## Where can we save the most time?
 
@@ -102,7 +102,7 @@ See the
 [drill-down guide](docs/investigating-agents.md#follow-a-model-response-into-gpu-work)
 for the SQL behind the links.
 
-Use the [Perfetto skill](#ai-analysis-skills) to investigate Pi, Claude Code,
+Use the [AI skill](#ai-analysis-skills) to investigate Pi, Claude Code,
 Codex, and Muse Code recordings alongside GPU-accelerated inference workloads
 such as SGLang. The [PyTorch workflows](ai/skills/org.pytorch/workflows/pytorch/investigate_pytorch_span.md)
 cover operators, GPU kernels, and accelerator utilization.
@@ -115,33 +115,36 @@ and open `.pftrace` recordings from Files, AirDrop, or the Share Sheet.
 
 ## AI analysis skills
 
-The recording integrations and analysis skills are installed separately. Download
-`agentprof-ai-skill.zip` and its `.sha256` file from an
-[AgentProf release](https://github.com/dreveman/agentprof/releases), verify the
-checksum, and extract the archive into a temporary directory. It contains one
-`perfetto/` skill folder; place that folder in your agent's skills directory.
-The ZIP becomes available with releases containing this workflow. Before the
-first release, build it from source as described in [CONTRIBUTING.md](CONTRIBUTING.md).
+The `agentprof` skill teaches a coding agent to analyze recordings. It has workflows
+for capturing a run, slow runs, model performance, inference, tools and delegation,
+context pressure, runtime resources, comparing runs, and PyTorch Profiler traces.
+No AgentProf checkout or UI is needed.
 
-The skill combines upstream Perfetto instructions with AgentProf workflows for
-installing the recording plugins and capturing a run, slow runs, model
-performance, tools/delegation, context pressure, run comparisons and runtime
-resources. It bundles Perfetto's Trace Processor launcher, which
-downloads and verifies a pinned native binary on first use. No AgentProf checkout
-or UI is needed for analysis.
+The skill is installed separately from the recording integrations:
+
+1. Download `agentprof-ai-skill.zip` and its `.sha256` file from an
+   [AgentProf release](https://github.com/dreveman/agentprof/releases), and verify the
+   checksum. Before the first release with these files, build them from source as
+   described in [CONTRIBUTING.md](CONTRIBUTING.md#build-the-ai-release-artifact).
+2. Put the `agentprof/` folder from the ZIP in your agent's skills directory.
+
+It works next to [Perfetto's own skill](https://github.com/google/perfetto/tree/main/ai/skills),
+which covers Android, Linux and other traces. Earlier builds replaced that skill. If
+your `perfetto/` folder contains `AGENTPROF_RELEASE.json`, reinstall Perfetto's.
+
+The skill includes Perfetto's Trace Processor launcher, which downloads and verifies a
+pinned native binary on first use.
 
 Ask for an **evidence report** to get the findings as one HTML file that opens
 offline, with the Agent Profiler's own charts and tables. Every number in it comes
 from a query on the trace. See [Evidence reports](docs/evidence-reports.md).
 
-**Do not silently overwrite an existing `perfetto` skill.** This is an
-AgentProf-enhanced replacement, not a second side-by-side skill. Back up the
-existing installation and replace it only deliberately; other installed skills
-should remain untouched. The `dev.agentprof` name identifies the source overlay,
-not the installed skill. The archive does not contain a marketplace installer.
+It works next to [Perfetto's own skill](https://github.com/google/perfetto/tree/main/ai/skills),
+which covers Android, Linux and other traces. Earlier builds replaced that skill: if
+your `perfetto/` folder contains `AGENTPROF_RELEASE.json`, reinstall Perfetto's.
 
-Review trace contents before sharing them; the skills do
-not upload recordings or call a model to generate test traces.
+Review trace contents before sharing them. The skill does not upload recordings, but
+your agent sends what it reads to its model provider.
 
 ## Why record a trace instead of only reading a transcript?
 
@@ -351,7 +354,7 @@ the [investigation guide](docs/investigating-agents.md).
 ## How it works
 
 ```text
-                                             ┌─ Agent: Perfetto skill + SQL
+                                             ┌─ Agent: agentprof skill + SQL
 Harness integration → Perfetto trace on disk ┤
                                              └─ Human: Agent Profiler UI
 ```

@@ -20,7 +20,7 @@ class UploadSkillTest(unittest.TestCase):
         provenance = json.dumps({"perfetto_version": "v57.2",
             "trace_processor_prebuilts": [{"arch": "linux-amd64", "sha256": "a" * 64}]})
         with zipfile.ZipFile(self.root / uploader.ASSETS[0], "w") as archive:
-            archive.writestr("perfetto/AGENTPROF_RELEASE.json", provenance)
+            archive.writestr("agentprof/AGENTPROF_RELEASE.json", provenance)
         checksum = uploader.hashlib.sha256((self.root / uploader.ASSETS[0]).read_bytes()).hexdigest()
         (self.root / uploader.ASSETS[1]).write_text(f"{checksum}  {uploader.ASSETS[0]}\n")
         (self.root / uploader.ASSETS[2]).write_text(provenance)

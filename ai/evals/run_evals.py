@@ -20,7 +20,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import sys
 import tarfile
 import tempfile
@@ -29,29 +28,44 @@ EVALS = Path(__file__).resolve().parent
 ROOT = EVALS.parents[1]
 CHECKOUT = ROOT / "third_party/src/perfetto"
 RUNNER = CHECKOUT / "ai/evals/run_evals.py"
-REPORT_TOOL = ROOT / "artifacts/report/agentprof-report.mjs"
+# trace_processor keeps its sessions in one folder per user. Agents without the skill
+# choose names such as "s1", and two of them with the same name would read each other's
+# trace, so each trial gets its own folder. It is found through PYTHONUSERBASE, which
+# Perfetto's runner sets per trial: agents set XDG_RUNTIME_DIR and TMPDIR themselves.
+LAUNCHER = """#!/bin/sh
+trial=${PYTHONUSERBASE:?is not set, so this is not an eval}
+export XDG_RUNTIME_DIR="${trial%/*}" TMPDIR="${trial%/*}"
+exec '{binary}' "$@"
+"""
 
 
 def prepare_assets(assets):
     """What conditions.json and the cases call {assets}: the skill, trace_processor and archives."""
-    skill = assets / "skill"
-    # The same steps as tools/release/build-ai-skill.py, but kept as an agent plugin.
-    subprocess.run([sys.executable, str(CHECKOUT / "tools/release/build_ai_agents.py"), "--output", str(skill)],
-                   check=True, cwd=CHECKOUT, stdout=subprocess.DEVNULL)
-    skill_bin = skill / "plugins/perfetto/skills/perfetto/bin"
-    if REPORT_TOOL.is_file():
-        shutil.copy2(REPORT_TOOL, skill_bin)
-    else:
-        print("Note: the skill has no evidence report tool. Run python3 tools/perfetto build-report to add it.")
+    builder = load("build_ai_skill", ROOT / "tools/release/build-ai-skill.py")
+    if not builder.REPORT_TOOL.is_file():
+        sys.exit("The evidence report tool is missing: run python3 tools/perfetto build-report")
+    plugin = assets / "plugin"
+    skill = builder.assemble(plugin / "skills")
+    (plugin / ".claude-plugin").mkdir()
+    (plugin / ".claude-plugin/plugin.json").write_text(json.dumps({"name": "agentprof-skill", "version": "0.0.0"}))
     # Every condition uses the same binary, so that only the skill makes a difference.
     binary = Path(os.environ.get("PERFETTO_TRACE_PROCESSOR", CHECKOUT / "tools/trace_processor"))
-    for directory in (assets / "bin", skill_bin):
+    shutil.copy2(binary, assets / "trace_processor_shell")
+    for directory in (assets / "bin", skill / "bin"):
         directory.mkdir(exist_ok=True)
-        shutil.copy2(binary, directory / "trace_processor")
+        (directory / "trace_processor").write_text(LAUNCHER.replace("{binary}", str(assets / "trace_processor_shell")))
+        (directory / "trace_processor").chmod(0o755)
     for name, members in json.loads((EVALS / "archives.json").read_text()).items():
         with tarfile.open(assets / name, "w") as archive:
             for member in members:
                 archive.add(ROOT / member, arcname=Path(member).name)
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def load_runner():
@@ -59,9 +73,7 @@ def load_runner():
     # loading, because the runner reads it once.
     os.environ.setdefault("EVAL_CONTAMINATION_RE",
                           re.escape(str(ROOT)) + r"|\.local/share/perfetto/prebuilts/trace_processor")
-    spec = importlib.util.spec_from_file_location("perfetto_run_evals", RUNNER)
-    runner = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(runner)
+    runner = load("perfetto_run_evals", RUNNER)
     # Our cases and conditions, and our checkout as the one to hide from the agents.
     runner.ROOT = EVALS
     runner.REPO = ROOT
@@ -105,10 +117,6 @@ def main():
         os.environ["EVAL_ASSETS"] = assets
         # It points into the checkout, and agents would find it there.
         os.environ.pop("PERFETTO_TRACE_PROCESSOR", None)
-        # On Linux, trace_processor keeps its named sessions here. Without it they are
-        # in the private TMPDIR of each trial. Otherwise two agents that choose the
-        # same name read each other's trace.
-        os.environ.pop("XDG_RUNTIME_DIR", None)
         runner.main()
 
 
