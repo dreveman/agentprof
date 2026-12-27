@@ -20,6 +20,12 @@ import {
 } from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
+import {
+  unsavedState,
+  type SavedSet,
+  type ViewState,
+  TableState,
+} from '../../core/embedder/agentprof_view_state';
 import {Button} from '../../widgets/button';
 import {KernelTable} from './kernels';
 import {OperatorTable} from './operators';
@@ -50,7 +56,8 @@ export interface FunctionListAttrs {
   readonly limit?: number;
   readonly defaultLimit?: number;
   readonly maxOperators?: number;
-  readonly expanded?: Set<string>;
+  /** Keeps open rows and sorting. Without it, they last as long as the table. */
+  readonly state?: ViewState;
   readonly focusedFunction?: string;
   readonly onInspect?: (name: string) => void;
   readonly onFocusFunction?: (name: string) => void;
@@ -59,12 +66,18 @@ export interface FunctionListAttrs {
 }
 
 export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
-  private readonly localExpanded = new Set<string>();
-  private readonly expandedAllOperators = new Set<string>();
-  private readonly expandedAllKernels = new Set<string>();
-  private showAll = false;
-  private sortColumn: FunctionSortColumn = 'total';
-  private sortDirection: 'asc' | 'desc' = 'desc';
+  private state!: ViewState;
+  private table!: TableState<FunctionSortColumn>;
+
+  oninit({attrs}: m.CVnode<FunctionListAttrs>) {
+    this.state = attrs.state ?? unsavedState();
+    this.table = new TableState(this.state, 'total');
+    this.expandedAllOperators = this.state.names('allOperators');
+    this.expandedAllKernels = this.state.names('allKernels');
+  }
+
+  private expandedAllOperators!: SavedSet<string>;
+  private expandedAllKernels!: SavedSet<string>;
   private lastScrolledFunction?: string;
 
   oncreate({dom, attrs}: m.CVnodeDOM<FunctionListAttrs>) {
@@ -87,21 +100,16 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
   }
 
   private toggleSort(column: FunctionSortColumn) {
-    if (this.sortColumn === column) {
-      this.sortDirection = this.sortDirection === 'desc' ? 'asc' : 'desc';
-    } else {
-      this.sortColumn = column;
-      this.sortDirection = column === 'name' ? 'asc' : 'desc';
-    }
+    this.table.sortBy(column, column === 'name' ? 'asc' : 'desc');
   }
 
   private sortFunctions(
     functions: ReadonlyArray<FunctionSummary>,
   ): FunctionSummary[] {
-    const dir = this.sortDirection === 'asc' ? 1 : -1;
+    const dir = this.table.sortDirection === 'asc' ? 1 : -1;
     return [...functions].sort((a, b) => {
       let cmp = 0;
-      switch (this.sortColumn) {
+      switch (this.table.sortColumn) {
         case 'name':
           cmp = a.name.localeCompare(b.name);
           break;
@@ -151,7 +159,6 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
       limit,
       defaultLimit,
       maxOperators,
-      expanded,
       focusedFunction,
       onInspect,
       onFocusFunction,
@@ -165,7 +172,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
         'No record_function regions were recorded in this profile.',
       );
     }
-    const expandedSet = expanded ?? this.localExpanded;
+    const expandedSet = this.table.open;
     const totalWindow =
       spanDuration ??
       functions.reduce((max, fn) => (fn.total > max ? fn.total : max), 0n);
@@ -188,7 +195,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
       defaultLimit !== undefined &&
       focusedFunction !== undefined &&
       sorted.findIndex((fn) => fn.name === focusedFunction) >= defaultLimit;
-    const isShowingAll = this.showAll || focusedOutsideDefault;
+    const isShowingAll = this.table.showAll || focusedOutsideDefault;
     const visibleFunctions =
       limit !== undefined
         ? sorted.slice(0, limit)
@@ -205,7 +212,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
             'tr',
             columns.map(([key, label]) => {
               const col = key as FunctionSortColumn;
-              const active = this.sortColumn === col;
+              const active = this.table.sortColumn === col;
               return m(
                 'th.pf-pytorch-sortable',
                 {
@@ -214,7 +221,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                     ? 'pf-pytorch-sortable--active'
                     : undefined,
                   'aria-sort': active
-                    ? this.sortDirection === 'asc'
+                    ? this.table.sortDirection === 'asc'
                       ? 'ascending'
                       : 'descending'
                     : 'none',
@@ -261,12 +268,9 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                 onInspect(fn.name);
                 return;
               }
-              if (expandedSet.has(fn.name)) {
-                expandedSet.delete(fn.name);
-              } else {
-                expandedSet.add(fn.name);
-              }
+              expandedSet.toggle(fn.name);
             };
+            const state = this.state.part(fn.name);
             return [
               m(
                 'tr.pf-pytorch-session-row.pf-pytorch-function-row',
@@ -385,6 +389,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                         ),
                         m(CallInstancesSection, {
                           host,
+                          state: state.part('calls'),
                           kind: 'function',
                           spanId: fn.spanId,
                           name: fn.name,
@@ -396,6 +401,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                           renderInstanceDetails: (inst) =>
                             m(SampleWaterfall, {
                               host,
+                              state: state.part('calls').part(inst.id),
                               kind: 'function',
                               sampleId: inst.id,
                               name: fn.name,
@@ -417,6 +423,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                           : [
                               m(OperatorTable, {
                                 host,
+                                state: state.part('operators'),
                                 operators,
                                 onFocusOperator: onInspectOperator,
                                 onFocusKernel: onInspectKernel,
@@ -435,13 +442,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                                         fn.operators.length.toLocaleString() +
                                         ' operators',
                                     onclick: () => {
-                                      if (showAllOps) {
-                                        this.expandedAllOperators.delete(
-                                          fn.name,
-                                        );
-                                      } else {
-                                        this.expandedAllOperators.add(fn.name);
-                                      }
+                                      this.expandedAllOperators.toggle(fn.name);
                                     },
                                   }),
                                 ),
@@ -454,6 +455,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                             ),
                             m(KernelTable, {
                               host,
+                              state: state.part('kernels'),
                               kernels,
                               onFocusKernel: onInspectKernel,
                               nested: true,
@@ -469,11 +471,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
                                       fnKernels.length.toLocaleString() +
                                       ' kernels',
                                   onclick: () => {
-                                    if (showAllKernels) {
-                                      this.expandedAllKernels.delete(fn.name);
-                                    } else {
-                                      this.expandedAllKernels.add(fn.name);
-                                    }
+                                    this.expandedAllKernels.toggle(fn.name);
                                   },
                                 }),
                               ),
@@ -496,7 +494,7 @@ export class FunctionList implements m.ClassComponent<FunctionListAttrs> {
               ? `Show top ${defaultLimit} functions`
               : `Show all ${sorted.length.toLocaleString()} functions`,
             onclick: () => {
-              this.showAll = !isShowingAll;
+              this.table.showAll = !isShowingAll;
             },
           }),
         ),

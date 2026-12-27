@@ -83,3 +83,6 @@ conversations, credentials and scratch workspaces are excluded from the repo.
 `npm run trace:example` rebuilds the UI bundle without calling a model.
 `npm run check:example` validates source checksums, session identity, usage,
 context composition, nested tools, flows and import health.
+
+Open Claude Code's tools compared with Pi's, next to the timeline:
+`https://ui.agentprof.dev/#!/?agentprof_example=comparison&example_state=compare-tools`

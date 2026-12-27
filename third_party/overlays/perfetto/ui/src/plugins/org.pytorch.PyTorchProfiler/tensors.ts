@@ -15,6 +15,11 @@
 
 import m from 'mithril';
 import {
+  unsavedState,
+  type ViewState,
+  TableState,
+} from '../../core/embedder/agentprof_view_state';
+import {
   disclosureRow,
   disclosureToggle,
 } from '../../core/embedder/agentprof_disclosure';
@@ -154,34 +159,36 @@ type TensorSortColumn =
 export interface TensorInputTableAttrs {
   readonly inputs: ReadonlyArray<TensorInputSummary>;
   readonly defaultLimit?: number;
+  /** Keeps open rows and sorting. Without it, they last as long as the table. */
+  readonly state?: ViewState;
   readonly onFocusOperator?: (name: string) => void;
 }
 
 export class TensorInputTable implements m.ClassComponent<TensorInputTableAttrs> {
-  private readonly expanded = new Set<string>();
-  private showAll = false;
-  private sortColumn: TensorSortColumn = 'calls';
-  private sortDirection: 'asc' | 'desc' = 'desc';
+  private state!: ViewState;
+  private table!: TableState<TensorSortColumn>;
+
+  oninit({attrs}: m.CVnode<TensorInputTableAttrs>) {
+    this.state = attrs.state ?? unsavedState();
+    this.table = new TableState(this.state, 'calls');
+  }
 
   private toggleSort(column: TensorSortColumn) {
-    if (this.sortColumn === column) {
-      this.sortDirection = this.sortDirection === 'desc' ? 'asc' : 'desc';
-    } else {
-      this.sortColumn = column;
-      this.sortDirection =
-        column === 'operator' || column === 'input' || column === 'dtype'
-          ? 'asc'
-          : 'desc';
-    }
+    this.table.sortBy(
+      column,
+      column === 'operator' || column === 'input' || column === 'dtype'
+        ? 'asc'
+        : 'desc',
+    );
   }
 
   private sortInputs(
     inputs: ReadonlyArray<TensorInputSummary>,
   ): TensorInputSummary[] {
-    const dir = this.sortDirection === 'asc' ? 1 : -1;
+    const dir = this.table.sortDirection === 'asc' ? 1 : -1;
     return [...inputs].sort((a, b) => {
       let cmp = 0;
-      switch (this.sortColumn) {
+      switch (this.table.sortColumn) {
         case 'operator':
           cmp = a.operator.localeCompare(b.operator);
           break;
@@ -240,7 +247,7 @@ export class TensorInputTable implements m.ClassComponent<TensorInputTableAttrs>
     ];
     const sorted = this.sortInputs(inputs);
     const visibleInputs =
-      defaultLimit !== undefined && !this.showAll
+      defaultLimit !== undefined && !this.table.showAll
         ? sorted.slice(0, defaultLimit)
         : sorted;
     return m(
@@ -253,7 +260,7 @@ export class TensorInputTable implements m.ClassComponent<TensorInputTableAttrs>
             'tr',
             columns.map(([key, label]) => {
               const col = key as TensorSortColumn;
-              const active = this.sortColumn === col;
+              const active = this.table.sortColumn === col;
               return m(
                 'th.pf-pytorch-sortable',
                 {
@@ -262,7 +269,7 @@ export class TensorInputTable implements m.ClassComponent<TensorInputTableAttrs>
                     ? 'pf-pytorch-sortable--active'
                     : undefined,
                   'aria-sort': active
-                    ? this.sortDirection === 'asc'
+                    ? this.table.sortDirection === 'asc'
                       ? 'ascending'
                       : 'descending'
                     : 'none',
@@ -285,13 +292,9 @@ export class TensorInputTable implements m.ClassComponent<TensorInputTableAttrs>
           'tbody',
           visibleInputs.flatMap((input) => {
             const rowKey = `${input.operator}:${input.input}:${dimensions(input.dims)}:${input.dtype ?? ''}:${dimensions(input.strides)}`;
-            const isExpanded = this.expanded.has(rowKey);
+            const isExpanded = this.table.open.has(rowKey);
             const toggle = () => {
-              if (isExpanded) {
-                this.expanded.delete(rowKey);
-              } else {
-                this.expanded.add(rowKey);
-              }
+              this.table.open.toggle(rowKey);
             };
             const elems = elementCount(input.dims);
             const width = dtypeByteWidth(input.dtype);
@@ -418,11 +421,11 @@ export class TensorInputTable implements m.ClassComponent<TensorInputTableAttrs>
         m(
           '.pf-pytorch-function__more',
           m(Button, {
-            label: this.showAll
+            label: this.table.showAll
               ? `Show top ${defaultLimit} tensor inputs`
               : `Show all ${sorted.length.toLocaleString()} tensor inputs`,
             onclick: () => {
-              this.showAll = !this.showAll;
+              this.table.showAll = !this.table.showAll;
             },
           }),
         ),

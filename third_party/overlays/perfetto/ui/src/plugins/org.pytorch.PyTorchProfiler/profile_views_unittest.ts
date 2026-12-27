@@ -7,7 +7,7 @@ import type {ProfilerSpanData} from './overview_data';
 import {SpanViews} from './profile_views';
 import {testData, workloadMetrics} from './span_testing';
 
-type Card = Exclude<{[K in keyof SpanViews]: SpanViews[K] extends () => unknown ? K : never}[keyof SpanViews], 'reset'>;
+type Card = {[K in keyof SpanViews]: SpanViews[K] extends () => unknown ? K : never}[keyof SpanViews];
 
 function draw(host: ViewHost, card: Card, options: {data?: ProfilerSpanData; baseline?: ProfilerSpanData; openTab?: (tab: string) => void} = {}) {
   const views = new SpanViews(host);
@@ -51,6 +51,47 @@ test.each(Object.entries(CARDS))('%s shows the same in the UI and in a report', 
   expect(onlyIn(live.content(), saved.content())).toEqual(ui);
   expect(onlyIn(saved.content(), live.content())).toEqual(report);
   expect(saved.root.innerHTML).not.toMatch(/in (the )?timeline|open the timeline|Explore/i);
+});
+
+test.each([...Object.keys(CARDS), 'functions', 'operators'])('%s looks the same when it is drawn again from its saved state', async (name) => {
+  const card = name as Card;
+  const data = name === 'workload' ? {...testData, workloadMetrics} : testData;
+  const {host} = liveHost();
+  const before = draw(host, card, {data});
+  const headers = () => before.root.querySelectorAll<HTMLElement>('table:first-of-type th.pf-pytorch-sortable');
+  headers()[headers().length - 1]?.click();
+  await before.redraw();
+  await before.openAllRows();
+  for (const details of before.root.querySelectorAll('details')) details.open = true;
+  await before.redraw();
+  const after = draw(host, card, {data});
+  for (let i = 0; i < 4; i++) await after.redraw();
+  expect(after.root.innerHTML).toBe(before.root.innerHTML);
+});
+
+test.each(['accelerators', 'kernels', 'ranks'] as const)('%s keep their baseline', async (card) => {
+  const {host} = liveHost();
+  const before = draw(host, card);
+  await before.openAllRows();
+  await before.click('Set as baseline');
+  expect(before.content().join()).toMatch(/Baseline (kernel|rank)/);
+  const after = draw(host, card);
+  for (let i = 0; i < 4; i++) await after.redraw();
+  expect(after.root.innerHTML).toBe(before.root.innerHTML);
+});
+
+test('selecting another profile starts fresh, and the same one keeps its state', async () => {
+  const {host} = liveHost();
+  const open = (span: number) => {
+    const views = new SpanViews(host);
+    views.select(span);
+    views.show({data: testData});
+    return drawView(host, () => views.tensors());
+  };
+  await open(1).openAllRows();
+  expect(open(1).root.querySelector('[aria-expanded="true"]')).not.toBeNull();
+  expect(open(2).root.querySelector('[aria-expanded="true"]')).toBeNull();
+  expect(open(1).root.querySelector('[aria-expanded="true"]')).toBeNull();
 });
 
 test('a report copies event IDs where the UI opens the timeline', async () => {

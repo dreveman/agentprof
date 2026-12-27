@@ -20,6 +20,12 @@ import {
 } from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
+import {
+  unsavedState,
+  type SavedSet,
+  type ViewState,
+  TableState,
+} from '../../core/embedder/agentprof_view_state';
 import {Button} from '../../widgets/button';
 import {KernelTable} from './kernels';
 import type {OperatorSummary} from './overview_data';
@@ -48,7 +54,8 @@ export interface OperatorTableAttrs {
   readonly totalSelf?: duration;
   readonly limit?: number;
   readonly defaultLimit?: number;
-  readonly expanded?: Set<string>;
+  /** Keeps open rows and sorting. Without it, they last as long as the table. */
+  readonly state?: ViewState;
   readonly focusedOperator?: string;
   readonly onInspect?: (name: string) => void;
   readonly onFocusOperator?: (name: string) => void;
@@ -57,11 +64,16 @@ export interface OperatorTableAttrs {
 }
 
 export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
-  private readonly localExpanded = new Set<string>();
-  private readonly expandedAllKernels = new Set<string>();
-  private showAll = false;
-  private sortColumn: OperatorSortColumn = 'self';
-  private sortDirection: 'asc' | 'desc' = 'desc';
+  private state!: ViewState;
+  private table!: TableState<OperatorSortColumn>;
+
+  oninit({attrs}: m.CVnode<OperatorTableAttrs>) {
+    this.state = attrs.state ?? unsavedState();
+    this.table = new TableState(this.state, 'self');
+    this.expandedAllKernels = this.state.names('allKernels');
+  }
+
+  private expandedAllKernels!: SavedSet<string>;
   private lastScrolledOperator?: string;
 
   oncreate({dom, attrs}: m.CVnodeDOM<OperatorTableAttrs>) {
@@ -91,23 +103,18 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
   }
 
   private toggleSort(column: OperatorSortColumn) {
-    if (this.sortColumn === column) {
-      this.sortDirection = this.sortDirection === 'desc' ? 'asc' : 'desc';
-    } else {
-      this.sortColumn = column;
-      this.sortDirection = column === 'name' ? 'asc' : 'desc';
-    }
+    this.table.sortBy(column, column === 'name' ? 'asc' : 'desc');
   }
 
   private sortOperators(
     operators: ReadonlyArray<OperatorSummary>,
   ): OperatorSummary[] {
-    const dir = this.sortDirection === 'asc' ? 1 : -1;
+    const dir = this.table.sortDirection === 'asc' ? 1 : -1;
     const kernelCount = (op: OperatorSummary) =>
       (op.kernels ?? []).reduce((sum, k) => sum + k.count, 0);
     return [...operators].sort((a, b) => {
       let cmp = 0;
-      switch (this.sortColumn) {
+      switch (this.table.sortColumn) {
         case 'name':
           cmp = a.name.localeCompare(b.name);
           break;
@@ -157,7 +164,6 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
       totalSelf,
       limit,
       defaultLimit,
-      expanded,
       focusedOperator,
       onInspect,
       onFocusOperator,
@@ -171,7 +177,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
         'No operator calls were recorded in this profile.',
       );
     }
-    const expandedSet = expanded ?? this.localExpanded;
+    const expandedSet = this.table.open;
     const sumSelf =
       totalSelf ?? operators.reduce((sum, op) => sum + op.self, 0n);
     const hasKernels = operators.some((op) => (op.kernels?.length ?? 0) > 0);
@@ -194,7 +200,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
       defaultLimit !== undefined &&
       focusedOperator !== undefined &&
       sorted.findIndex((op) => op.name === focusedOperator) >= defaultLimit;
-    const isShowingAll = this.showAll || focusedOutsideDefault;
+    const isShowingAll = this.table.showAll || focusedOutsideDefault;
     const visibleOperators =
       limit !== undefined
         ? sorted.slice(0, limit)
@@ -214,7 +220,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
             'tr',
             columns.map(([key, label]) => {
               const col = key as OperatorSortColumn;
-              const active = this.sortColumn === col;
+              const active = this.table.sortColumn === col;
               return m(
                 'th.pf-pytorch-sortable',
                 {
@@ -223,7 +229,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                     ? 'pf-pytorch-sortable--active'
                     : undefined,
                   'aria-sort': active
-                    ? this.sortDirection === 'asc'
+                    ? this.table.sortDirection === 'asc'
                       ? 'ascending'
                       : 'descending'
                     : 'none',
@@ -267,11 +273,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                 return;
               }
               if (!canExpand) return;
-              if (expandedSet.has(op.name)) {
-                expandedSet.delete(op.name);
-              } else {
-                expandedSet.add(op.name);
-              }
+              expandedSet.toggle(op.name);
             };
             const openOperatorDetail = () => {
               if (onInspect) {
@@ -283,6 +285,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                 host.openPage('/pytorch/operators');
               }
             };
+            const state = this.state.part(op.name);
             return [
               m(
                 'tr.pf-pytorch-session-row.pf-pytorch-operator-row',
@@ -415,6 +418,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                           ),
                         m(CallInstancesSection, {
                           host,
+                          state: state.part('calls'),
                           kind: 'operator',
                           spanId: op.spanId,
                           name: op.name,
@@ -426,6 +430,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                           renderInstanceDetails: (inst) =>
                             m(SampleWaterfall, {
                               host,
+                              state: state.part('calls').part(inst.id),
                               kind: 'operator',
                               sampleId: inst.id,
                               name: op.name,
@@ -443,6 +448,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                           ),
                           m(KernelTable, {
                             host,
+                            state: state.part('kernels'),
                             kernels: visibleKernels,
                             onFocusKernel,
                             nested: true,
@@ -457,11 +463,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
                                     opKernels.length.toLocaleString() +
                                     ' kernels',
                                 onclick: () => {
-                                  if (showAllKernels) {
-                                    this.expandedAllKernels.delete(op.name);
-                                  } else {
-                                    this.expandedAllKernels.add(op.name);
-                                  }
+                                  this.expandedAllKernels.toggle(op.name);
                                 },
                               }),
                             ),
@@ -484,7 +486,7 @@ export class OperatorTable implements m.ClassComponent<OperatorTableAttrs> {
               ? `Show top ${defaultLimit} operators`
               : `Show all ${sorted.length.toLocaleString()} operators`,
             onclick: () => {
-              this.showAll = !isShowingAll;
+              this.table.showAll = !isShowingAll;
             },
           }),
         ),

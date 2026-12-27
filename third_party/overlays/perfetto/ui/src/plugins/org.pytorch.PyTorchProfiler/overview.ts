@@ -56,7 +56,7 @@ import {
   traceHost,
   traceHref,
 } from './navigation';
-import {isId, viewState} from '../../core/embedder/agentprof_view_state';
+import {isFlag, isId, viewState} from '../../core/embedder/agentprof_view_state';
 import {
   CustomTabView,
   getCustomTabStore,
@@ -178,6 +178,7 @@ function savedSelection(trace: Trace) {
   return {
     span: state.optional('span', isId),
     baseline: state.optional('baseline', isId),
+    files: state.value('files', isFlag, false),
   };
 }
 
@@ -245,7 +246,6 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
   private error?: string;
   private requestId = 0;
   private views!: SpanViews;
-  private bannerFilesExpanded = false;
   private archiveFiles: ReadonlyArray<string> = [];
   private loadProgress?: SpanLoadProgress;
   private spanDiscoveryStartedAtMs = performance.now();
@@ -287,8 +287,10 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
       setLoadTimingsVisible(false);
       setLoadTimingsLabel(undefined);
       this.spanDiscoveryStartedAtMs = performance.now();
-      this.views = new SpanViews(traceHost(trace));
-      this.bannerFilesExpanded = false;
+      this.views = new SpanViews(
+        traceHost(trace),
+        embedded ? 'pytorch.inference' : 'pytorch.profile',
+      );
       this.archiveFiles = [];
       this.requestId++;
       if (!embedded) this.loadArchiveFiles(trace);
@@ -500,17 +502,17 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
         m('span', files[0] ?? trace.traceInfo.traceTitle),
       );
     }
-    const toggle = () => {
-      this.bannerFilesExpanded = !this.bannerFilesExpanded;
-    };
+    const {files: shown} = savedSelection(trace);
+    const expanded = shown.get();
+    const toggle = () => shown.set(!expanded);
     return m(
       '.pf-pytorch-overview__banner.pf-pytorch-overview__banner--multi',
       m(
         '.pf-pytorch-overview__banner-row',
-        disclosureRow(this.bannerFilesExpanded, toggle),
+        disclosureRow(expanded, toggle),
         disclosureToggle(
-          this.bannerFilesExpanded,
-          this.bannerFilesExpanded
+          expanded,
+          expanded
             ? 'Collapse trace files list'
             : `Show all ${files.length} trace files`,
           toggle,
@@ -518,12 +520,12 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
         m('span.pf-pytorch-overview__banner-primary', files[0]),
         m(
           'span.pf-pytorch-overview__banner-count',
-          this.bannerFilesExpanded
+          expanded
             ? `${files.length} files`
             : `+${files.length - 1} more`,
         ),
       ),
-      this.bannerFilesExpanded &&
+      expanded &&
         m(
           'ul.pf-pytorch-overview__banner-list',
           files
@@ -536,9 +538,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
   }
 
   private async selectSpan(trace: Trace, span: ProfilerSpan): Promise<void> {
-    if (this.selectedSpanId !== span.id) {
-      this.views.reset();
-    }
+    this.views.select(span.id);
     const cache = getTraceSpanCache(trace);
     this.selectedSpanId = span.id;
     if (!this.embedded) savedSelection(trace).span.set(span.id);

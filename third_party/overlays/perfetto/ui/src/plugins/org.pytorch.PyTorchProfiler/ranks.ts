@@ -17,6 +17,14 @@ import m from 'mithril';
 import {disclosureRow} from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
+import {
+  isId,
+  unsavedState,
+  type SavedSet,
+  type SavedValue,
+  type ViewState,
+  TableState,
+} from '../../core/embedder/agentprof_view_state';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {computeDurationStats, type RankSummary} from './overview_data';
 import {
@@ -49,6 +57,8 @@ export interface RankSummaryTableAttrs {
   readonly ranks: ReadonlyArray<RankSummary>;
   readonly spanDuration: duration;
   readonly apis?: ReadonlyArray<string>;
+  /** Keeps open rows and sorting. Without it, they last as long as the table. */
+  readonly state?: ViewState;
   readonly baselineRank?: RankSummary;
   readonly onSetBaseline?: (rank: RankSummary | undefined) => void;
 }
@@ -174,29 +184,34 @@ function renderActivityWindow(
 }
 
 export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs> {
-  private readonly expandedRanks = new Set<number>();
-  private localBaseline?: RankSummary;
-  private sortColumn: RankSortColumn = 'rank';
-  private sortDirection: 'asc' | 'desc' = 'asc';
+  private state!: ViewState;
+  private table!: TableState<RankSortColumn>;
+
+  oninit({attrs}: m.CVnode<RankSummaryTableAttrs>) {
+    this.state = attrs.state ?? unsavedState();
+    this.table = new TableState(this.state, 'rank', 'asc');
+    this.expandedRanks = this.state.ids('ranks');
+    this.localBaseline = this.state.optional('baseline', isId);
+  }
+
+  private expandedRanks!: SavedSet<number>;
+  private localBaseline!: SavedValue<number | undefined>;
 
   private toggleSort(column: RankSortColumn) {
-    if (this.sortColumn === column) {
-      this.sortDirection = this.sortDirection === 'desc' ? 'asc' : 'desc';
-    } else {
-      this.sortColumn = column;
-      this.sortDirection =
-        column === 'rank' || column === 'device' ? 'asc' : 'desc';
-    }
+    this.table.sortBy(
+      column,
+      column === 'rank' || column === 'device' ? 'asc' : 'desc',
+    );
   }
 
   private sortRanks(
     ranks: ReadonlyArray<RankSummary>,
     totalRanks: number,
   ): RankSummary[] {
-    const dir = this.sortDirection === 'asc' ? 1 : -1;
+    const dir = this.table.sortDirection === 'asc' ? 1 : -1;
     return [...ranks].sort((a, b) => {
       let cmp = 0;
-      switch (this.sortColumn) {
+      switch (this.table.sortColumn) {
         case 'rank':
           cmp = a.rank - b.rank;
           break;
@@ -322,12 +337,13 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
   }: m.CVnode<RankSummaryTableAttrs>) {
     if (ranks.length <= 1) return null;
     const activeBaseline =
-      baselineRank !== undefined ? baselineRank : this.localBaseline;
+      baselineRank ??
+      ranks.find((rank) => rank.rank === this.localBaseline.get());
     const setBaseline = (next: RankSummary | undefined) => {
       if (onSetBaseline) {
         onSetBaseline(next);
       } else {
-        this.localBaseline = next;
+        this.localBaseline.set(next?.rank);
       }
     };
     const hasSteps = ranks.some((r) => r.stepTime > 0n);
@@ -381,7 +397,7 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
             'tr',
             columns.map(([key, label]) => {
               const col = key as RankSortColumn;
-              const active = this.sortColumn === col;
+              const active = this.table.sortColumn === col;
               return m(
                 'th.pf-pytorch-sortable',
                 {
@@ -390,7 +406,7 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
                     ? 'pf-pytorch-sortable--active'
                     : undefined,
                   'aria-sort': active
-                    ? this.sortDirection === 'asc'
+                    ? this.table.sortDirection === 'asc'
                       ? 'ascending'
                       : 'descending'
                     : 'none',
@@ -417,11 +433,7 @@ export class RankSummaryTable implements m.ClassComponent<RankSummaryTableAttrs>
             const compareBase =
               activeBaseline && !isBaseline ? activeBaseline : undefined;
             const toggle = () => {
-              if (this.expandedRanks.has(r.rank)) {
-                this.expandedRanks.delete(r.rank);
-              } else {
-                this.expandedRanks.add(r.rank);
-              }
+              this.expandedRanks.toggle(r.rank);
             };
             const primaryTime = rankPrimaryTime(r);
             const delta =

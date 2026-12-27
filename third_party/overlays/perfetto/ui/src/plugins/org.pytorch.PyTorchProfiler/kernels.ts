@@ -20,6 +20,14 @@ import {
 } from '../../core/embedder/agentprof_disclosure';
 import {Duration, type duration} from '../../base/time';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
+import {
+  isString,
+  unsavedState,
+  type SavedSet,
+  type SavedValue,
+  type ViewState,
+  TableState,
+} from '../../core/embedder/agentprof_view_state';
 import {Accordion, AccordionSection} from '../../widgets/accordion';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {
@@ -83,7 +91,9 @@ function renderPercentBar(value: number, baseline?: number): m.Children {
       '.pf-pytorch-pct-bar.pf-pytorch-pct-bar--dual',
       m(
         '.pf-pytorch-pct-bar__track',
-        m('.pf-pytorch-pct-bar__fill', {style: {width: `${clamp(value)}%`}}),
+        m('.pf-pytorch-pct-bar__fill', {
+          style: {width: `${clamp(value)}%`},
+        }),
       ),
       m(
         '.pf-pytorch-pct-bar__track',
@@ -399,7 +409,8 @@ function buildKernelInstanceMetricSections(
 
 function renderKernelMetricSections(
   sections: ReadonlyArray<KernelMetricSection>,
-  baselineSections?: ReadonlyArray<KernelMetricSection>,
+  baselineSections: ReadonlyArray<KernelMetricSection> | undefined,
+  open: SavedSet<string>,
 ): m.Children {
   if (sections.length === 0) return null;
   const baselineMap = new Map<string, KernelMetricItem>();
@@ -412,7 +423,24 @@ function renderKernelMetricSections(
   }
   return m(
     '.pf-pytorch-kernel-sections',
-    {onkeydown: keepDisclosureKeysLocal},
+    {
+      onkeydown: keepDisclosureKeysLocal,
+      // The accordion keeps to itself what is open. Toggle events don't bubble.
+      oncreate: ({dom}: m.VnodeDOM) =>
+        dom.addEventListener(
+          'toggle',
+          ({target}) => {
+            if (!(target instanceof HTMLDetailsElement)) return;
+            const title = target.querySelector(
+              '.pf-accordion__header-content',
+            )?.textContent;
+            if (!title) return;
+            if (target.open) open.add(title);
+            else open.delete(title);
+          },
+          true,
+        ),
+    },
     m(
       Accordion,
       {multi: true},
@@ -430,7 +458,7 @@ function renderKernelMetricSections(
           {
             key: sec.title,
             summary: sec.title,
-            defaultOpen: false,
+            defaultOpen: open.has(sec.title),
           },
           m(
             'table.pf-pytorch-kernel-metric-table',
@@ -480,6 +508,7 @@ const instanceMetricsCache = new WeakMap<
 
 class KernelInstanceDetails implements m.ClassComponent<{
   readonly host: ViewHost;
+  readonly state: ViewState;
   readonly kernel: KernelSummary;
   readonly baseline?: KernelSummary;
   readonly instance: CallInstanceRow;
@@ -491,6 +520,7 @@ class KernelInstanceDetails implements m.ClassComponent<{
     attrs,
   }: m.CVnode<{
     readonly host: ViewHost;
+    readonly state: ViewState;
     readonly kernel: KernelSummary;
     readonly baseline?: KernelSummary;
     readonly instance: CallInstanceRow;
@@ -502,6 +532,7 @@ class KernelInstanceDetails implements m.ClassComponent<{
     attrs,
   }: m.CVnode<{
     readonly host: ViewHost;
+    readonly state: ViewState;
     readonly kernel: KernelSummary;
     readonly baseline?: KernelSummary;
     readonly instance: CallInstanceRow;
@@ -538,9 +569,10 @@ class KernelInstanceDetails implements m.ClassComponent<{
   }
 
   view({
-    attrs: {kernel, baseline},
+    attrs: {kernel, baseline, state},
   }: m.CVnode<{
     readonly host: ViewHost;
+    readonly state: ViewState;
     readonly kernel: KernelSummary;
     readonly baseline?: KernelSummary;
     readonly instance: CallInstanceRow;
@@ -550,7 +582,11 @@ class KernelInstanceDetails implements m.ClassComponent<{
     const baselineSections = baseline?.metrics
       ? buildKernelInstanceMetricSections(baseline.metrics)
       : undefined;
-    return renderKernelMetricSections(sections, baselineSections);
+    return renderKernelMetricSections(
+      sections,
+      baselineSections,
+      state.names('metrics'),
+    );
   }
 }
 
@@ -565,7 +601,8 @@ export interface KernelTableAttrs {
   readonly totalKernelTime?: duration;
   readonly limit?: number;
   readonly defaultLimit?: number;
-  readonly expanded?: Set<string>;
+  /** Keeps open rows and sorting. Without it, they last as long as the table. */
+  readonly state?: ViewState;
   readonly focusedKernel?: string;
   readonly baselineKernel?: KernelSummary;
   readonly onSetBaseline?: (kernel: KernelSummary | undefined) => void;
@@ -587,11 +624,16 @@ function kernelTimes(kernel: KernelSummary) {
 }
 
 export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
-  private readonly localExpanded = new Set<string>();
-  private localBaseline?: KernelSummary;
-  private showAll = false;
-  private sortColumn: KernelSortColumn = 'total';
-  private sortDirection: 'asc' | 'desc' = 'desc';
+  private state!: ViewState;
+  private table!: TableState<KernelSortColumn>;
+
+  oninit({attrs}: m.CVnode<KernelTableAttrs>) {
+    this.state = attrs.state ?? unsavedState();
+    this.table = new TableState(this.state, 'total');
+    this.localBaseline = this.state.optional('baseline', isString);
+  }
+
+  private localBaseline!: SavedValue<string | undefined>;
   private lastScrolledKernel?: string;
 
   oncreate({dom, attrs}: m.CVnodeDOM<KernelTableAttrs>) {
@@ -617,19 +659,14 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
   }
 
   private toggleSort(column: KernelSortColumn) {
-    if (this.sortColumn === column) {
-      this.sortDirection = this.sortDirection === 'desc' ? 'asc' : 'desc';
-    } else {
-      this.sortColumn = column;
-      this.sortDirection = column === 'name' ? 'asc' : 'desc';
-    }
+    this.table.sortBy(column, column === 'name' ? 'asc' : 'desc');
   }
 
   private sortKernels(kernels: ReadonlyArray<KernelSummary>): KernelSummary[] {
-    const dir = this.sortDirection === 'asc' ? 1 : -1;
+    const dir = this.table.sortDirection === 'asc' ? 1 : -1;
     return [...kernels].sort((a, b) => {
       let cmp = 0;
-      switch (this.sortColumn) {
+      switch (this.table.sortColumn) {
         case 'name':
           cmp = a.name.localeCompare(b.name);
           break;
@@ -667,11 +704,13 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
 
   private renderMetricSections(
     kernel: KernelSummary,
-    baseline?: KernelSummary,
+    baseline: KernelSummary | undefined,
+    state: ViewState,
   ): m.Children {
     return renderKernelMetricSections(
       buildKernelAggregateMetricSections(kernel),
       baseline ? buildKernelAggregateMetricSections(baseline) : undefined,
+      state.names('metrics'),
     );
   }
 
@@ -683,7 +722,6 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
       totalKernelTime,
       limit,
       defaultLimit,
-      expanded,
       focusedKernel,
       baselineKernel,
       onSetBaseline,
@@ -699,14 +737,15 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
         'No device kernels recorded for this profile.',
       );
     }
-    const expandedSet = expanded ?? this.localExpanded;
+    const expandedSet = this.table.open;
     const activeBaseline =
-      baselineKernel !== undefined ? baselineKernel : this.localBaseline;
+      baselineKernel ??
+      kernels.find((kernel) => kernel.name === this.localBaseline.get());
     const setBaseline = (next: KernelSummary | undefined) => {
       if (onSetBaseline) {
         onSetBaseline(next);
       } else {
-        this.localBaseline = next;
+        this.localBaseline.set(next?.name);
       }
     };
     const sumTotal =
@@ -726,7 +765,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
       defaultLimit !== undefined &&
       focusedKernel !== undefined &&
       sorted.findIndex((k) => k.name === focusedKernel) >= defaultLimit;
-    const isShowingAll = this.showAll || focusedOutsideDefault;
+    const isShowingAll = this.table.showAll || focusedOutsideDefault;
     const visibleKernels =
       limit !== undefined
         ? sorted.slice(0, limit)
@@ -763,7 +802,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
             'tr',
             columns.map(([key, label]) => {
               const col = key as KernelSortColumn;
-              const active = this.sortColumn === col;
+              const active = this.table.sortColumn === col;
               return m(
                 'th.pf-pytorch-sortable',
                 {
@@ -772,7 +811,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                     ? 'pf-pytorch-sortable--active'
                     : undefined,
                   'aria-sort': active
-                    ? this.sortDirection === 'asc'
+                    ? this.table.sortDirection === 'asc'
                       ? 'ascending'
                       : 'descending'
                     : 'none',
@@ -813,11 +852,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
             const p95Time = kernel.p95Duration ?? p90Time;
             const p99Time = kernel.p99Duration ?? kernel.maxDuration ?? p95Time;
             const toggle = () => {
-              if (expandedSet.has(kernel.name)) {
-                expandedSet.delete(kernel.name);
-              } else {
-                expandedSet.add(kernel.name);
-              }
+              expandedSet.toggle(kernel.name);
             };
             const inspect =
               nested && !instancesByName
@@ -826,6 +861,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                       ? onFocusKernel(kernel.name)
                       : host.openPage('/pytorch/accelerator')
                 : undefined;
+            const state = this.state.part(kernel.name);
             return [
               m(
                 'tr.pf-pytorch-session-row.pf-pytorch-kernel-row',
@@ -959,9 +995,14 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                           sessionFact('P99', Duration.humanise(p99Time)),
                           sessionFact('Compute share', renderComputeShare()),
                         ),
-                        this.renderMetricSections(kernel, activeBaseline),
+                        this.renderMetricSections(
+                          kernel,
+                          activeBaseline,
+                          state,
+                        ),
                         m(CallInstancesSection, {
                           host,
+                          state: state.part('calls'),
                           kind: 'kernel',
                           instances: instancesByName?.get(kernel.name),
                           spanId: kernel.spanId,
@@ -975,6 +1016,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
                           renderInstanceDetails: (inst) =>
                             m(KernelInstanceDetails, {
                               host,
+                              state: state.part('calls').part(inst.id),
                               kernel,
                               baseline: activeBaseline,
                               instance: inst,
@@ -998,7 +1040,7 @@ export class KernelTable implements m.ClassComponent<KernelTableAttrs> {
               ? `Show top ${defaultLimit} kernels`
               : `Show all ${sorted.length.toLocaleString()} kernels`,
             onclick: () => {
-              this.showAll = !isShowingAll;
+              this.table.showAll = !isShowingAll;
             },
           }),
         ),

@@ -1,0 +1,49 @@
+{
+  "format": "agentprof-ui-state",
+  "version": 1,
+  "trace": {
+    "id": "fa0f361b-5295-4b1a-8a3a-3dde25010f4a",
+    "title": "TP-0"
+  },
+  "page": "/pytorch/accelerator",
+  "perfetto": {
+    "version": 1,
+    "expandedTrackGroups": [],
+    "pinnedTracks": [],
+    "viewport": {
+      "start": "1372773877799489",
+      "end": "1372773955147117"
+    },
+    "notes": [],
+    "selection": [],
+    "store": [
+      {
+        "id": "dev.agentprof.Views",
+        "state": {
+          "pytorch.layout.route": "/pytorch/accelerator",
+          "pytorch.overview.span": 0,
+          "pytorch.profile.deviceGraphs": [
+            0
+          ],
+          "pytorch.profile.graphs.0.152.replays.calls": [
+            1
+          ],
+          "pytorch.profile.graphs.0.152.replays.shown": true,
+          "pytorch.profile.graphs.0.152.view": {
+            "start": 25,
+            "end": 75,
+            "filter": "",
+            "critical": true,
+            "node": 783
+          },
+          "pytorch.profile.graphs.0.open": [
+            "152"
+          ],
+          "pytorch.profile.id": 0
+        }
+      }
+    ],
+    "workspaces": [],
+    "currentWorkspace": "default"
+  }
+}

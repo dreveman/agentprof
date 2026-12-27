@@ -47,11 +47,11 @@ function sum(rows: Row[], column: string): bigint | undefined {
 
 // Provide the Accelerator table with both aggregates and the exact launch
 // set. Its normal profile-wide name lookup would mix in other steps.
-class StepKernels implements m.ClassComponent<Attrs> {
+class StepKernels implements m.ClassComponent<StageAttrs> {
   private readonly instances = new Map<string, CallInstanceRow[]>();
   private readonly kernels: KernelSummary[] = [];
 
-  oninit({attrs}: m.CVnode<Attrs>) {
+  oninit({attrs}: m.CVnode<StageAttrs>) {
     const timed = attrs.rows.filter(row => row.kernel_id != null && row.gpu_ns != null);
     for (const [name, rows] of group(timed, 'kernel_name')) {
       const instances = rows.sort((a, b) => Number(BigInt(String(a.ts)) - BigInt(String(b.ts))))
@@ -70,8 +70,8 @@ class StepKernels implements m.ClassComponent<Attrs> {
     }
   }
 
-  view({attrs}: m.CVnode<Attrs>) {
-    return m(KernelTable, {host: attrs.host, kernels: this.kernels,
+  view({attrs}: m.CVnode<StageAttrs>) {
+    return m(KernelTable, {host: attrs.host, state: attrs.state, kernels: this.kernels,
       instancesByName: this.instances, nested: true, defaultLimit: 10});
   }
 }
@@ -130,7 +130,8 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
     }
     const column = dimensions[level];
     if (!column) {
-      return graph ? m(GraphNodes, {rows, state: state.part(JSON.stringify([graph, ...path]))}) : m(StepKernels, {host, rows});
+      const own = state.part(JSON.stringify([graph, ...path]));
+      return graph ? m(GraphNodes, {rows, state: own}) : m(StepKernels, {host, rows, state: own});
     }
     const expanded = state.names('open');
     const measure = graph ? 'kernels' : 'gpu_ns';

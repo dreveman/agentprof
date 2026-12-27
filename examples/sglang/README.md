@@ -16,3 +16,6 @@ This single-rank recording covers a profiling window, not an entire request.
 It was captured independently of the agent examples. The repository copy wraps
 the original trace in Perfetto's lossless `compressed_packets` format. The
 [manifest](recording.json) gives the SHA-256 of the original packet stream.
+
+Open one replay of the CUDA graph, zoomed in on its critical path:
+`https://ui.agentprof.dev/#!/?agentprof_example=sglang&example_state=cuda-graph`

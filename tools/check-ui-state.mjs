@@ -191,6 +191,7 @@ try {
     const states = ['aria-expanded', 'aria-pressed', 'aria-sort', 'aria-checked', 'aria-selected'];
     return {
       page: location.hash.split('?')[0],
+      graphs: [...root.querySelectorAll('.pf-pytorch-cudagraph__canvas-wrap')].map(graph => graph.innerHTML),
       text: root.innerText.split('\n').filter(line => line.trim() !== ''),
       controls: [...root.querySelectorAll('button, th, summary, select, input, [aria-expanded]')].map(element =>
         [element.getAttribute('aria-label') ?? element.textContent.trim().slice(0, 80), element.value,
@@ -209,6 +210,7 @@ try {
       }
       return seen;
     };
+    const started = performance.now();
     const page = await openPage(link);
     const start = await seenOn(page);
     await setUp(page);
@@ -227,27 +229,33 @@ try {
     assert.ok(await other.evaluate(() => window.loadScreens) - loaded <= 1, `${name} loads once`);
     assert.equal(await other.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false)), saved, name);
     await other.context().close();
-    console.log(`  ${name}: ${saved.length} bytes`);
+    console.log(`  ${name}: ${saved.length} bytes, ${Math.round((performance.now() - started) / 1000)} s`);
   };
   const button = (page, name) => page.getByRole('button', {name}).first();
   const tab = (page, name) => page.locator('.pf-tab-strip__tab-title').getByText(name, {exact: true}).first().click();
-  // Opens every row, also the ones that appear, and sorts by the last column.
-  const openEverything = async page => {
+  // Opens rows, also the ones that appear, and sorts by the last column. Opens
+  // at most `most` rows, as calls of calls can go on for long.
+  const openEverything = async (page, most) => {
     await page.evaluate(() => {
-      for (const table of document.querySelectorAll('.ap-page table')) [...table.querySelectorAll('th.ap-sortable')].at(-1)?.click();
-      for (const button of document.querySelectorAll('.ap-page .ap-show-all button')) button.click();
+      const root = document.querySelector('.ap-page, .pf-pytorch-overview');
+      for (const table of root.querySelectorAll('table')) [...table.querySelectorAll('th[aria-sort]')].at(-1)?.click();
+      for (const button of root.querySelectorAll('.ap-show-all button')) button.click();
     });
     await settle(page);
-    for (let round = 0; round < 20; round++) {
-      const opened = await page.evaluate(() => {
-        const closed = [...document.querySelectorAll('.ap-page .ap-disclosure-toggle[aria-expanded="false"]')];
-        for (const toggle of closed) toggle.click();
+    for (let left = most; left > 0;) {
+      const opened = await page.evaluate(left => {
+        const root = document.querySelector('.ap-page, .pf-pytorch-overview');
+        const closed = [
+          ...root.querySelectorAll('button[aria-expanded="false"]:not([aria-haspopup])'),
+          ...root.querySelectorAll('.pf-accordion__item:not([open]) > summary'),
+        ].filter(row => !row.closest('.pf-popup')).slice(0, left);
+        for (const row of closed) row.click();
         return closed.length;
-      });
+      }, left);
       if (opened === 0) return;
+      left -= opened;
       await settle(page);
     }
-    throw new Error('Rows keep appearing');
   };
   const compareProfiles = async page => {
     await button(page, 'Set as baseline').click();
@@ -279,11 +287,11 @@ try {
     await settle(page);
     await page.locator('.ap-turn').nth(220).locator('.ap-turn-toggle').click();
   });
-  const everyTab = tabs => async page => {
+  const everyTab = (tabs, most) => async page => {
     for (const title of tabs) {
       await tab(page, title);
       await settle(page);
-      await openEverything(page);
+      await openEverything(page, most);
     }
   };
   for (const [example, tabs] of [
@@ -291,8 +299,29 @@ try {
     ['comparison', ['Turns', 'Tools', 'Context', 'Sessions', 'Summary']],
     ['claude', ['Tools', 'System']],
   ]) {
-    await roundTrip(`open and sorted rows on all tabs of ${example}`, `#!/agentprof?agentprof_example=${example}`, everyTab(tabs), tabs);
+    await roundTrip(`open and sorted rows on all tabs of ${example}`, `#!/agentprof?agentprof_example=${example}`, everyTab(tabs, 100), tabs);
   }
+
+  for (const [name, start, tabs] of [
+    ['sglang', '#!/pytorch?agentprof_example=sglang', ['Functions', 'Operators', 'Tensors', 'Accelerator', 'Summary']],
+    ['the Inference tab', '#!/agentprof/inference?agentprof_example=glimmer', ['Steps', 'Functions', 'Operators', 'Accelerator', 'Overview']],
+    ['four ranks', 'artifacts/examples/four-ranks.pftrace',
+      ['Workload', 'Ranks', 'Functions', 'Operators', 'Tensors', 'Steps', 'Memory', 'Accelerator', 'Summary']],
+  ]) {
+    await roundTrip(`open and sorted rows on all tabs of ${name}`, start, everyTab(tabs, 40), tabs);
+  }
+  await roundTrip('a zoomed and filtered CUDA graph', '#!/pytorch/accelerator?agentprof_example=sglang', async page => {
+    await page.getByRole('button', {name: /CUDA graphs/}).first().click();
+    await page.locator('.pf-pytorch-session-row button[aria-expanded]').first().click();
+    await page.getByRole('button', {name: /Replay instances/}).first().click();
+    await page.locator('.pf-pytorch-call-instances .pf-pytorch-session-row').first().click();
+    await button(page, 'Critical path only').click();
+    await page.locator('.pf-pytorch-cudagraph__search').first().fill('1');
+    await page.locator('.pf-pytorch-cudagraph__canvas-wrap').first().focus();
+    await page.keyboard.press('w', {delay: 300});
+    await page.waitForTimeout(1000);
+    await page.screenshot({path: 'artifacts/screenshots/agentprof-ui-state-graph.png'});
+  });
 
   assert.deepEqual(errors, []);
   console.log('PASS browser: UI state files');

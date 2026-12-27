@@ -25,6 +25,12 @@ import {
   eventLinkIcon,
   type ViewHost,
 } from '../../core/embedder/agentprof_view_host';
+import {
+  isId,
+  unsavedState,
+  type ViewState,
+  TableState,
+} from '../../core/embedder/agentprof_view_state';
 import {Button, ButtonVariant} from '../../widgets/button';
 import type {CudaGraphNode, CudaGraphSummary} from './overview_data';
 import {
@@ -525,6 +531,8 @@ export function computeCudaGraphLayout(
 }
 
 export interface CudaGraphSectionAttrs {
+  /** Keeps open rows and sorting. Without it, they last as long as the table. */
+  readonly state?: ViewState;
   readonly host: ViewHost;
   readonly graphs: ReadonlyArray<CudaGraphSummary>;
   readonly deviceKernelTime: duration;
@@ -562,10 +570,39 @@ interface GraphViewState {
   rafId?: number;
 }
 
+/** The zoom, filter and selected node of a graph. */
+interface SavedGraphView {
+  readonly start: number;
+  readonly end: number;
+  readonly filter: string;
+  readonly critical: boolean;
+  readonly node?: number;
+}
+
+function isSavedGraphView(value: unknown): value is SavedGraphView {
+  const view = (value ?? {}) as Partial<SavedGraphView>;
+  return (
+    typeof view.start === 'number' &&
+    typeof view.end === 'number' &&
+    view.start >= 0 &&
+    view.end <= 100 &&
+    view.end > view.start &&
+    typeof view.filter === 'string' &&
+    typeof view.critical === 'boolean' &&
+    (view.node === undefined || isId(view.node))
+  );
+}
+
 export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs> {
-  private readonly expandedGraphs = new Set<string>();
+  private state!: ViewState;
+  private table!: TableState<string>;
   private readonly viewState = new Map<string, GraphViewState>();
-  private showAll = false;
+  private readonly initialViews = new Map<string, SavedGraphView>();
+
+  oninit({attrs}: m.CVnode<CudaGraphSectionAttrs>) {
+    this.state = attrs.state ?? unsavedState();
+    this.table = new TableState(this.state, '');
+  }
 
   onremove() {
     for (const state of this.viewState.values()) {
@@ -583,12 +620,13 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
       for (const n of graph.nodes) {
         if (n.duration > (longest?.duration ?? 0n)) longest = n;
       }
+      const saved = this.savedView(graph).get();
       state = {
-        windowStartPct: 0,
-        windowEndPct: 100,
-        filterText: '',
-        criticalOnly: false,
-        selectedNodeId: longest?.nodeId,
+        windowStartPct: saved?.start ?? 0,
+        windowEndPct: saved?.end ?? 100,
+        filterText: saved?.filter ?? '',
+        criticalOnly: saved?.critical ?? false,
+        selectedNodeId: saved?.node ?? longest?.nodeId,
         panning: 0,
         panProgress: 0,
         targetPanProgress: 0,
@@ -603,6 +641,25 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
       this.viewState.set(graph.graphId, state);
     }
     return state;
+  }
+
+  private savedView(graph: CudaGraphSummary) {
+    return this.state.part(graph.graphId).optional('view', isSavedGraphView);
+  }
+
+  // Animations change the view in place, so save it whenever it is drawn.
+  private saveView(graph: CudaGraphSummary, state: GraphViewState) {
+    const saved = this.savedView(graph);
+    const next: SavedGraphView = {
+      start: state.windowStartPct,
+      end: state.windowEndPct,
+      filter: state.filterText,
+      critical: state.criticalOnly,
+      node: state.selectedNodeId,
+    };
+    const last = saved.get() ?? this.initialViews.get(graph.graphId);
+    if (last === undefined) this.initialViews.set(graph.graphId, next);
+    else if (JSON.stringify(last) !== JSON.stringify(next)) saved.set(next);
   }
 
   private applyZoomStep(
@@ -706,6 +763,7 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
     graphKindLabel: 'CUDA' | 'HIP' = 'CUDA',
   ): m.Children {
     const state = this.getState(graph);
+    this.saveView(graph, state);
     const layout = computeCudaGraphLayout(graph, {
       windowStartPct: state.windowStartPct,
       windowEndPct: state.windowEndPct,
@@ -1288,6 +1346,7 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
         ),
       ),
       m(CallInstancesSection, {
+        state: this.state.part(graph.graphId).part('replays'),
         host,
         kind: 'graph',
         name: `Graph #${graph.graphId}`,
@@ -1429,7 +1488,7 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
   }: m.CVnode<CudaGraphSectionAttrs>) {
     if (graphs.length === 0) return null;
     const visibleGraphs =
-      defaultLimit !== undefined && !this.showAll
+      defaultLimit !== undefined && !this.table.showAll
         ? graphs.slice(0, defaultLimit)
         : graphs;
     return m(
@@ -1454,17 +1513,13 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
         m(
           'tbody',
           visibleGraphs.flatMap((graph) => {
-            const isExpanded = this.expandedGraphs.has(graph.graphId);
+            const isExpanded = this.table.open.has(graph.graphId);
             const p90Replay =
               graph.p90ReplayDuration ?? graph.meanReplayDuration;
             const p99Replay =
               graph.p99ReplayDuration ?? graph.maxReplayDuration;
             const toggle = () => {
-              if (this.expandedGraphs.has(graph.graphId)) {
-                this.expandedGraphs.delete(graph.graphId);
-              } else {
-                this.expandedGraphs.add(graph.graphId);
-              }
+              this.table.open.toggle(graph.graphId);
             };
             return [
               m(
@@ -1557,11 +1612,11 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
         m(
           '.pf-pytorch-function__more',
           m(Button, {
-            label: this.showAll
+            label: this.table.showAll
               ? `Show top ${defaultLimit} graphs`
               : `Show all ${graphs.length.toLocaleString()} graphs`,
             onclick: () => {
-              this.showAll = !this.showAll;
+              this.table.showAll = !this.table.showAll;
             },
           }),
         ),

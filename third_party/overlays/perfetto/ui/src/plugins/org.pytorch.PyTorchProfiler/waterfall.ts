@@ -26,6 +26,14 @@ import {
   eventLinkTitle,
   type ViewHost,
 } from '../../core/embedder/agentprof_view_host';
+import {
+  isFlag,
+  unsavedState,
+  type SavedSet,
+  type SavedValue,
+  type ViewState,
+  TableState,
+} from '../../core/embedder/agentprof_view_state';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {
   loadCallInstances,
@@ -242,6 +250,8 @@ type CallInstanceSortColumn =
   | 'kernels';
 
 export interface CallInstancesSectionAttrs {
+  /** Keeps open rows and sorting. Without it, they last as long as the table. */
+  readonly state?: ViewState;
   readonly host: ViewHost;
   readonly kind: 'kernel' | 'operator' | 'function' | 'graph';
   readonly spanId?: number;
@@ -263,26 +273,28 @@ const callInstancesCache = new WeakMap<
 >();
 
 export class CallInstancesSection implements m.ClassComponent<CallInstancesSectionAttrs> {
-  private expanded = false;
-  private showAll = false;
-  private readonly expandedInstances = new Set<number>();
+  private table!: TableState<CallInstanceSortColumn>;
+  private expanded!: SavedValue<boolean>;
+  private expandedInstances!: SavedSet<number>;
   private key?: string;
   private loaded?: ReadonlyArray<CallInstanceRow>;
-  private sortColumn: CallInstanceSortColumn = 'index';
-  private sortDirection: 'asc' | 'desc' = 'asc';
+
+  oninit({attrs}: m.CVnode<CallInstancesSectionAttrs>) {
+    const state = attrs.state ?? unsavedState();
+    this.table = new TableState(state, 'index', 'asc');
+    this.expanded = state.value('shown', isFlag, false);
+    this.expandedInstances = state.ids('calls');
+    this.ensureLoaded(attrs);
+  }
 
   private toggleSort(col: CallInstanceSortColumn) {
-    if (this.sortColumn === col) {
-      this.sortDirection = this.sortDirection === 'desc' ? 'asc' : 'desc';
-    } else {
-      this.sortColumn = col;
-      this.sortDirection =
-        col === 'index' || col === 'layer' || col === 'ts' ? 'asc' : 'desc';
-    }
+    this.table.sortBy(col, 
+      col === 'index' || col === 'layer' || col === 'ts' ? 'asc' : 'desc',
+    );
   }
 
   private ensureLoaded(attrs: CallInstancesSectionAttrs) {
-    if (!this.expanded) return;
+    if (!this.expanded.get()) return;
     if (attrs.instances !== undefined) {
       this.loaded = attrs.instances;
       return;
@@ -360,16 +372,14 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
     const unitWord = totalCount === 1 ? singular : plural;
 
     const toggleExpanded = () => {
-      this.expanded = !this.expanded;
-      if (this.expanded) {
-        this.ensureLoaded(attrs);
-      }
+      this.expanded.set(!this.expanded.get());
+      this.ensureLoaded(attrs);
     };
 
-    const dir = this.sortDirection === 'asc' ? 1 : -1;
+    const dir = this.table.sortDirection === 'asc' ? 1 : -1;
     const sorted = [...rows].sort((a, b) => {
       let cmp = 0;
-      switch (this.sortColumn) {
+      switch (this.table.sortColumn) {
         case 'index':
           cmp = a.index - b.index;
           break;
@@ -396,7 +406,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
     });
 
     const visible =
-      defaultLimit !== undefined && !this.showAll
+      defaultLimit !== undefined && !this.table.showAll
         ? sorted.slice(0, defaultLimit)
         : sorted;
     const firstTs = rows.reduce(
@@ -442,13 +452,13 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
       disclosureHeader(
         '.pf-pytorch-device-kernels-header.pf-pytorch-device-row',
         title,
-        this.expanded && visible.length < totalCount
+        this.expanded.get() && visible.length < totalCount
           ? `${visible.length.toLocaleString()} of ${totalCount.toLocaleString()} ${unitWord}`
           : `${totalCount.toLocaleString()} ${unitWord}`,
-        this.expanded,
+        this.expanded.get(),
         toggleExpanded,
       ),
-      this.expanded && [
+      this.expanded.get() && [
         m(
           'table.pf-pytorch-session-table.pf-pytorch-session-table--subagents',
           m(
@@ -459,7 +469,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                 if (key === 'share') {
                   return m('th', {'data-label': label}, label);
                 }
-                const active = this.sortColumn === key;
+                const active = this.table.sortColumn === key;
                 return m(
                   'th.pf-pytorch-sortable',
                   {
@@ -468,7 +478,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
                       ? 'pf-pytorch-sortable--active'
                       : undefined,
                     'aria-sort': active
-                      ? this.sortDirection === 'asc'
+                      ? this.table.sortDirection === 'asc'
                         ? 'ascending'
                         : 'descending'
                       : 'none',
@@ -494,11 +504,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
               const label = `#${inst.index}`;
               const isInstExpanded = this.expandedInstances.has(inst.index);
               const toggleInst = () => {
-                if (this.expandedInstances.has(inst.index)) {
-                  this.expandedInstances.delete(inst.index);
-                } else {
-                  this.expandedInstances.add(inst.index);
-                }
+                this.expandedInstances.toggle(inst.index);
               };
               const diffNs = inst.duration - resolvedMean;
               const absDiffNs = diffNs < 0n ? -diffNs : diffNs;
@@ -649,11 +655,11 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
           m(
             '.pf-pytorch-function__more',
             m(Button, {
-              label: this.showAll
+              label: this.table.showAll
                 ? `Show top ${defaultLimit} ${plural}`
                 : `Show all ${rows.length.toLocaleString()} ${plural}`,
               onclick: () => {
-                this.showAll = !this.showAll;
+                this.table.showAll = !this.table.showAll;
               },
             }),
           ),
@@ -663,6 +669,8 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
 }
 
 export interface SampleWaterfallAttrs {
+  /** Keeps open rows and sorting. Without it, they last as long as the table. */
+  readonly state?: ViewState;
   readonly host: ViewHost;
   readonly kind: 'function' | 'operator' | 'kernel';
   readonly sampleId: number;
@@ -746,7 +754,7 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
   private events?: ReadonlyArray<WaterfallEvent>;
   private totalEvents = 0;
   private missing = false;
-  private readonly expandedOps = new Set<number>();
+  private expandedOps!: SavedSet<number>;
 
   oninit({attrs}: m.CVnode<SampleWaterfallAttrs>) {
     this.ensureLoaded(attrs);
@@ -763,7 +771,7 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
     this.events = undefined;
     this.totalEvents = 0;
     this.missing = false;
-    this.expandedOps.clear();
+    this.expandedOps = (attrs.state ?? unsavedState()).ids('operators');
     if (attrs.kind === 'kernel') return;
     const engine = attrs.host.engine as {query?: unknown};
     if (typeof engine?.query !== 'function') return;
@@ -993,11 +1001,7 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
             : [];
         const opExpanded = opKernels.length > 0 && this.expandedOps.has(ev.id);
         const toggleOpKernels = () => {
-          if (opExpanded) {
-            this.expandedOps.delete(ev.id);
-          } else {
-            this.expandedOps.add(ev.id);
-          }
+          this.expandedOps.toggle(ev.id);
         };
         const openDetail = () => {
           if (ev.kind === 'function') {
@@ -1078,6 +1082,8 @@ export class SampleWaterfall implements m.ClassComponent<SampleWaterfallAttrs> {
 }
 
 export interface RecordingWaterfallAttrs {
+  /** Keeps open rows and sorting. Without it, they last as long as the table. */
+  readonly state?: ViewState;
   readonly onOpenFunctions?: () => void;
   readonly host: ViewHost;
   readonly span: ProfilerSpan;
@@ -1129,11 +1135,12 @@ export async function preloadRecordingWaterfall(host: ViewHost, span: RecordingW
 }
 
 export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAttrs> {
-  private expanded = false;
+  private expanded!: SavedValue<boolean>;
   private key?: string;
   private loaded?: RecordingWaterfallData;
 
   oninit({attrs}: m.CVnode<RecordingWaterfallAttrs>) {
+    this.expanded = (attrs.state ?? unsavedState()).value('open', isFlag, false);
     this.ensureLoaded(attrs);
   }
 
@@ -1232,7 +1239,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
     ] as const;
 
     const toggleExpanded = () => {
-      this.expanded = !this.expanded;
+      this.expanded.set(!this.expanded.get());
     };
     const openFunctions =
       onOpenFunctions ?? (() => host.openPage('/pytorch/functions'));
@@ -1244,7 +1251,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
         '.pf-pytorch-waterfall__header.pf-pytorch-recording-waterfall__header',
         'Profile timeline',
         `${Duration.humanise(windowDur)} window · ${topFunctions.length.toLocaleString()} ${fnWord}`,
-        this.expanded,
+        this.expanded.get(),
         toggleExpanded,
       ),
       m(
@@ -1279,7 +1286,7 @@ export class RecordingWaterfall implements m.ClassComponent<RecordingWaterfallAt
             ),
           ),
       ),
-      this.expanded && [
+      this.expanded.get() && [
         m(
           '.pf-pytorch-waterfall__axis',
           m('span', '0'),

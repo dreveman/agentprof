@@ -7,7 +7,7 @@ import {agentTrace, trainingTrace} from './bench-sql-traces.ts';
 
 const directory = resolve(import.meta.dir, '../artifacts/examples');
 await mkdir(directory, {recursive: true});
-for (const [name, trace] of [['many-turns', agentTrace(5)], ['four-ranks', trainingTrace(1)]] as const) {
+for (const [name, trace] of [['many-turns', agentTrace(4)], ['four-ranks', trainingTrace(1)]] as const) {
   const path = resolve(directory, `${name}.pftrace`);
   await writeFile(path, trace);
   console.log(path);

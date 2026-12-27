@@ -19,6 +19,13 @@
 import m from 'mithril';
 import {disclosureHeader} from '../../core/embedder/agentprof_disclosure';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
+import {
+  isId,
+  isString,
+  viewState,
+  type SavedSet,
+  type ViewState,
+} from '../../core/embedder/agentprof_view_state';
 import {Duration} from '../../base/time';
 import {Button} from '../../widgets/button';
 import {Card} from '../../widgets/card';
@@ -106,9 +113,6 @@ export function uniqueAccelerators(data: ProfilerSpanData): ReadonlyArray<{
   return [...groups.values()];
 }
 
-// Key of the open rows in a table that isn't tied to one device.
-const ALL_DEVICES = -1;
-
 export interface SpanScope {
   readonly data: ProfilerSpanData;
   readonly baseline?: ProfilerSpanData;
@@ -120,19 +124,32 @@ export interface SpanScope {
 
 export class SpanViews {
   private scope!: SpanScope;
-  private readonly expandedFunctions = new Set<string>();
-  private readonly expandedOperators = new Set<string>();
-  private readonly expandedDevices = new Set<number>();
-  private readonly expandedDeviceGraphs = new Set<number>();
-  private readonly expandedKernelsByDevice = new Map<number, Set<string>>();
-  private focusedFunction?: string;
-  private focusedOperator?: string;
-  private focusedKernel?: string;
-  private focusedKernelDeviceId?: number;
-  private baselineKernel?: KernelSummary;
-  private baselineRank?: RankSummary;
+  private readonly state: ViewState;
+  private readonly expandedDevices: SavedSet<number>;
+  private readonly expandedDeviceGraphs: SavedSet<number>;
+  private readonly focused;
+  private readonly baseline;
 
-  constructor(private readonly host: ViewHost) {}
+  /** `name` keeps apart the state of several places that show profiles. */
+  constructor(
+    private readonly host: ViewHost,
+    name = 'pytorch.profile',
+  ) {
+    this.state = viewState(host, name);
+    this.expandedDevices = this.state.ids('devices');
+    this.expandedDeviceGraphs = this.state.ids('deviceGraphs');
+    this.focused = {
+      function: this.state.optional('focusedFunction', isString),
+      operator: this.state.optional('focusedOperator', isString),
+      kernel: this.state.optional('focusedKernel', isString),
+      device: this.state.optional('focusedDevice', isId),
+    };
+    this.baseline = {
+      kernel: this.state.optional('baselineKernel', isString),
+      device: this.state.optional('baselineDevice', isId),
+      rank: this.state.optional('baselineRank', isId),
+    };
+  }
 
   /** Selects what the cards draw from now on. Open rows are kept. */
   show(scope: SpanScope): this {
@@ -140,19 +157,30 @@ export class SpanViews {
     return this;
   }
 
-  /** Closes all rows and forgets baselines, for example for another profile. */
-  reset(): void {
-    this.expandedFunctions.clear();
-    this.expandedOperators.clear();
-    this.expandedDevices.clear();
-    this.expandedDeviceGraphs.clear();
-    this.expandedKernelsByDevice.clear();
-    this.focusedFunction = undefined;
-    this.focusedOperator = undefined;
-    this.focusedKernel = undefined;
-    this.focusedKernelDeviceId = undefined;
-    this.baselineKernel = undefined;
-    this.baselineRank = undefined;
+  /** Selects a profile. Closes all rows and forgets baselines if it's another
+   * one than before, which can be before the UI state was saved. */
+  select(spanId: number): void {
+    const selected = this.state.optional('id', isId);
+    if (selected.get() === spanId) return;
+    this.state.clear();
+    selected.set(spanId);
+  }
+
+  private get baselineKernel(): KernelSummary | undefined {
+    const name = this.baseline.kernel.get();
+    if (name === undefined) return undefined;
+    const {acceleratorDevices, kernels} = this.scope.data;
+    const own = acceleratorDevices.find(
+      (device) => device.id === this.baseline.device.get(),
+    );
+    return [...(own?.kernels ?? []), ...kernels].find(
+      (kernel) => kernel.name === name,
+    );
+  }
+
+  private get baselineRank(): RankSummary | undefined {
+    const rank = this.baseline.rank.get();
+    return this.scope.data.ranksSummary?.find((other) => other.rank === rank);
   }
 
   private openTab(tab: string): void {
@@ -171,24 +199,20 @@ export class SpanViews {
     );
   }
 
-  private getExpandedKernels(deviceId: number): Set<string> {
-    let set = this.expandedKernelsByDevice.get(deviceId);
-    if (!set) {
-      set = new Set<string>();
-      this.expandedKernelsByDevice.set(deviceId, set);
-    }
-    return set;
+  /** The kernels of one device, or of all in one table. */
+  private kernelState(deviceId?: number): ViewState {
+    return this.state.part('kernels').part(deviceId ?? 'all');
   }
 
   private readonly inspectFunction = (name: string) => {
-    this.expandedFunctions.add(name);
-    this.focusedFunction = name;
+    this.state.part('functions').names('open').add(name);
+    this.focused.function.set(name);
     this.openTab('functions');
   };
 
   private readonly inspectOperator = (name: string) => {
-    this.expandedOperators.add(name);
-    this.focusedOperator = name;
+    this.state.part('operators').names('open').add(name);
+    this.focused.operator.set(name);
     this.openTab('operators');
   };
 
@@ -202,9 +226,9 @@ export class SpanViews {
           );
     const targetId = targetDevice?.id ?? 0;
     this.expandedDevices.add(targetId);
-    this.getExpandedKernels(targetId).add(name);
-    this.focusedKernel = name;
-    this.focusedKernelDeviceId = targetId;
+    this.kernelState(targetId).names('open').add(name);
+    this.focused.kernel.set(name);
+    this.focused.device.set(targetId);
     this.openTab('accelerator');
   };
 
@@ -239,6 +263,7 @@ export class SpanViews {
         data.functions.length > 0 &&
           m(RecordingWaterfall, {
             host: this.host,
+            state: this.state.part('timeline'),
             span: data.span,
             functions: data.functions,
             deviceBusyTime: data.deviceBusyTime ?? data.kernelTime,
@@ -341,12 +366,13 @@ export class SpanViews {
           ),
           m(RankSummaryTable, {
             host: this.host,
+            state: this.state.part('summaryRanks'),
             ranks: data.ranksSummary!,
             spanDuration: data.span.duration,
             apis: data.acceleratorApis,
             baselineRank: this.baselineRank,
             onSetBaseline: (r) => {
-              this.baselineRank = r;
+              this.baseline.rank.set(r?.rank);
             },
           }),
         )
@@ -382,6 +408,7 @@ export class SpanViews {
           functionExplanation(),
           m(FunctionList, {
             host: this.host,
+            state: this.state.part('topFunctions'),
             functions: data.functions,
             spanDuration: data.span.duration,
             limit: 5,
@@ -408,6 +435,7 @@ export class SpanViews {
           operatorExplanation(),
           m(OperatorTable, {
             host: this.host,
+            state: this.state.part('topOperators'),
             operators: data.operators,
             totalSelf: totalSelf(data),
             limit: 5,
@@ -441,12 +469,13 @@ export class SpanViews {
       ),
       m(RankSummaryTable, {
         host: this.host,
+        state: this.state.part('ranks'),
         ranks: data.ranksSummary ?? [],
         spanDuration: data.span.duration,
         apis: data.acceleratorApis,
         baselineRank: this.baselineRank,
         onSetBaseline: (r) => {
-          this.baselineRank = r;
+          this.baseline.rank.set(r?.rank);
         },
       }),
     );
@@ -466,8 +495,8 @@ export class SpanViews {
         spanDuration: data.span.duration,
         defaultLimit: 10,
         maxOperators: 10,
-        expanded: this.expandedFunctions,
-        focusedFunction: this.focusedFunction,
+        state: this.state.part('functions'),
+        focusedFunction: this.focused.function.get(),
         onFocusFunction: this.inspectFunction,
         onInspectOperator: this.inspectOperator,
         onInspectKernel: this.inspectKernel,
@@ -488,8 +517,8 @@ export class SpanViews {
         operators: data.operators,
         totalSelf: totalSelf(data),
         defaultLimit: 10,
-        expanded: this.expandedOperators,
-        focusedOperator: this.focusedOperator,
+        state: this.state.part('operators'),
+        focusedOperator: this.focused.operator.get(),
         onFocusOperator: this.inspectOperator,
         onFocusKernel: this.inspectKernel,
       }),
@@ -508,6 +537,7 @@ export class SpanViews {
         'Observed operator inputs grouped by shape, dtype, and strides. These are not a global model configuration or a complete tensor lifetime graph. Input device placement was not recorded by this schema.',
       ),
       m(TensorInputTable, {
+        state: this.state.part('tensors'),
         inputs: data.tensorInputs,
         defaultLimit: 10,
         onFocusOperator: this.inspectOperator,
@@ -528,6 +558,7 @@ export class SpanViews {
       ),
       m(MemoryTable, {
         host: this.host,
+        state: this.state.part('memory'),
         data,
         onFocusOperator: this.inspectOperator,
       }),
@@ -550,9 +581,9 @@ export class SpanViews {
         kernels: data.kernels,
         totalKernelTime: data.kernelTime,
         defaultLimit: 10,
-        expanded: this.getExpandedKernels(ALL_DEVICES),
+        state: this.kernelState(),
         onFocusKernel: (name) => {
-          this.getExpandedKernels(ALL_DEVICES).add(name);
+          this.kernelState().names('open').add(name);
         },
       }),
     );
@@ -663,11 +694,7 @@ export class SpanViews {
         : 'No counter tracks';
       const isExpanded = this.expandedDevices.has(device.id);
       const toggleDevice = () => {
-        if (this.expandedDevices.has(device.id)) {
-          this.expandedDevices.delete(device.id);
-        } else {
-          this.expandedDevices.add(device.id);
-        }
+        this.expandedDevices.toggle(device.id);
       };
       const devGraphs = device.cudaGraphs ?? [];
       const devGraphReplays = devGraphs.reduce(
@@ -683,11 +710,7 @@ export class SpanViews {
       const replayWord = devGraphReplays === 1 ? 'replay' : 'replays';
       const isGraphsExpanded = this.expandedDeviceGraphs.has(device.id);
       const toggleDeviceGraphs = () => {
-        if (this.expandedDeviceGraphs.has(device.id)) {
-          this.expandedDeviceGraphs.delete(device.id);
-        } else {
-          this.expandedDeviceGraphs.add(device.id);
-        }
+        this.expandedDeviceGraphs.toggle(device.id);
       };
       const baseDevice = baseline
         ? (baseline.acceleratorDevices.find(
@@ -867,6 +890,7 @@ export class SpanViews {
               isGraphsExpanded &&
                 m(CudaGraphSection, {
                   host: this.host,
+                  state: this.state.part('graphs').part(device.id),
                   graphs: devGraphs,
                   deviceKernelTime: devKernelTime,
                   defaultLimit: 10,
@@ -889,14 +913,15 @@ export class SpanViews {
                   kernels: devKernels,
                   totalKernelTime: devKernelTime,
                   defaultLimit: 10,
-                  expanded: this.getExpandedKernels(device.id),
+                  state: this.kernelState(device.id),
                   focusedKernel:
-                    this.focusedKernelDeviceId === device.id
-                      ? this.focusedKernel
+                    this.focused.device.get() === device.id
+                      ? this.focused.kernel.get()
                       : undefined,
                   baselineKernel: this.baselineKernel,
                   onSetBaseline: (k) => {
-                    this.baselineKernel = k;
+                    this.baseline.kernel.set(k?.name);
+                    this.baseline.device.set(k && device.id);
                   },
                   onFocusKernel: (name) => this.inspectKernel(name, device.id),
                 }),

@@ -25,6 +25,14 @@ import {
   eventLinkTitle,
   type ViewHost,
 } from '../../core/embedder/agentprof_view_host';
+import {
+  isId,
+  isString,
+  unsavedState,
+  type SavedValue,
+  type ViewState,
+  TableState,
+} from '../../core/embedder/agentprof_view_state';
 import {Button, ButtonVariant} from '../../widgets/button';
 import type {
   MemoryTimelinePoint,
@@ -54,19 +62,27 @@ type MemorySortColumn = 'device' | 'events' | 'allocated' | 'reserved';
 type AllocationChangeSortColumn =
   'source' | 'change' | 'allocated' | 'reserved' | 'time';
 
-export class MemoryTable implements m.ClassComponent<{
-  host?: ViewHost;
-  data: ProfilerSpanData;
-  onFocusOperator?: (name: string) => void;
-}> {
-  private selectedDeviceKey?: string;
-  private selectedPointId?: number;
-  private showAllChanges = false;
-  private readonly expandedDevices = new Set<string>();
-  private sortColumn: MemorySortColumn = 'allocated';
-  private sortDirection: 'asc' | 'desc' = 'desc';
-  private changeSortColumn: AllocationChangeSortColumn = 'change';
-  private changeSortDirection: 'asc' | 'desc' = 'desc';
+interface MemoryTableAttrs {
+  readonly host?: ViewHost;
+  readonly data: ProfilerSpanData;
+  /** Keeps open rows and sorting. Without it, they last as long as the table. */
+  readonly state?: ViewState;
+  readonly onFocusOperator?: (name: string) => void;
+}
+
+export class MemoryTable implements m.ClassComponent<MemoryTableAttrs> {
+  private table!: TableState<MemorySortColumn>;
+  private changes!: TableState<AllocationChangeSortColumn>;
+  private selectedDeviceKey!: SavedValue<string | undefined>;
+  private selectedPointId!: SavedValue<number | undefined>;
+
+  oninit({attrs}: m.CVnode<MemoryTableAttrs>) {
+    const state = attrs.state ?? unsavedState();
+    this.table = new TableState(state, 'allocated');
+    this.changes = new TableState(state.part('changes'), 'change');
+    this.selectedDeviceKey = state.optional('device', isString);
+    this.selectedPointId = state.optional('event', isId);
+  }
 
   private deviceKey(m: {deviceType: number; deviceId: number}): string {
     return `${m.deviceType}:${m.deviceId}`;
@@ -84,34 +100,24 @@ export class MemoryTable implements m.ClassComponent<{
   }
 
   private toggleSort(column: MemorySortColumn) {
-    if (this.sortColumn === column) {
-      this.sortDirection = this.sortDirection === 'desc' ? 'asc' : 'desc';
-    } else {
-      this.sortColumn = column;
-      this.sortDirection = column === 'device' ? 'asc' : 'desc';
-    }
+    this.table.sortBy(column, column === 'device' ? 'asc' : 'desc');
   }
 
   private toggleChangeSort(column: AllocationChangeSortColumn) {
-    if (this.changeSortColumn === column) {
-      this.changeSortDirection =
-        this.changeSortDirection === 'desc' ? 'asc' : 'desc';
-    } else {
-      this.changeSortColumn = column;
-      this.changeSortDirection =
-        column === 'source' || column === 'time' ? 'asc' : 'desc';
-    }
+    this.changes.sortBy(column, 
+      column === 'source' || column === 'time' ? 'asc' : 'desc',
+    );
   }
 
   private sortAllocationChanges(
     points: ReadonlyArray<MemoryTimelinePoint>,
   ): MemoryTimelinePoint[] {
-    const dir = this.changeSortDirection === 'asc' ? 1 : -1;
+    const dir = this.changes.sortDirection === 'asc' ? 1 : -1;
     return [...points]
       .filter((pt) => pt.deltaBytes !== 0n)
       .sort((a, b) => {
         let cmp = 0;
-        switch (this.changeSortColumn) {
+        switch (this.changes.sortColumn) {
           case 'source':
             cmp = (a.operator ?? '[memory]').localeCompare(
               b.operator ?? '[memory]',
@@ -160,10 +166,10 @@ export class MemoryTable implements m.ClassComponent<{
     data: ProfilerSpanData,
     memories: ReadonlyArray<TensorMemory>,
   ): TensorMemory[] {
-    const dir = this.sortDirection === 'asc' ? 1 : -1;
+    const dir = this.table.sortDirection === 'asc' ? 1 : -1;
     return [...memories].sort((a, b) => {
       let cmp = 0;
-      switch (this.sortColumn) {
+      switch (this.table.sortColumn) {
         case 'device':
           cmp = this.deviceLabel(data, a).localeCompare(
             this.deviceLabel(data, b),
@@ -250,14 +256,14 @@ export class MemoryTable implements m.ClassComponent<{
     const reservedLine =
       peakRes > 0 ? stepPoints((pt) => pt.reservedBytes) : '';
     const selected =
-      points.find((pt) => pt.id === this.selectedPointId) ??
+      points.find((pt) => pt.id === this.selectedPointId.get()) ??
       points.reduce<MemoryTimelinePoint | undefined>(
         (best, pt) =>
           !best || pt.allocatedBytes >= best.allocatedBytes ? pt : best,
         undefined,
       );
     const allChanges = this.sortAllocationChanges(points);
-    const largestChanges = this.showAllChanges
+    const largestChanges = this.changes.showAll
       ? allChanges
       : allChanges.slice(0, 10);
     const changeColumns: Array<[AllocationChangeSortColumn, string]> = [
@@ -287,10 +293,10 @@ export class MemoryTable implements m.ClassComponent<{
                 'aria-label': 'Memory device',
                 'value': this.deviceKey(deviceMemory),
                 'onchange': (e: Event) => {
-                  this.selectedDeviceKey = (
+                  this.selectedDeviceKey.set((
                     e.target as HTMLSelectElement
-                  ).value;
-                  this.selectedPointId = undefined;
+                  ).value);
+                  this.selectedPointId.set(undefined);
                 },
               },
               data.memory.map((mem) =>
@@ -350,12 +356,12 @@ export class MemoryTable implements m.ClassComponent<{
               'tabindex': 0,
               'aria-label': `Inspect memory at +${Duration.humanise(pt.ts - data.span.ts)}: ${formatBytes(pt.allocatedBytes)} allocated`,
               'onclick': () => {
-                this.selectedPointId = pt.id;
+                this.selectedPointId.set(pt.id);
               },
               'onkeydown': (e: KeyboardEvent) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  this.selectedPointId = pt.id;
+                  this.selectedPointId.set(pt.id);
                 }
               },
             },
@@ -432,7 +438,7 @@ export class MemoryTable implements m.ClassComponent<{
             m(
               'tr',
               changeColumns.map(([col, label]) => {
-                const active = this.changeSortColumn === col;
+                const active = this.changes.sortColumn === col;
                 return m(
                   'th.pf-pytorch-sortable',
                   {
@@ -441,7 +447,7 @@ export class MemoryTable implements m.ClassComponent<{
                       ? 'pf-pytorch-sortable--active'
                       : undefined,
                     'aria-sort': active
-                      ? this.changeSortDirection === 'asc'
+                      ? this.changes.sortDirection === 'asc'
                         ? 'ascending'
                         : 'descending'
                       : 'none',
@@ -468,7 +474,7 @@ export class MemoryTable implements m.ClassComponent<{
                 {
                   key: pt.id,
                   ...actionRow('select', () => {
-                    this.selectedPointId = pt.id;
+                    this.selectedPointId.set(pt.id);
                   }),
                 },
                 m(
@@ -534,11 +540,11 @@ export class MemoryTable implements m.ClassComponent<{
           m(
             '.pf-pytorch-function__more',
             m(Button, {
-              label: this.showAllChanges
+              label: this.changes.showAll
                 ? 'Show top 10 allocation changes'
                 : `Show all ${allChanges.length.toLocaleString()} allocation changes`,
               onclick: () => {
-                this.showAllChanges = !this.showAllChanges;
+                this.changes.showAll = !this.changes.showAll;
               },
             }),
           ),
@@ -548,11 +554,7 @@ export class MemoryTable implements m.ClassComponent<{
 
   view({
     attrs: {host, data, onFocusOperator},
-  }: m.CVnode<{
-    host?: ViewHost;
-    data: ProfilerSpanData;
-    onFocusOperator?: (name: string) => void;
-  }>) {
+  }: m.CVnode<MemoryTableAttrs>) {
     if (data.memory.length === 0) {
       return m(
         'p.pf-pytorch-workload__message',
@@ -563,7 +565,7 @@ export class MemoryTable implements m.ClassComponent<{
     const defaultDevice =
       sortedMemories.find((m) => m.deviceType !== 0) ?? sortedMemories[0];
     const activeDevice =
-      data.memory.find((m) => this.deviceKey(m) === this.selectedDeviceKey) ??
+      data.memory.find((m) => this.deviceKey(m) === this.selectedDeviceKey.get()) ??
       defaultDevice;
     if (activeDevice === undefined) return null;
     const allPoints = data.memoryPoints ?? [];
@@ -607,7 +609,7 @@ export class MemoryTable implements m.ClassComponent<{
             'tr',
             columns.map(([key, label]) => {
               const col = key as MemorySortColumn;
-              const active = this.sortColumn === col;
+              const active = this.table.sortColumn === col;
               return m(
                 'th.pf-pytorch-sortable',
                 {
@@ -615,7 +617,7 @@ export class MemoryTable implements m.ClassComponent<{
                     ? 'pf-pytorch-sortable--active'
                     : undefined,
                   'aria-sort': active
-                    ? this.sortDirection === 'asc'
+                    ? this.table.sortDirection === 'asc'
                       ? 'ascending'
                       : 'descending'
                     : 'none',
@@ -639,14 +641,10 @@ export class MemoryTable implements m.ClassComponent<{
           sortedMemories.flatMap((memory) => {
             const key = this.deviceKey(memory);
             const label = this.deviceLabel(data, memory);
-            const isExpanded = this.expandedDevices.has(key);
+            const isExpanded = this.table.open.has(key);
             const toggle = () => {
-              this.selectedDeviceKey = key;
-              if (isExpanded) {
-                this.expandedDevices.delete(key);
-              } else {
-                this.expandedDevices.add(key);
-              }
+              this.selectedDeviceKey.set(key);
+              this.table.open.toggle(key);
             };
             return [
               m(

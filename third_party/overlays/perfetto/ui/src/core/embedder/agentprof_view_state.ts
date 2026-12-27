@@ -175,6 +175,58 @@ export class ViewState {
   }
 }
 
+/** The open rows, sorting and "show all" of a table. */
+export class TableState<Column extends string> {
+  readonly open: SavedSet<string>;
+  private readonly column: SavedValue<string>;
+  private readonly direction: SavedValue<'asc' | 'desc'>;
+  private readonly all: SavedValue<boolean>;
+
+  constructor(
+    state: ViewState,
+    column: Column,
+    direction: 'asc' | 'desc' = 'desc',
+  ) {
+    this.open = state.names('open');
+    this.column = state.value<string>('sort', isString, column);
+    this.direction = state.value(
+      'direction',
+      isOneOf('asc', 'desc'),
+      direction,
+    );
+    this.all = state.value('showAll', isFlag, false);
+  }
+
+  /** A column that the table doesn't have sorts like the row's name. */
+  get sortColumn(): Column {
+    return this.column.get() as Column;
+  }
+
+  get sortDirection(): 'asc' | 'desc' {
+    return this.direction.get();
+  }
+
+  /** Sorts by another column, or the other way around. */
+  sortBy(column: Column, first: 'asc' | 'desc'): void {
+    const reverse = this.sortDirection === 'desc' ? 'asc' : 'desc';
+    this.direction.set(this.sortColumn === column ? reverse : first);
+    this.column.set(column);
+  }
+
+  get showAll(): boolean {
+    return this.all.get();
+  }
+
+  set showAll(value: boolean) {
+    this.all.set(value);
+  }
+}
+
+/** State that nothing saves, for a part of a view that got none. */
+export function unsavedState(): ViewState {
+  return new ViewState(memoryStore(), '');
+}
+
 /** The state of a view. `name` says which one, and must be unique in the UI. */
 export function viewState(
   host: {readonly state?: StateStore},

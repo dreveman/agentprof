@@ -60,6 +60,18 @@ const STATES = [
       await page.getByRole('button', {name: /Explore inference for this response/}).first().click();
     },
   },
+  {
+    // One replay of the CUDA graph, zoomed in on its critical path.
+    example: 'sglang', route: 'sglang', name: 'cuda-graph', page: '/pytorch/accelerator',
+    setup: async page => {
+      await page.getByRole('button', {name: /CUDA graphs/}).first().click();
+      await page.locator('.pf-pytorch-session-row button[aria-expanded]').first().click();
+      await page.getByRole('button', {name: /Replay instances/}).first().click();
+      await page.locator('.pf-pytorch-call-instances .pf-pytorch-session-row').first().click();
+      await page.getByRole('button', {name: 'Critical path only'}).first().click();
+      await page.getByRole('button', {name: 'Zoom in'}).first().click();
+    },
+  },
 ];
 
 const only = process.argv.slice(2);
