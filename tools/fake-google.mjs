@@ -27,7 +27,8 @@ export class FakeGoogle {
   /** `behavior` can be changed later with page.evaluate: window.fakeGoogle. */
   async install(context, behavior) {
     await context.addInitScript(behavior => {
-      window.fakeGoogle ??= {signIns: 0, pickers: [], shared: [], ...behavior};
+      window.fakeGoogle ??= {signIns: 0, pickers: [], shared: [], clickedAt: -Infinity, ...behavior};
+      window.addEventListener('click', () => {window.fakeGoogle.clickedAt = performance.now();}, true);
     }, behavior);
     const script = body => route => route.fulfill({contentType: 'text/javascript', body});
     await context.route('https://accounts.google.com/gsi/client', script(`(${signInScript})()`));
@@ -89,8 +90,9 @@ function signInScript() {
         const google = window.fakeGoogle;
         google.signIns++;
         google.clientId = clientId;
-        // Browsers allow a window only shortly after a click.
-        const blocked = google.blockPopups && !navigator.userActivation.isActive;
+        // Browsers allow a window only shortly after a click. Playwright's own
+        // calls count as clicks for navigator.userActivation, so don't use that.
+        const blocked = google.blockPopups && performance.now() - google.clickedAt > 5_000;
         const type = blocked ? 'popup_failed_to_open' : google.signInError;
         setTimeout(() => type ? fail({type})
           : callback({access_token: `token-${google.account}`, expires_in: 3600, scope: google.scope ?? scope}), 20);

@@ -2,7 +2,7 @@
 // Google Drive support in a real browser, with a simulated Google.
 import {createRequire} from 'node:module';
 import {spawn} from 'node:child_process';
-import {mkdir} from 'node:fs/promises';
+import {mkdir, readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import assert from 'node:assert/strict';
 import {FakeGoogle} from './fake-google.mjs';
@@ -80,6 +80,165 @@ try {
     assert.deepEqual(outside, []);
     await context.close();
     console.log('  setting up');
+  }
+
+  // A recording and a UI state that Ann saved.
+  const TRACE = await readFile('examples/claude-coding/coding.pftrace');
+  const opened = page => page.waitForFunction(() => window.app?.trace && !window.app.isLoadingTrace);
+  const save = page => page.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false));
+  let saved;
+  {
+    const {page, context} = await person(new FakeGoogle(), 'ann@example.com');
+    await page.goto(URL_ROOT);
+    await ready(page);
+    await page.locator('input.trace_file').setInputFiles({name: 'coding.pftrace', mimeType: 'application/octet-stream', buffer: TRACE});
+    await opened(page);
+    await page.locator('.pf-tab-strip__tab-title').getByText('Turns', {exact: true}).click();
+    await page.locator('.ap-disclosure-toggle').first().click();
+    await page.locator('.ap-turn-event').first().waitFor();
+    saved = await save(page);
+    await context.close();
+  }
+  // The page, open rows and timeline are as saved. Titles come from Drive.
+  const looksSaved = async page => {
+    await opened(page);
+    await page.locator('.ap-turn-event').first().waitFor();
+    const {trace, scroll, ...now} = JSON.parse(await save(page));
+    const {trace: _, scroll: __, ...before} = JSON.parse(saved);
+    assert.deepEqual(now, before);
+  };
+  const linkTo = (ids, project = true) => `${URL_ROOT}?${new URLSearchParams({state: JSON.stringify({ids}),
+    ...(project && {drive_client: CLIENT_ID, drive_key: API_KEY})})}`;
+  const click = (page, name) => page.getByRole('button', {name, exact: true}).click();
+  const shared = permissions => {
+    const google = new FakeGoogle();
+    const file = {owner: 'ann@example.com', permissions};
+    const ids = [google.add({...file, name: 'coding.pftrace', data: TRACE}), google.add({...file, name: 'coding.ui-state.json', data: saved})];
+    return {google, ids};
+  };
+  const BOB = {type: 'user', role: 'reader', emailAddress: 'bob@example.com'};
+  const ANYONE = {type: 'anyone', role: 'reader'};
+
+  // A public link needs no Google account and no Google scripts. The user agrees
+  // to the project once.
+  {
+    const {google, ids} = shared([ANYONE]);
+    const {page, context, outside} = await person(google, 'bob@example.com');
+    await page.goto(linkTo(ids));
+    await page.getByText('123456789012').waitFor();
+    assert.deepEqual(google.requests, [], 'Nothing goes to Google before the user agrees');
+    await page.screenshot({path: 'artifacts/screenshots/agentprof-drive-ask.png'});
+    await click(page, 'Continue');
+    await looksSaved(page);
+    assert.equal(await page.evaluate(() => window.app.trace.traceInfo.traceTitle), 'coding.pftrace');
+    assert.equal(await page.evaluate(() => window.google), undefined);
+    assert.equal(new URL(page.url()).search, '', 'The link leaves the address bar once the trace is open');
+    await page.reload();
+    await looksSaved(page);
+    await page.goto('about:blank');
+    await page.goto(linkTo(ids));
+    await looksSaved(page);
+    assert.deepEqual(outside, []);
+    await context.close();
+    console.log('  public link');
+  }
+
+  // A private link: sign in, then select both files at once.
+  {
+    const {google, ids} = shared([BOB]);
+    const {page, context} = await person(google, 'bob@example.com');
+    await page.goto(linkTo(ids));
+    // The click on Continue also allows the sign-in window.
+    await click(page, 'Continue');
+    await page.getByText('both files: the recording and its UI state').waitFor();
+    await page.screenshot({path: 'artifacts/screenshots/agentprof-drive-pick.png'});
+    await click(page, 'Select files');
+    await looksSaved(page);
+    const {signIns, pickers} = await page.evaluate(() => window.fakeGoogle);
+    assert.equal(signIns, 1);
+    assert.deepEqual(pickers.map(({ids, setAppId}) => ({ids, setAppId})), [{ids, setAppId: '123456789012'}]);
+    // From now on, only sign-in is needed. Without a click, the browser blocks
+    // its window, so the user is asked to click.
+    await page.goto('about:blank');
+    await page.goto(linkTo(ids));
+    await click(page, 'Sign in');
+    await looksSaved(page);
+    await context.close();
+    console.log('  private link');
+  }
+
+  // What can go wrong says so, and trying again works.
+  {
+    const {google, ids} = shared([BOB]);
+    const {page, context} = await person(google, 'bob@example.com', {signInError: 'popup_closed'});
+    const problem = async text => {
+      await page.getByText(text).waitFor();
+      await click(page, 'OK');
+    };
+    await page.goto(linkTo(ids));
+    await click(page, 'Continue');
+    await problem('closed before sign-in finished');
+    assert.equal(page.url(), linkTo(ids), 'The link stays for another try');
+
+    await page.reload();
+    await page.evaluate(() => {window.fakeGoogle.signInError = undefined; window.fakeGoogle.picks = ['cancel'];});
+    await click(page, 'Sign in');
+    await click(page, 'Select files');
+    await page.getByText('If the picker is empty').waitFor();
+    await click(page, 'Cancel');
+    await problem('its files were not selected');
+
+    // Only the recording is selected.
+    await page.reload();
+    await page.evaluate(() => {window.fakeGoogle.signInError = undefined; window.fakeGoogle.picks = ['first'];});
+    await click(page, 'Sign in');
+    await click(page, 'Select files');
+    await page.getByText('Select the UI state').waitFor();
+    await click(page, 'Open without the UI state');
+    await opened(page);
+    await problem('its file could not be opened');
+    assert.equal(await page.evaluate(() => window.app.trace.traceInfo.traceTitle), 'coding.pftrace');
+    await context.close();
+
+    // Not shared with this person at all.
+    const other = await person(google, 'eve@example.com', {blockPopups: false});
+    await other.page.goto(linkTo(ids));
+    await click(other.page, 'Continue');
+    await click(other.page, 'Select files');
+    await other.page.getByText('may not be shared with this Google account').waitFor();
+    assert.equal(await other.page.evaluate(() => Boolean(window.app.trace)), false);
+    await other.context.close();
+
+    // No network, and no project.
+    google.problem = google.keyProblem = {status: 500, reason: 'backendError'};
+    const offline = await person(google, 'bob@example.com', {blockPopups: false});
+    await offline.page.goto(linkTo(ids));
+    await click(offline.page, 'Continue');
+    await offline.page.getByText('Simulated: backendError').waitFor();
+    await offline.page.goto('about:blank');
+    await offline.page.goto(linkTo(ids, false));
+    await offline.page.getByText('needs a Google Cloud project').waitFor();
+    await offline.context.close();
+    console.log('  problems');
+  }
+
+  // Choosing files in Drive, in any order.
+  {
+    const {google, ids} = shared([]);
+    const {page, context} = await person(google, 'ann@example.com', {browse: [...ids].reverse()});
+    await page.goto(URL_ROOT);
+    await ready(page);
+    await page.getByRole('button', {name: 'More options'}).click();
+    await page.getByRole('button', {name: 'Open from Google Drive'}).click();
+    const dialog = page.locator('.ap-drive');
+    await dialog.getByLabel('Client ID').fill(CLIENT_ID);
+    await dialog.getByLabel('API key').fill(API_KEY);
+    await click(page, 'Done');
+    await run(page, 'dev.agentprof.OpenFromGoogleDrive');
+    await click(page, 'Select files');
+    await looksSaved(page);
+    await context.close();
+    console.log('  choosing files');
   }
 
   assert.deepEqual(errors, []);

@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: Apache-2.0
+// Opens a trace from Google Drive, with the UI state that was saved next to it.
+import m from 'mithril';
+import {errResult, okResult, type Result} from '../../base/result';
+import {AppImpl} from '../../core/app_impl';
+import {
+  blobStream,
+  MAX_BUFFER_BYTES,
+  openWithUiState,
+  readUiState,
+} from '../../core/embedder/agentprof_ui_state';
+import type {SerializedAppState} from '../../core/state_serialization_schema';
+import {alertModal, closeModal, promptModal, showModal} from '../../widgets/modal';
+import {
+  type Access,
+  driveRequest,
+  GoogleDrive,
+  type GoogleError,
+  signInProblem,
+} from './drive_google';
+import {
+  type DriveFile,
+  type DriveLink,
+  type DriveProject,
+  type DriveSettings,
+  projectNumber,
+} from './drive_project';
+import {openRoute, showMissingUiState} from './ui_state_commands';
+
+const BUSY = 'AgentprofDriveBusy';
+
+/** Says why something didn't work, in a dialog. */
+class Stopped extends Error {}
+
+/** Opens a link. The user is asked before anything goes to Google. */
+export async function openDriveLink(
+  link: DriveLink,
+  settings: DriveSettings,
+): Promise<void> {
+  await tellProblems(async () => {
+    const project = link.project ?? (await settings.project());
+    if (project === undefined) {
+      throw new Stopped(
+        'This link needs a Google Cloud project. Set one up first with the command “Agent Profiler: Set up Google Drive”.',
+      );
+    }
+    if (!(await settings.isAccepted(project))) {
+      if (!(await askToUse(project))) return;
+      settings.accept(project);
+    }
+    const files = link.state ? [link.trace, link.state] : [link.trace];
+
+    // Files that anyone with the link can open need no Google account.
+    const access: Access = {apiKey: project.apiKey};
+    busy('Opening from Google Drive…');
+    const answers = await readAll(access, files);
+    if (answers.every(({ok}) => ok)) return openAnswers(answers);
+
+    busy('Connecting to Google Drive…');
+    const drive = await GoogleDrive.load(project).catch(() => {
+      throw new Stopped(
+        'Google’s scripts could not be loaded. A content blocker or the network may stop them.',
+      );
+    });
+    const token = await signIn(drive);
+    if (token === undefined) return;
+    busy('Opening from Google Drive…');
+    await openAnswers(await readWithPicker(drive, token, files));
+  });
+}
+
+/** Lets the user choose a trace, and optionally a UI state, in Drive. */
+export async function browseDrive(drive: GoogleDrive): Promise<void> {
+  await tellProblems(async () => {
+    // This runs right after a click, so sign-in can open its window.
+    const signedIn = await drive.signIn();
+    if (!signedIn.ok) throw new Stopped(signInProblem(signedIn.error));
+    const picked = await drive.pick(signedIn.value);
+    if (picked === undefined) return;
+    if (picked.length > 2) {
+      throw new Stopped('Select one trace, or a trace and its UI state.');
+    }
+    busy('Opening from Google Drive…');
+    const answers = await readAll({token: signedIn.value}, picked);
+    // A UI state is a small JSON file. Which one it is doesn't matter.
+    const isState = await Promise.all(
+      answers.map(async (answer) => answer.ok && (await answer.value.content.slice(0, 2_000).text()).includes('"agentprof-ui-state"')),
+    );
+    const order = [isState.indexOf(false), isState.indexOf(true)];
+    const files = order.filter((index) => index >= 0);
+    if (order[0] === -1 || files.length !== picked.length) {
+      throw new Stopped('Select one trace, or a trace and its UI state.');
+    }
+    await openAnswers(files.map((index) => answers[index]!));
+  });
+}
+
+interface Download {
+  readonly content: Blob;
+  readonly name?: string;
+}
+type Answer = Result<Download, GoogleError>;
+
+async function tellProblems(action: () => Promise<void>): Promise<void> {
+  try {
+    await action();
+    closeModal(BUSY);
+  } catch (error) {
+    await alertModal({
+      key: BUSY,
+      title: 'Could not open from Google Drive',
+      content: m('p', error instanceof Error ? error.message : String(error)),
+    });
+  }
+}
+
+function busy(text: string): void {
+  void showModal({
+    key: BUSY,
+    title: text,
+    icon: 'add_to_drive',
+    content: m('p', 'Large recordings take a while.'),
+    buttons: [],
+  });
+}
+
+async function askToUse(project: DriveProject): Promise<boolean> {
+  const answer = await promptModal({
+    key: 'AgentprofDriveAsk',
+    title: 'Open from Google Drive?',
+    content: m(
+      '.ap-drive',
+      m(
+        'p',
+        'This link opens a recording from Google Drive with Google Cloud project ',
+        m('strong', projectNumber(project)),
+        ', which belongs to whoever shared it.',
+      ),
+      m(
+        'p',
+        'If the recording isn’t public, Google asks you to sign in and to select its files. The project can’t see your other files.',
+      ),
+    ),
+    buttons: [
+      {text: 'Continue', value: 'continue', primary: true},
+      {text: 'Cancel', value: 'cancel'},
+    ],
+  });
+  return answer === 'continue';
+}
+
+/** Signs in. Asks for another click if the browser blocked Google's window. */
+async function signIn(drive: GoogleDrive): Promise<string | undefined> {
+  let signedIn = await drive.signIn();
+  if (!signedIn.ok && signedIn.error.type === 'popup_blocked') {
+    const answer = await promptModal({
+      key: 'AgentprofDriveSignIn',
+      title: 'Sign in to Google',
+      content: m('p', 'You need to sign in to Google to open this recording.'),
+      buttons: [
+        {text: 'Sign in', value: 'signIn', primary: true},
+        {text: 'Cancel', value: 'cancel'},
+      ],
+    });
+    if (answer !== 'signIn') return undefined;
+    signedIn = await drive.signIn();
+  }
+  if (!signedIn.ok) throw new Stopped(signInProblem(signedIn.error));
+  return signedIn.value;
+}
+
+async function read(access: Access, file: DriveFile): Promise<Answer> {
+  const get = (params: Readonly<Record<string, string>>) =>
+    driveRequest(
+      access,
+      `/${file.id}`,
+      {...params, supportsAllDrives: 'true'},
+      {file},
+    );
+  const [answer, details] = await Promise.all([
+    get({alt: 'media'}),
+    get({fields: 'name'}),
+  ]);
+  if (!answer.ok) return answer;
+  try {
+    const content = await answer.value.blob();
+    // The name is only a title. Do without it if Drive doesn't tell.
+    const {name} = details.ok
+      ? await details.value.json().catch(() => ({}))
+      : {name: undefined};
+    return okResult({
+      content,
+      name: typeof name === 'string' ? name : undefined,
+    });
+  } catch {
+    return errResult({message: 'The download from Google Drive stopped.'});
+  }
+}
+
+const readAll = (access: Access, files: ReadonlyArray<DriveFile>) =>
+  Promise.all(files.map((file) => read(access, file)));
+
+/** Drive says "not found" for files that the user hasn't picked yet. */
+const needsPicking = (answer: Answer) =>
+  !answer.ok && (answer.error.status === 403 || answer.error.status === 404);
+
+/** Reads the files, and has the user pick those that need it. */
+async function readWithPicker(
+  drive: GoogleDrive,
+  token: string,
+  files: ReadonlyArray<DriveFile>,
+): Promise<Answer[]> {
+  const answers = await readAll({token}, files);
+  for (;;) {
+    const missing = files.filter((_, i) => needsPicking(answers[i]!));
+    if (missing.length === 0) return answers;
+    const which =
+      files.length === 1
+        ? 'the recording'
+        : missing.length === 2
+          ? 'both files: the recording and its UI state'
+          : missing[0] === files[0]
+            ? 'the recording'
+            : 'the UI state';
+    const canSkip = missing.length === 1 && missing[0] !== files[0];
+    const answer = await promptModal({
+      key: 'AgentprofDrivePick',
+      title: 'Select the files to open',
+      content: m(
+        '.ap-drive',
+        m('p', `Google shows its file picker next. Select ${which}. Agent Profiler can read only the files that you select.`),
+        m(
+          'p',
+          'If the picker is empty, the files may not be shared with this Google account. Otherwise, open ',
+          missing.map(({id}, i) => [
+            i > 0 && ' and ',
+            m(
+              'a',
+              {
+                href: `https://drive.google.com/file/d/${id}/view`,
+                target: '_blank',
+                rel: 'noopener',
+              },
+              missing.length > 1 ? `file ${i + 1}` : 'the file',
+            ),
+          ]),
+          ' in Google Drive once, and try again.',
+        ),
+      ),
+      buttons: [
+        {text: 'Select files', value: 'pick', primary: true},
+        ...(canSkip
+          ? [{text: 'Open without the UI state', value: 'skip'} as const]
+          : []),
+        {text: 'Cancel', value: 'cancel'},
+      ],
+    });
+    if (answer === 'skip') return answers;
+    if (answer !== 'pick') throw new Stopped('The recording was not opened, because its files were not selected.');
+    // After Cancel, show the advice about an empty picker again.
+    if ((await drive.pick(token, missing)) === undefined) continue;
+    busy('Opening from Google Drive…');
+    for (const [i, file] of files.entries()) {
+      if (needsPicking(answers[i]!)) answers[i] = await read({token}, file);
+    }
+  }
+}
+
+async function openAnswers([
+  trace,
+  savedState,
+]: ReadonlyArray<Answer>): Promise<void> {
+  if (trace === undefined || !trace.ok) {
+    throw new Stopped(trace?.error.message ?? 'The recording is missing.');
+  }
+  const app = AppImpl.instance;
+  const {content: file, name: title = 'Google Drive recording'} = trace.value;
+  const open = async (perfetto?: SerializedAppState) => {
+    return file.size <= MAX_BUFFER_BYTES
+      ? app.openTraceFromBuffer(
+          {buffer: await file.arrayBuffer(), title, fileName: title},
+          perfetto,
+        )
+      : app.openTraceFromStream(
+          blobStream(file),
+          {title, getTraceFile: async () => file},
+          perfetto,
+        );
+  };
+  closeModal(BUSY);
+  const state = savedState?.ok
+    ? await readUiState(savedState.value.content)
+    : undefined;
+  if (!state?.ok) {
+    await open();
+    if (savedState !== undefined) {
+      showMissingUiState([
+        `everything, because ${state ? state.error.replace(/^\w/, (c) => c.toLowerCase()).replace(/\.$/, '') : 'its file could not be opened'}`,
+      ]);
+    }
+    return;
+  }
+  showMissingUiState(await openWithUiState(state.value, open, openRoute));
+}

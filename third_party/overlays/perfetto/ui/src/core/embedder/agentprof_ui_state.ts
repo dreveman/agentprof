@@ -25,7 +25,7 @@ const VERSION = 1;
 const MAX_FILE_CHARS = 16 * 1024 * 1024;
 // Larger traces are streamed instead of copied into memory. Perfetto doesn't
 // cache streamed traces for reloads.
-const MAX_BUFFER_BYTES = 1024 * 1024 * 1024;
+export const MAX_BUFFER_BYTES = 1024 * 1024 * 1024;
 
 const OVERVIEW_COMMANDS: Record<string, string> = {
   agentprof: 'dev.agentprof.Agentprof.OpenOverview',
@@ -330,7 +330,7 @@ export async function reopenWithUiState(
   );
 }
 
-function blobStream(blob: Blob) {
+export function blobStream(blob: Blob) {
   const CHUNK_BYTES = 32 * 1024 * 1024;
   let offset = 0;
   return {

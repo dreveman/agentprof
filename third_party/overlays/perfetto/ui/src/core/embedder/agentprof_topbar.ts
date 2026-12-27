@@ -32,6 +32,7 @@ import {
   setLoadTimingsVisible as setPytorchLoadTimingsVisible,
   setOverviewCollapsed as setPytorchOverviewCollapsed,
 } from '../../plugins/org.pytorch.PyTorchProfiler/navigation';
+import {OPEN_FROM_DRIVE_COMMAND} from '../../plugins/dev.agentprof.Agentprof/drive';
 import {EXAMPLES} from '../../plugins/dev.agentprof.Agentprof/examples';
 import {
   OPEN_UI_STATE_COMMAND,
@@ -341,6 +342,16 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
         icon: 'folder_open',
         run: () => openTraceFiles(app),
       },
+      ...(app.commands.hasCommand(OPEN_FROM_DRIVE_COMMAND)
+        ? [
+            {
+              id: 'open-from-drive',
+              label: 'Open from Google Drive',
+              icon: 'add_to_drive',
+              run: () => app.commands.runCommand(OPEN_FROM_DRIVE_COMMAND),
+            },
+          ]
+        : []),
       ...(trace
         ? [
             ...(trace.traceInfo.downloadable

@@ -3,25 +3,16 @@
 // picker come from Perfetto's Google Drive plugin, which can't be used as a
 // whole because its project is fixed.
 import {errResult, okResult, type Result} from '../../base/result';
-import {
-  DriveClient,
-  isValidDriveId,
-} from '../dev.perfetto.GoogleDrive/google/drive_client';
+import {DriveClient} from '../dev.perfetto.GoogleDrive/google/drive_client';
 import {
   GoogleOAuthClient,
   type AuthError,
 } from '../dev.perfetto.GoogleDrive/google/oauth_client';
-import {projectNumber, type DriveProject} from './drive_project';
+import {projectNumber, type DriveFile, type DriveProject} from './drive_project';
 
 /** Covers only the files that the user opens or uploads with the UI. */
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
-
-export interface DriveFile {
-  readonly id: string;
-  /** Some files need it when they are opened with a link. */
-  readonly resourceKey?: string;
-}
 
 export interface GoogleError {
   readonly status?: number;
@@ -89,13 +80,6 @@ async function readError(response: Response): Promise<GoogleError> {
   };
 }
 
-export function isDriveFile(file: DriveFile): boolean {
-  return (
-    isValidDriveId(file.id) &&
-    (file.resourceKey === undefined || isValidDriveId(file.resourceKey))
-  );
-}
-
 export class GoogleDrive {
   private constructor(
     readonly project: DriveProject,
@@ -127,6 +111,42 @@ export class GoogleDrive {
    * window, which browsers allow only then. */
   signIn(): Promise<Result<string, AuthError>> {
     return this.oauth.authenticate([SCOPE]);
+  }
+
+  /** Shows these files, or all files if there are none, in Google's picker.
+   * The user has to pick a file before the UI may read it. Returns the files
+   * that were picked, or undefined if the user cancelled. */
+  pick(token: string, files: ReadonlyArray<DriveFile> = []) {
+    return new Promise<DriveFile[] | undefined>((resolve, reject) => {
+      const {picker} = google;
+      const view = new picker.DocsView(picker.ViewId.DOCS);
+      view.setMode(picker.DocsViewMode.LIST);
+      if (files.length > 0) view.setFileIds(files.map(({id}) => id).join(','));
+      const builder = new picker.PickerBuilder()
+        .setAppId(projectNumber(this.project))
+        .setDeveloperKey(this.project.apiKey)
+        .setOAuthToken(token)
+        .setOrigin(window.location.origin)
+        .addView(view)
+        .setCallback(({action, docs = []}) => {
+          if (action === picker.Action.PICKED) resolve([...docs]);
+          else if (action === picker.Action.CANCEL) resolve(undefined);
+          else if (action === picker.Action.ERROR) {
+            reject(new Error('Google’s file picker could not be shown. Is the Google Picker API on?'));
+          }
+        });
+      // Perfetto declares only the parts of the picker that it uses.
+      const {Feature} = picker as unknown as {
+        readonly Feature: {readonly MULTISELECT_ENABLED: string};
+      };
+      if (files.length !== 1) {
+        (builder as unknown as {enableFeature(feature: string): void}).enableFeature(Feature.MULTISELECT_ENABLED);
+      }
+      builder
+        .setTitle(files.length > 1 ? `Select ${files.length} files to open them` : 'Select the file to open it')
+        .build()
+        .setVisible(true);
+    });
   }
 }
 

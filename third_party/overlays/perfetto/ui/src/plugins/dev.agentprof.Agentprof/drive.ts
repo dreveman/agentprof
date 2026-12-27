@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shares traces and UI states with Google Drive, using the user's own Google
 // Cloud project. Nothing from Google is loaded until someone uses this.
+import m from 'mithril';
+import {AppImpl} from '../../core/app_impl';
 import type {App} from '../../public/app';
-import {DriveSettings} from './drive_project';
+import {promptModal, showModal} from '../../widgets/modal';
+import {GoogleDrive} from './drive_google';
+import {browseDrive, openDriveLink} from './drive_open';
+import {
+  DriveSettings,
+  parseDriveLink,
+  withoutDriveLink,
+} from './drive_project';
 import {showSetup} from './drive_setup';
 import './drive.scss';
+
+export const OPEN_FROM_DRIVE_COMMAND = 'dev.agentprof.OpenFromGoogleDrive';
 
 export function registerDrive(app: App): void {
   const settings = new DriveSettings(app);
@@ -13,4 +24,62 @@ export function registerDrive(app: App): void {
     name: 'Agent Profiler: Set up Google Drive',
     callback: () => showSetup(settings),
   });
+  app.commands.registerCommand({
+    id: OPEN_FROM_DRIVE_COMMAND,
+    name: 'Agent Profiler: Open from Google Drive',
+    callback: () => openFromDrive(settings),
+  });
+  const link = parseDriveLink(window.location.search);
+  if (link !== undefined) {
+    void openDriveLink(link, settings).then(() => {
+      // Keep the link for another try if the recording didn't open.
+      if (AppImpl.instance.trace === undefined) return;
+      window.history.replaceState(
+        null,
+        '',
+        withoutDriveLink(window.location.href),
+      );
+    });
+  }
+}
+
+/** Loads Google's scripts for the user's project, or asks to set one up. */
+export async function loadDrive(
+  settings: DriveSettings,
+): Promise<GoogleDrive | undefined> {
+  const project = await settings.project();
+  if (project === undefined) {
+    void showSetup(settings);
+    return undefined;
+  }
+  return GoogleDrive.load(project).catch(() => {
+    void showModal({
+      key: 'AgentprofDriveScripts',
+      title: 'Google Drive is not available',
+      content: m(
+        'p',
+        'Google’s scripts could not be loaded. A content blocker or the network may stop them.',
+      ),
+      buttons: [{text: 'OK', primary: true}],
+    });
+    return undefined;
+  });
+}
+
+async function openFromDrive(settings: DriveSettings): Promise<void> {
+  const drive = await loadDrive(settings);
+  if (drive === undefined) return;
+  const answer = await promptModal({
+    key: 'AgentprofDriveBrowse',
+    title: 'Open from Google Drive',
+    content: m(
+      'p',
+      'Select a recording. To see it as someone saved it, select its .ui-state.json file too.',
+    ),
+    buttons: [
+      {text: 'Select files', value: 'select', primary: true},
+      {text: 'Cancel', value: 'cancel'},
+    ],
+  });
+  if (answer === 'select') await browseDrive(drive);
 }
