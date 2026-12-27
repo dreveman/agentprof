@@ -5,5 +5,14 @@
     "name": "agentprof",
     "source": {"source": "local", "path": "./packages/codex-tracing"},
     "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"}
+  }, {
+    "name": "agentprof-skill",
+    "source": {
+      "source": "git-subdir",
+      "url": "https://github.com/dreveman/agentprof.git",
+      "ref": "ai-agents",
+      "path": "./plugins/agentprof-skill"
+    },
+    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"}
   }]
 }

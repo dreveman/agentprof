@@ -15,6 +15,7 @@ check that the bundled `trace_processor` runs:
 
 ```sh
 export SKILL_ROOT="/absolute/path/to/skills/agentprof"   # dir holding SKILL.md
+chmod +x "$SKILL_ROOT/bin/trace_processor"
 export PATH="$SKILL_ROOT/bin:$PATH"
 trace_processor --version
 ```

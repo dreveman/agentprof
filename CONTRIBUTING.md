@@ -212,11 +212,27 @@ access; a missing/incompatible runtime is a failure, not a skipped release check
 The **Build and verify AI release artifact** PR check in
 `.github/workflows/ai-skill.yml` runs this path and retains the ZIP/checksums/report
 as an Actions artifact for review before landing. Existing recorder/UI checks
-remain unchanged. Only a `release.published` event enables the separate upload
+remain unchanged. Only a `release.published` event enables the separate publish
 job; it attaches assets to that existing release without creating a release or
 overwriting existing assets. A rerun compares existing assets byte-for-byte,
 accepts matching ones and uploads only missing files; a mismatch fails without
 replacement. No model calls or new captures are required.
+
+### Release the skill
+
+Publish a GitHub release with a tag such as `v0.3.0`. The publish job attaches the ZIP
+and commits the skill to the generated `ai-agents` branch, from which Claude Code, Codex,
+Muse and Pi install it. Some agents only update to a higher version, so never reuse one. A
+pre-release gets the ZIP but does not change the branch.
+
+`tools/release/publish-ai-agents.py` makes the content of the branch.
+`tools/release/check-ai-agents.py` runs the installation commands of the README against
+a local copy, in every agent on your machine:
+
+```bash
+python3 tools/release/publish-ai-agents.py --version 0.3.0
+python3 tools/release/check-ai-agents.py
+```
 
 See [ai/README.md](ai/README.md) for upstream contribution and overlay import.
 

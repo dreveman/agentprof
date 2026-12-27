@@ -8,9 +8,8 @@ for Pi, Claude Code, Codex or Muse, record one task, and verify the
 resulting trace before analyzing it. Analysis workflows start from an existing
 trace; this workflow produces one.
 
-The analysis skill and the recording integrations are installed separately.
-Installing this skill does not instrument any harness, and installing a
-recording integration does not install this skill.
+The recording integrations are installed separately from this skill, except for
+Pi, whose package has both.
 
 ## 1. Agree the capture before changing anything
 
@@ -56,10 +55,10 @@ A question the harness cannot measure will not be fixed by a longer capture.
 Run only the block for the chosen harness; each needs network access to fetch
 the marketplace. Restart harnesses that were already running after installing.
 
-**Pi** (installs into the Pi account):
+**Pi** (installs into the Pi account, together with this skill):
 
 ```bash
-pi install git:github.com/dreveman/agentprof
+pi install git:github.com/dreveman/agentprof@ai-agents
 pi --tracing
 ```
 

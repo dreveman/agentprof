@@ -36,6 +36,15 @@ jobs:
             --revision "$GITHUB_SHA" \
             --epoch "$(git show -s --format=%ct HEAD)" \
             --verify
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the tested agents
+        run: npm install --global @anthropic-ai/claude-code@2.1.289 @openai/codex@0.160.0 @earendil-works/pi-coding-agent@0.87.1
+      - name: Install the skill in each agent, as described in the README
+        run: |
+          python3 tools/release/publish-ai-agents.py --version "$(node -p 'require("./package.json").version')"
+          python3 tools/release/check-ai-agents.py --require claude,codex,pi
       - name: Retain verified artifact for PR review or release upload
         uses: actions/upload-artifact@v4
         with:
@@ -48,7 +57,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Attach AI skill to published release
+    name: Publish AI skill
     if: github.event_name == 'release'
     needs: build
     runs-on: ubuntu-latest
@@ -73,3 +82,12 @@ jobs:
           python3 tools/release/upload-ai-skill.py \
             --repo "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG" \
             --dir ai-release --publish
+      - name: Update the ai-agents branch, from which agents install the skill
+        if: ${{ !github.event.release.prerelease }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python3 tools/release/publish-ai-agents.py \
+            --zip ai-release/agentprof-ai-skill.zip --version "${RELEASE_TAG#v}" \
+            --push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
