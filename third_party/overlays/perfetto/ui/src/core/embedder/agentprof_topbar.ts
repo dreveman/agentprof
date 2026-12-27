@@ -32,7 +32,10 @@ import {
   setLoadTimingsVisible as setPytorchLoadTimingsVisible,
   setOverviewCollapsed as setPytorchOverviewCollapsed,
 } from '../../plugins/org.pytorch.PyTorchProfiler/navigation';
-import {OPEN_FROM_DRIVE_COMMAND} from '../../plugins/dev.agentprof.Agentprof/drive';
+import {
+  OPEN_FROM_DRIVE_COMMAND,
+  SHARE_COMMAND,
+} from '../../plugins/dev.agentprof.Agentprof/drive';
 import {EXAMPLES} from '../../plugins/dev.agentprof.Agentprof/examples';
 import {
   OPEN_UI_STATE_COMMAND,
@@ -368,6 +371,16 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
                 ]
               : []),
             ...[
+              ...(trace.traceInfo.downloadable &&
+              app.commands.hasCommand(SHARE_COMMAND)
+                ? [
+                    {
+                      id: SHARE_COMMAND,
+                      label: 'Share with Google Drive',
+                      icon: 'share',
+                    },
+                  ]
+                : []),
               {id: SAVE_UI_STATE_COMMAND, label: 'Save UI state', icon: 'bookmark_add'},
               {id: OPEN_UI_STATE_COMMAND, label: 'Open UI state', icon: 'bookmarks'},
             ].map((action) => ({

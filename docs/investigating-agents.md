@@ -233,6 +233,9 @@ state too.
 The [end-to-end example](../examples/glimmer/README.md#saved-ui-states) has
 states that a link can open.
 
+To give others a link that opens your own recording like this, [share it with
+Google Drive](google-drive.md#share-a-recording).
+
 ## Compare captures
 
 Pin a session as the **baseline** (bookmark button on its row in the Sessions

@@ -241,6 +241,113 @@ try {
     console.log('  choosing files');
   }
 
+  // Ann shares what she sees, and Bob opens the link.
+  {
+    const google = new FakeGoogle();
+    const ann = await person(google, 'ann@example.com');
+    const {page} = ann;
+    await page.goto(URL_ROOT);
+    await ready(page);
+    await page.evaluate(([clientId, apiKey]) => {
+      const {settings} = window.app;
+      settings.get('dev.agentprof.Agentprof#DriveClientId').set(clientId);
+      settings.get('dev.agentprof.Agentprof#DriveApiKey').set(apiKey);
+    }, [CLIENT_ID, API_KEY]);
+    await page.locator('input.trace_file').setInputFiles({name: 'coding.pftrace', mimeType: 'application/octet-stream', buffer: TRACE});
+    await opened(page);
+    await page.locator('.pf-tab-strip__tab-title').getByText('Turns', {exact: true}).click();
+    await page.locator('.ap-disclosure-toggle').first().click();
+    await page.locator('.ap-turn-event').first().waitFor();
+    const share = async setUp => {
+      await page.getByRole('button', {name: 'More options'}).click();
+      await page.getByRole('button', {name: 'Share with Google Drive'}).click();
+      const dialog = page.locator('.ap-drive');
+      await dialog.getByText('It can contain prompts').waitFor();
+      await setUp?.(dialog);
+      await dialog.getByRole('button', {name: 'Upload and create link'}).click();
+      await dialog.getByRole('button', {name: 'Copy link'}).waitFor();
+      return dialog;
+    };
+    const uploads = () => google.requests.filter(request => request.startsWith('POST /upload')).length;
+
+    // Nothing is uploaded before the click.
+    let dialog = await share(async dialog => {
+      assert.deepEqual(google.requests, []);
+      await page.screenshot({path: 'artifacts/screenshots/agentprof-drive-share.png'});
+    });
+    assert.equal(uploads(), 2);
+    assert.deepEqual([...google.files.values()].map(({name}) => name), ['coding.pftrace', 'coding.pftrace.ui-state.json']);
+    assert.ok([...google.files.values()][0].data.equals(TRACE), 'The recording is uploaded as it is');
+    await page.screenshot({path: 'artifacts/screenshots/agentprof-drive-link.png'});
+    await dialog.getByRole('button', {name: 'Copy link'}).click();
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    assert.equal(await dialog.getByLabel('Link').inputValue(), link);
+    await dialog.getByRole('button', {name: 'Choose who can open it'}).click();
+    const [recording, state] = google.files.keys();
+    assert.deepEqual(await page.evaluate(() => window.fakeGoogle.shared), [[recording, state]], "Google's dialog shares both files");
+    for (const file of google.files.values()) file.permissions.push({...BOB, id: 'bob'});
+
+    const bob = await person(google, 'bob@example.com');
+    await bob.page.goto(link);
+    await click(bob.page, 'Continue');
+    await click(bob.page, 'Select files');
+    await looksSaved(bob.page);
+    await bob.context.close();
+
+    // Sharing again uploads only the new state, with the same readers. Another
+    // reload doesn't change that.
+    await page.reload();
+    await opened(page);
+    dialog = await share();
+    assert.equal(uploads(), 3);
+    const third = [...google.files.values()].at(-1);
+    assert.deepEqual(third.permissions.map(({role, emailAddress}) => [role, emailAddress]),
+      [['owner', 'ann@example.com'], ['reader', 'bob@example.com']]);
+    await click(page, 'Close');
+
+    // For anyone with the link. This uploads another copy of the recording, so
+    // that the first one stays private.
+    const isPublic = () => [...google.files.values()].map(({permissions}) => permissions.some(({type}) => type === 'anyone'));
+    dialog = await share(dialog => dialog.getByText('Anyone with the link').click());
+    assert.equal(uploads(), 5);
+    assert.deepEqual(isPublic(), [false, false, false, true, true]);
+    const open = await dialog.getByLabel('Link').inputValue();
+    const eve = await person(google, 'eve@example.com');
+    await eve.page.goto(open);
+    await click(eve.page, 'Continue');
+    await looksSaved(eve.page);
+    assert.equal(await eve.page.evaluate(() => window.google), undefined);
+    await eve.context.close();
+    await click(page, 'Close');
+
+    // Both copies are used again, and a private link stays private.
+    await share(dialog => dialog.getByText('Anyone with the link').click());
+    await click(page, 'Close');
+    await share();
+    await click(page, 'Close');
+    assert.deepEqual(isPublic(), [false, false, false, true, true, true, false]);
+
+    // A recording that was deleted in Drive is uploaded again.
+    google.files.delete(recording);
+    await share();
+    assert.equal(uploads(), 9);
+    await click(page, 'Close');
+
+    // A failed upload says why, and can be tried again.
+    google.problem = {status: 403, reason: 'storageQuotaExceeded'};
+    await page.getByRole('button', {name: 'More options'}).click();
+    await page.getByRole('button', {name: 'Share with Google Drive'}).click();
+    dialog = page.locator('.ap-drive');
+    await dialog.getByRole('button', {name: 'Upload and create link'}).click();
+    await dialog.getByRole('alert').getByText('storageQuotaExceeded').waitFor();
+    google.problem = undefined;
+    await dialog.getByRole('button', {name: 'Try again'}).click();
+    await dialog.getByRole('button', {name: 'Copy link'}).waitFor();
+    assert.deepEqual(ann.outside, []);
+    await ann.context.close();
+    console.log('  sharing');
+  }
+
   assert.deepEqual(errors, []);
   console.log('PASS browser: Google Drive');
 } finally {

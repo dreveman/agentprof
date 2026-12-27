@@ -25,6 +25,7 @@ import {
   type DriveSettings,
   projectNumber,
 } from './drive_project';
+import {rememberDriveFile} from './drive_share';
 import {openRoute, showMissingUiState} from './ui_state_commands';
 
 const BUSY = 'AgentprofDriveBusy';
@@ -96,6 +97,9 @@ export async function browseDrive(drive: GoogleDrive): Promise<void> {
 }
 
 interface Download {
+  readonly file: DriveFile;
+  /** Read without signing in. */
+  readonly isPublic: boolean;
   readonly content: Blob;
   readonly name?: string;
 }
@@ -189,6 +193,8 @@ async function read(access: Access, file: DriveFile): Promise<Answer> {
       ? await details.value.json().catch(() => ({}))
       : {name: undefined};
     return okResult({
+      file,
+      isPublic: 'apiKey' in access,
       content,
       name: typeof name === 'string' ? name : undefined,
     });
@@ -275,17 +281,22 @@ async function openAnswers([
   }
   const app = AppImpl.instance;
   const {content: file, name: title = 'Google Drive recording'} = trace.value;
+  const {file: driveFile, isPublic} = trace.value;
   const open = async (perfetto?: SerializedAppState) => {
-    return file.size <= MAX_BUFFER_BYTES
-      ? app.openTraceFromBuffer(
-          {buffer: await file.arrayBuffer(), title, fileName: title},
-          perfetto,
-        )
-      : app.openTraceFromStream(
-          blobStream(file),
-          {title, getTraceFile: async () => file},
-          perfetto,
-        );
+    const opened =
+      file.size <= MAX_BUFFER_BYTES
+        ? await app.openTraceFromBuffer(
+            {buffer: await file.arrayBuffer(), title, fileName: title},
+            perfetto,
+          )
+        : await app.openTraceFromStream(
+            blobStream(file),
+            {title, getTraceFile: async () => file},
+            perfetto,
+          );
+    // Sharing it again needs no other upload.
+    rememberDriveFile(opened.traceInfo.uuid, driveFile, isPublic);
+    return opened;
   };
   closeModal(BUSY);
   const state = savedState?.ok

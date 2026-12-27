@@ -13,9 +13,11 @@ import {
   withoutDriveLink,
 } from './drive_project';
 import {showSetup} from './drive_setup';
+import {showShare} from './drive_share';
 import './drive.scss';
 
 export const OPEN_FROM_DRIVE_COMMAND = 'dev.agentprof.OpenFromGoogleDrive';
+export const SHARE_COMMAND = 'dev.agentprof.ShareWithGoogleDrive';
 
 export function registerDrive(app: App): void {
   const settings = new DriveSettings(app);
@@ -28,6 +30,15 @@ export function registerDrive(app: App): void {
     id: OPEN_FROM_DRIVE_COMMAND,
     name: 'Agent Profiler: Open from Google Drive',
     callback: () => openFromDrive(settings),
+  });
+  app.commands.registerCommand({
+    id: SHARE_COMMAND,
+    name: 'Agent Profiler: Share with Google Drive',
+    callback: async () => {
+      if (AppImpl.instance.trace === undefined) return;
+      const drive = await loadDrive(settings);
+      if (drive !== undefined) showShare(drive);
+    },
   });
   const link = parseDriveLink(window.location.search);
   if (link !== undefined) {
