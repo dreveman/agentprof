@@ -50,7 +50,16 @@ import {CODEX_EXAMPLE_TRACE_BASE64} from './codex_example_trace';
 import {MUSE_EXAMPLE_TRACE_BASE64} from './muse_example_trace';
 import {SGLANG_EXAMPLE_TRACE_BASE64} from './sglang_example_trace';
 import {GLIMMER_EXAMPLE_TRACE_BASE64} from './glimmer_example_trace';
-import {EXAMPLES} from './examples';
+import {
+  type Example,
+  EXAMPLES,
+  exampleStartRoute,
+  requestedExampleRoute,
+} from './examples';
+
+interface BundledExample extends Example {
+  readonly base64: string;
+}
 
 export default class implements PerfettoPlugin {
   static readonly id = 'dev.agentprof.Agentprof';
@@ -76,10 +85,9 @@ export default class implements PerfettoPlugin {
       // Minimal unit-test harnesses may invoke onActivate without AppImpl.
     }
     registerHostOpenTrace(app);
-    const overviewRoute = (id: string) =>
-      id === EXAMPLES.inference.routeId ? '/pytorch' : '/agentprof';
-    const openExample = async (id: string, title: string, base64: string, route = overviewRoute(id)) => {
-      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    const openExample = async (example: BundledExample, route = exampleStartRoute(example)) => {
+      const {routeId: id, traceName: title} = example;
+      const bytes = Uint8Array.from(atob(example.base64), c => c.charCodeAt(0));
       const trace = await app.openTraceFromBuffer({
         buffer: bytes.buffer,
         title,
@@ -89,11 +97,11 @@ export default class implements PerfettoPlugin {
       // Drop any previous trace cache key without triggering Router's 3-step
       // empty-key normalization, and reload the bundled fixture on refresh.
       if (typeof window !== 'undefined' && window.location.hash.includes('local_cache_key=')) {
-        window.history.replaceState(null, '', '#!' + overviewRoute(id));
+        window.history.replaceState(null, '', '#!' + route);
       }
       app.navigate(exampleHref(route, id));
     };
-    const examples = [
+    const examples: BundledExample[] = [
       {...EXAMPLES.endToEnd, base64: GLIMMER_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.comparison, base64: COMPARISON_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.claude, base64: CLAUDE_EXAMPLE_TRACE_BASE64},
@@ -105,7 +113,7 @@ export default class implements PerfettoPlugin {
     examples.forEach((example, index) => {
       app.commands.registerCommand({
         id: example.commandId, name: example.title,
-        callback: () => openExample(example.routeId, example.traceName, example.base64),
+        callback: () => openExample(example),
       });
       app.sidebar.addMenuItem({section: 'trace_files', commandId: example.commandId,
         icon: example.icon, sortOrder: 2.6 + index / 10});
@@ -115,17 +123,9 @@ export default class implements PerfettoPlugin {
       requestedExample === 'pi-gemma' ? EXAMPLES.endToEnd.routeId : requestedExample;
     const example = examples.find(candidate => candidate.routeId === exampleId);
     if (example !== undefined) {
-      // Keep inference deep links when reloading the bundled combined trace.
-      const requested = window.location.hash.slice(2).split('?')[0] ?? '';
-      const route = example.routeId === EXAMPLES.endToEnd.routeId &&
-        /^\/agentprof\/inference(?:\/[a-z]+)?$/.test(requested)
-          ? requested : overviewRoute(example.routeId);
+      const route = requestedExampleRoute(example, window.location.hash);
       window.history.replaceState(null, '', exampleHref(route, example.routeId));
-      if (route === overviewRoute(example.routeId)) {
-        void app.commands.runCommand(example.commandId);
-      } else {
-        void openExample(example.routeId, example.traceName, example.base64, route);
-      }
+      void openExample(example, route);
     }
   }
 

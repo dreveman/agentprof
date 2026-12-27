@@ -88,3 +88,24 @@ export const EXAMPLES = {
 export function examplesForAgent(agent: RecordingAgent): readonly Example[] {
   return agent === 'pi' ? [EXAMPLES.endToEnd, EXAMPLES.comparison] : [EXAMPLES[agent]];
 }
+
+/** The page an example opens on. */
+export function exampleStartRoute(example: Example): string {
+  return example.routeId === EXAMPLES.inference.routeId ? '/pytorch' : '/agentprof';
+}
+
+// Pages that every open recording has.
+const TRACE_PAGES = ['viewer', 'query', 'explore', 'info'];
+
+/** The page that a link to an example asks for, or its start page if the
+ * example doesn't have that page. */
+export function requestedExampleRoute(example: Example, hash: string): string {
+  const start = exampleStartRoute(example);
+  const route = /^#!((?:\/[\w:-]+)+)(?:\?|$)/.exec(hash)?.[1];
+  const page = route?.split('/')[1];
+  if (route === undefined || page === undefined) return start;
+  const isEndToEnd = example.routeId === EXAMPLES.endToEnd.routeId;
+  const available = `/${page}` === start || TRACE_PAGES.includes(page) ||
+    (page === 'pytorch' && isEndToEnd);
+  return available ? route : start;
+}

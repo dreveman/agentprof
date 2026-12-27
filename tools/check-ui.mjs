@@ -1436,11 +1436,11 @@ try {
         }
       }).observe(document, {childList: true, subtree: true});
     });
-    const loaded = async (route, how) => {
+    const loaded = async (route, how, plugin = 'Agent Profiler') => {
       await startPage.waitForFunction(id => Boolean(window.app?.trace && !window.app.isLoadingTrace) &&
         (id === null || location.hash.includes(`agentprof_example=${id}`)), route ?? null);
-      await startPage.locator('.ap-tabs').waitFor();
-      assert.deepEqual(await startPage.evaluate(() => window.loadScreens.splice(0)), ['Agent Profiler'],
+      await startPage.locator('.ap-tabs, .pf-pytorch-overview__tabs').first().waitFor();
+      assert.deepEqual(await startPage.evaluate(() => window.loadScreens.splice(0)), [plugin],
         `One loading screen when the ${route ?? 'cached'} example is opened by ${how}`);
     };
     const open = async (name, route, how) => {
@@ -1464,6 +1464,26 @@ try {
     await loaded(undefined, 'reloading on its PyTorch page');
     await open('OpenClaudeExample', 'claude', 'replacing another recording');
     await open('OpenEndToEndExample', 'glimmer', 'replacing another recording');
+    // A link to an example opens the page it names, also after a reload.
+    for (const [route, example, selected, plugin] of [
+      ['/agentprof/turns', 'glimmer', 'Turns'],
+      ['/agentprof/tools', 'claude', 'Tools'],
+      ['/viewer', 'glimmer', 'Summary'],
+      ['/pytorch/functions', 'sglang', 'Functions', 'PyTorch Profiler'],
+    ]) {
+      const link = `#!${route}?agentprof_example=${example}`;
+      await startPage.goto('about:blank');
+      await startPage.goto(`http://127.0.0.1:10000/${link}`);
+      for (const how of [`the link ${link}`, `reloading ${link}`]) {
+        await loaded(example, how, plugin);
+        await startPage.waitForFunction(hash => location.hash === hash, link);
+        await startPage.locator('.pf-tab-strip__tab--active').getByText(selected, {exact: true}).waitFor();
+        if (how.startsWith('the')) await startPage.reload();
+      }
+    }
+    await startPage.goto('about:blank');
+    await startPage.goto('http://127.0.0.1:10000/#!/agentprof?agentprof_example=glimmer');
+    await loaded('glimmer', 'its link');
     // The split view is on by default. Turning it off must survive a reload.
     const splitView = () => startPage.evaluate(() => window.app.settings.get('splitSecondaryPages').get());
     assert.equal(await splitView(), true);
