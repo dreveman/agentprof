@@ -16,8 +16,8 @@
 import m from 'mithril';
 import {AppImpl} from '../../core/app_impl';
 import {cacheTrace} from '../../core/cache_manager';
+import {enableSplitViewByDefault} from '../../core/embedder/agentprof_split_view';
 import {tarFileListToBlob} from '../../core/trace_stream';
-import type {App} from '../../public/app';
 import type {PerfettoPlugin} from '../../public/plugin';
 import type {Trace} from '../../public/trace';
 import IntellettoPlugin from '../dev.perfetto.Intelletto';
@@ -54,15 +54,12 @@ export default class implements PerfettoPlugin {
     'Workload overview for PyTorch profiler traces.';
   static readonly dependencies = [IntellettoPlugin];
 
-  static onActivate(app: App): void {
+  static onActivate(): void {
     try {
       AppImpl.instance.addSqlPackages([PYTORCH_SQL_PACKAGE]);
+      enableSplitViewByDefault(AppImpl.instance.settings);
     } catch {
       // Minimal unit-test harnesses may invoke onActivate without AppImpl.
-    }
-    const splitSetting = app.settings?.get<boolean>('splitSecondaryPages');
-    if (splitSetting && splitSetting.isDefault !== false) {
-      splitSetting.set(true);
     }
   }
 
