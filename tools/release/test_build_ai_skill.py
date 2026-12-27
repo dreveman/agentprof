@@ -16,7 +16,7 @@ REVISION = "0123456789abcdef" * 2 + "01234567"
 EPOCH = 1700000000
 
 
-@unittest.skipUnless((builder.CHECKOUT / "tools/release/build_ai_agents.py").is_file(),
+@unittest.skipUnless((builder.CHECKOUT / "tools/gen_skill_bundle.py").is_file(),
                      "run python3 tools/perfetto setup first")
 class ReleaseSkillTest(unittest.TestCase):
     def setUp(self):
@@ -46,15 +46,17 @@ class ReleaseSkillTest(unittest.TestCase):
     def test_zip_is_one_skill_not_a_marketplace(self):
         with zipfile.ZipFile(self.archive) as bundle:
             names = bundle.namelist()
-            self.assertTrue(all(name.startswith("perfetto/") for name in names))
-            self.assertNotIn("perfetto/SKILL-template.md", names)
-            self.assertIn("perfetto/SKILL.md", names)
-            self.assertIn("perfetto/LICENSE", names)
-            self.assertIn("perfetto/AGENTPROF_RELEASE.json", names)
-            mode = bundle.getinfo("perfetto/bin/trace_processor").external_attr >> 16
+            self.assertTrue(all(name.startswith("agentprof/") for name in names))
+            self.assertNotIn("agentprof/SKILL-template.md", names)
+            self.assertIn("agentprof/SKILL.md", names)
+            self.assertIn("agentprof/LICENSE", names)
+            self.assertIn("agentprof/AGENTPROF_RELEASE.json", names)
+            mode = bundle.getinfo("agentprof/bin/trace_processor").external_attr >> 16
             self.assertTrue(stat.S_ISREG(mode))
             self.assertEqual(0o755, stat.S_IMODE(mode))
         skill, metadata = self.extract()
+        # A fixed session name would be shared with the user's other agents.
+        self.assertIn('--name "agentprof-$(date +%s)-$$"', (skill / "SKILL.md").read_text())
         self.assertEqual(REVISION, metadata["agentprof_revision"])
         self.assertEqual(EPOCH, metadata["build_epoch"])
         for domain, overlay in builder.workflow_overlays():
@@ -93,7 +95,7 @@ class ReleaseSkillTest(unittest.TestCase):
     def test_archive_traversal_is_rejected_before_writing(self):
         self.archive.unlink()
         with zipfile.ZipFile(self.archive, "w") as bundle:
-            info = zipfile.ZipInfo("perfetto/../../escaped")
+            info = zipfile.ZipInfo("agentprof/../../escaped")
             info.external_attr = (stat.S_IFREG | 0o644) << 16
             bundle.writestr(info, b"do not extract")
         self.archive.with_suffix(".zip.sha256").write_text(f"{builder.digest(self.archive.read_bytes())}  {self.archive.name}\n")

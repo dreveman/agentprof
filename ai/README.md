@@ -1,16 +1,17 @@
-# AgentProf AI workflow overlay
+# AgentProf AI skill
 
-`skills/dev.agentprof/` is a source overlay, not an independently installed skill.
-It adds the `agentprof` workflow domain to Perfetto's existing `perfetto` skill.
-There is no copied router, bootstrap, binary wrapper or package manifest here.
+[`skills/agentprof/`](skills/agentprof/SKILL-template.md) is the entry page of the
+`agentprof` skill, which works next to Perfetto's own `perfetto` skill. Its workflows are
+in `skills/dev.agentprof/` and `skills/org.pytorch/`, and its SQL modules in
+[`stdlib/`](../stdlib). `tools/release/build-ai-skill.py` puts them together with
+Perfetto's bundler, and adds Perfetto's Trace Processor launcher and query reference.
+None of these folders is an installable skill by itself. See
+[CONTRIBUTING.md](../CONTRIBUTING.md#build-the-ai-release-artifact) to build one, and
+[`evals/`](evals/README.md) to test it with a real agent.
 
-`python3 tools/perfetto setup` links `skills/dev.agentprof/workflows/` into the
-pinned checkout's `ai/skills/perfetto/workflows/` and links `stdlib/` into
-`ai/skills/perfetto/workflows/agentprof/stdlib/`. The small router edit is kept
-in the normal Perfetto patch series. The upstream bundler packages the resulting
-single skill unchanged; see [CONTRIBUTING.md](../CONTRIBUTING.md).
-
-[`evals/`](evals/README.md) tests the skill with a real agent.
+The assistant in the UI uses the same workflows. `python3 tools/perfetto setup` links
+them into the pinned checkout's `ai/skills/perfetto/workflows/`, and the Perfetto patch
+series adds them to that skill's entry page.
 
 Both the Agent Profiler UI and the Markdown workflows share one set of
 PerfettoSQL modules under `stdlib/dev/agentprof/` (`dev.agentprof.captures`,

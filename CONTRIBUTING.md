@@ -20,7 +20,8 @@ the headers and package metadata. Preserve third-party copyright and license not
 | `stdlib/dev/agentprof/` | Shared `dev.agentprof.*` PerfettoSQL analysis modules used by UI and AI workflows |
 | `ios/` | Offline native iPhone and iPad app (`WKWebView` + `window.agentprofHost`) and Swift tests |
 | `tools/` | Checkout manager and synthetic trace/browser validation |
-| `ai/skills/dev.agentprof/` | Portable workflows overlaid onto the upstream Perfetto skill |
+| `ai/skills/agentprof/` | Entry page and setup instructions of the `agentprof` skill |
+| `ai/skills/dev.agentprof/`, `ai/skills/org.pytorch/` | Workflows of the skill and of the assistant in the UI |
 | `ai/evals/` | Questions that test the skill with a real agent, run by hand |
 | `third_party/perfetto.toml` | Upstream Perfetto URL and initial revision pin |
 | `third_party/patches/perfetto/` | Patches to upstream-owned files |
@@ -137,11 +138,16 @@ trace/browser checks before landing the update.
 ## AgentProf AI workflows
 
 Keep portable workflow pages under `ai/skills/dev.agentprof/workflows/agentprof/`
-and shared PerfettoSQL modules under `stdlib/dev/agentprof/`. Setup links both
-into the pinned Perfetto skill (`workflows/agentprof/` and
-`workflows/agentprof/stdlib/`); changes to the upstream router remain a small
-ordered patch. Reuse shared Perfetto references and packaging instead of copying
-them.
+and shared PerfettoSQL modules under `stdlib/dev/agentprof/`. They are used twice:
+
+- The released `agentprof` skill. `ai/skills/agentprof/` has its entry page
+  (`SKILL-template.md`) and setup instructions (`environment-references/cli.md`).
+  `tools/release/build-ai-skill.py` adds the workflows, the SQL modules and the shared
+  Perfetto references, and packages them with Perfetto's own bundler.
+- The assistant in the UI. Setup links the workflows into the pinned Perfetto skill,
+  and small patches add them to its entry page.
+
+List a new workflow in both entry pages. The tests fail if one is missing.
 
 Keep query logic in these modules and in `stdlib/org/pytorch/`, not in the UI or in
 the workflows. Their queries may pick columns, filter by ID, sort, and page. Joins,
@@ -164,12 +170,8 @@ checks them with `check-skills-format`.
 python3 tools/perfetto setup
 python3 tools/perfetto check-skills-format
 PERFETTO_TRACE_PROCESSOR=/path/to/local/trace_processor npm run test:skills
-cd third_party/src/perfetto
-python3 tools/release/build_ai_agents.py --output ../../../artifacts/ai-agents
 ```
 
-The upstream command only assembles local output without a commit/push option.
-The installed skill is `artifacts/ai-agents/plugins/perfetto/skills/perfetto/`.
 Both the UI and the Markdown workflows execute against the same `dev.agentprof.*`
 PerfettoSQL modules, running on any trace with only Trace Processor. Tests cover
 packaging, overlay collisions, every fenced workflow query across all four
@@ -194,18 +196,17 @@ python3 tools/release/build-ai-skill.py \
 ```
 
 Replace the two provenance placeholders with the source commit's full SHA and
-Unix timestamp. The builder invokes Perfetto's existing packager and writes
+Unix timestamp. The builder invokes Perfetto's bundler and writes
 `artifacts/ai-release/agentprof-ai-skill.zip`, its SHA-256, provenance and a runtime
-verification report. The ZIP contains only the assembled `perfetto/` skill,
-including licenses and the exact upstream wrapper, not Google's marketplace
-metadata. ZIP paths, timestamps and permissions are deterministic for identical
+verification report. The ZIP contains only the assembled `agentprof/` skill,
+including the license and the exact upstream wrapper. ZIP paths, timestamps and permissions are deterministic for identical
 inputs.
 
 `--verify` extracts the ZIP, verifies its contents and executable permissions,
 independently hashes the native prebuilt selected by its wrapper, runs the SQL
-suite against the extracted resources and reviewed recordings, and exercises a
-warm Unix-socket session with the packaged launcher. It does not substitute a
-Meta or locally built Trace Processor. The initial native download needs network
+suite against the extracted resources and reviewed recordings, and starts two
+background sessions with the command in `SKILL.md`, which must get different names. It does not
+use a locally built Trace Processor instead. The initial native download needs network
 access; a missing/incompatible runtime is a failure, not a skipped release check.
 
 The **Build and verify AI release artifact** PR check in

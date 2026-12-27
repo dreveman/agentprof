@@ -28,7 +28,7 @@ def upload(repo, tag, directory, publish=False):
         raise ValueError("local archive checksum mismatch")
     provenance_bytes = files[ASSETS[2]].read_bytes()
     with zipfile.ZipFile(files[ASSETS[0]]) as archive:
-        if provenance_bytes != archive.read("perfetto/AGENTPROF_RELEASE.json"):
+        if provenance_bytes != archive.read("agentprof/AGENTPROF_RELEASE.json"):
             raise ValueError("provenance differs from the checksum-bound archive")
     provenance = json.loads(provenance_bytes)
     report = json.loads(files[ASSETS[3]].read_text())

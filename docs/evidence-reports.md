@@ -5,7 +5,7 @@ and the charts and tables of the Agent Profiler. It opens in any browser,
 offline and without the trace. Rows still expand, and tables still sort.
 
 Reports are meant to be written by a coding agent: with the
-[Perfetto skill](../README.md#ai-analysis-skills), ask for an evidence report
+[AI skill](../README.md#ai-analysis-skills), ask for an evidence report
 of a recording. You can also write one yourself.
 
 ## Make a report
