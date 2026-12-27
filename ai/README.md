@@ -10,6 +10,8 @@ pinned checkout's `ai/skills/perfetto/workflows/` and links `stdlib/` into
 in the normal Perfetto patch series. The upstream bundler packages the resulting
 single skill unchanged; see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
+[`evals/`](evals/README.md) tests the skill with a real agent.
+
 Both the Agent Profiler UI and the Markdown workflows share one set of
 PerfettoSQL modules under `stdlib/dev/agentprof/` (`dev.agentprof.captures`,
 `models`, `sessions`, `tools`, `context`, `activity`, `turns`, and `runtime`).

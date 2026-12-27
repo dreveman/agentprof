@@ -1,0 +1,17 @@
+{
+  "model": "sonnet",
+  "vars": {
+    "assets": "${EVAL_ASSETS}"
+  },
+  "conditions": {
+    "no-skill": {
+      "_doc": "Only trace_processor on PATH: what the agent can do by itself.",
+      "path": ["{assets}/bin"]
+    },
+    "skill": {
+      "_doc": "The skill of this checkout, packaged as in a release.",
+      "plugin_dirs": ["{assets}/skill/plugins/perfetto"],
+      "path": ["{assets}/bin"]
+    }
+  }
+}
