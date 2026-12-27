@@ -21,6 +21,7 @@ import {
 import {AGENTPROF_SQL_PACKAGE} from './sql_package';
 import {AppImpl} from '../../core/app_impl';
 import {registerHostOpenTrace} from '../../core/embedder/agentprof_open_trace';
+import {enableSplitViewByDefault} from '../../core/embedder/agentprof_split_view';
 import type {App} from '../../public/app';
 import type {Trace} from '../../public/trace';
 import {cacheTrace} from '../../core/cache_manager';
@@ -70,14 +71,11 @@ export default class implements PerfettoPlugin {
   static onActivate(app: App): void {
     try {
       AppImpl.instance.addSqlPackages([AGENTPROF_SQL_PACKAGE]);
+      enableSplitViewByDefault(AppImpl.instance.settings);
     } catch {
       // Minimal unit-test harnesses may invoke onActivate without AppImpl.
     }
     registerHostOpenTrace(app);
-    const splitSetting = app.settings?.get<boolean>('splitSecondaryPages');
-    if (splitSetting && splitSetting.isDefault !== false) {
-      splitSetting.set(true);
-    }
     const overviewRoute = (id: string) =>
       id === EXAMPLES.inference.routeId ? '/pytorch' : '/agentprof';
     const openExample = async (id: string, title: string, base64: string, route = overviewRoute(id)) => {

@@ -1464,6 +1464,14 @@ try {
     await loaded(undefined, 'reloading on its PyTorch page');
     await open('OpenClaudeExample', 'claude', 'replacing another recording');
     await open('OpenEndToEndExample', 'glimmer', 'replacing another recording');
+    // The split view is on by default. Turning it off must survive a reload.
+    const splitView = () => startPage.evaluate(() => window.app.settings.get('splitSecondaryPages').get());
+    assert.equal(await splitView(), true);
+    await startPage.evaluate(() => window.app.settings.get('splitSecondaryPages').set(false));
+    await startPage.reload();
+    await loaded('glimmer', 'reloading without the split view');
+    assert.equal(await splitView(), false);
+    assert.equal(await startPage.locator('.pf-page-split').count(), 0);
     await context.close();
   }
 
