@@ -2,6 +2,7 @@
 // Bundle reviewed real recordings; this command never invokes a model.
 import {createHash} from 'node:crypto';
 import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {bundleExampleStates} from './example-states.ts';
 import {mergePiTraces} from '../packages/pi-tracing/extensions/pi-tracing/merge.ts';
 import {packTar} from './tar.ts';
 import {resolve} from 'node:path';
@@ -42,3 +43,4 @@ for (const [directory, output, module, constant] of [
     `export const ${constant} = '${Buffer.from(bytes).toString('base64')}';\n`);
   console.log(`Bundled examples/${directory} in ${artifact} (${bytes.length} bytes)`);
 }
+await bundleExampleStates();

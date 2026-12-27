@@ -1,0 +1,39 @@
+{
+  "format": "agentprof-ui-state",
+  "version": 1,
+  "trace": {
+    "id": "835c8803f12c618b010238e7e01da9292d0d3f3d",
+    "title": "glimmer-all-traces"
+  },
+  "page": "/viewer",
+  "selectedEvent": {
+    "track": "/track_event_58",
+    "id": 34913,
+    "ts": "5306106953453817",
+    "dur": "1320218"
+  },
+  "perfetto": {
+    "version": 1,
+    "expandedTrackGroups": [
+      [
+        "0:uri:/track_event_55"
+      ],
+      [
+        "0:uri:/track_event_55",
+        "0:uri:/track_event_56"
+      ]
+    ],
+    "pinnedTracks": [
+      "/track_event_58"
+    ],
+    "viewport": {
+      "start": "5306106953013743",
+      "end": "5306106955214108"
+    },
+    "notes": [],
+    "selection": [],
+    "store": [],
+    "workspaces": [],
+    "currentWorkspace": "default"
+  }
+}

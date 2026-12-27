@@ -2,7 +2,7 @@
 // Save the state of the UI and open it again, in a real browser.
 import {createRequire} from 'node:module';
 import {spawn} from 'node:child_process';
-import {mkdir, readFile} from 'node:fs/promises';
+import {mkdir, readdir, readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import assert from 'node:assert/strict';
 
@@ -96,6 +96,54 @@ try {
       assert.equal(await opening.evaluate(() => window.app.trace.engine.engineId), before);
     }
     await opening.context().close();
+  }
+
+  // Links to the bundled UI states restore all of them. If a state differs after
+  // a change to an example or to Perfetto, record it again with trace:states.
+  {
+    const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+    const linked = await context.newPage();
+    linked.setDefaultTimeout(120_000);
+    linked.on('pageerror', error => errors.push(error.message));
+    const routes = {glimmer: 'glimmer', 'harness-comparison': 'comparison', sglang: 'sglang'};
+    const states = [];
+    for (const [directory, example] of Object.entries(routes)) {
+      for (const file of await readdir(`examples/${directory}/states`).catch(() => [])) {
+        states.push({example, name: file.replace('.json', ''),
+          text: await readFile(`examples/${directory}/states/${file}`, 'utf8')});
+      }
+    }
+    assert.ok(states.length > 1);
+    const link = ({example, name}, page = '/') => `#!${page}?agentprof_example=${example}&example_state=${name}`;
+    const restored = async (state, how) => {
+      const hash = link(state, JSON.parse(state.text).page);
+      await linked.waitForFunction(hash => window.app?.trace && !window.app.isLoadingTrace && location.hash === hash, hash);
+      const {selectedEvent} = JSON.parse(state.text);
+      await linked.waitForFunction(id => id === undefined || window.app.trace.selection.selection.eventId === id, selectedEvent?.id);
+      const now = await linked.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false));
+      assert.equal(now, state.text, `${state.example}/${state.name} after ${how}`);
+      assert.equal(await linked.getByText('could not be restored').count(), 0);
+    };
+    for (const state of states) {
+      await linked.goto('about:blank');
+      await linked.goto(`http://127.0.0.1:10000/${link(state)}`);
+      await restored(state, 'opening its link');
+    }
+    await linked.reload();
+    await restored(states.at(-1), 'reloading');
+    // Follow another link in the same tab, also from a trace of one's own.
+    const follow = hash => linked.evaluate(hash => {location.hash = hash;}, hash);
+    await follow(link(states[0]));
+    await restored(states[0], 'following another link');
+    await linked.locator('input[type=file]').first().setInputFiles('examples/claude-coding/coding.pftrace');
+    await linked.waitForFunction(() => window.app.trace?.traceInfo.traceTitle === 'coding.pftrace' &&
+      !window.app.isLoadingTrace && location.hash.includes('local_cache_key='));
+    await follow(link(states[0]));
+    await restored(states[0], "following a link from one's own trace");
+    await follow('#!/?agentprof_example=glimmer&example_state=missing');
+    await linked.getByText('no saved UI state called “missing”').waitFor();
+    assert.equal(await linked.evaluate(() => window.app.trace.traceInfo.traceTitle), 'glimmer-all-traces');
+    await context.close();
   }
 
   assert.deepEqual(errors, []);

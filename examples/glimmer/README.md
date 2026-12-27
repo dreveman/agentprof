@@ -41,3 +41,15 @@ Pi recorded with `AGENTPROF_TOOL_OUTPUT_CHARS=4096` and
 `AGENTPROF_RESPONSE_TEXT_CHARS=4096`. The model's reasoning is not recorded.
 Host details and the user name in a directory listing were replaced in the
 published files.
+
+## Saved UI states
+
+[states/](states) has UI states that a link can open, for example
+`https://ui.agentprof.dev/#!/?agentprof_example=glimmer&example_state=slowest-kernel`:
+
+- `slowest-kernel`: the longest GPU kernel, selected in the timeline
+- `slowest-response`: the model response that took longest
+
+`npm run trace:states` records them with a built UI, and `npm run trace:example`
+bundles them. To make one by hand, run **Agent Profiler: Save UI state** from the
+command palette.

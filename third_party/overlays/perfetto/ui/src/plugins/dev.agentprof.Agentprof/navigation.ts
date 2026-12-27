@@ -38,8 +38,10 @@ export function markExample(trace: Trace, routeId = '1'): void {
   exampleRouteId = routeId;
 }
 
-export function exampleHref(route: string, routeId: string): string {
-  return '#!' + route + '?agentprof_example=' + encodeURIComponent(routeId);
+/** `state` is the name of a bundled UI state, which the link restores. */
+export function exampleHref(route: string, routeId: string, state?: string): string {
+  return '#!' + route + '?agentprof_example=' + encodeURIComponent(routeId) +
+    (state === undefined ? '' : '&example_state=' + encodeURIComponent(state));
 }
 
 export function traceHref(trace: Trace | undefined, route: string): string {

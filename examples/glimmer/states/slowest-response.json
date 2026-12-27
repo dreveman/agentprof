@@ -1,0 +1,35 @@
+{
+  "format": "agentprof-ui-state",
+  "version": 1,
+  "trace": {
+    "id": "835c8803f12c618b010238e7e01da9292d0d3f3d",
+    "title": "glimmer-all-traces"
+  },
+  "page": "/viewer",
+  "selectedEvent": {
+    "track": "dev.agentprof.Agentprof/track/43",
+    "id": 42410,
+    "ts": "5306107015188891",
+    "dur": "41364075420"
+  },
+  "perfetto": {
+    "version": 1,
+    "expandedTrackGroups": [
+      [
+        "0:uri:/process_1"
+      ]
+    ],
+    "pinnedTracks": [
+      "dev.agentprof.Agentprof/track/43"
+    ],
+    "viewport": {
+      "start": "5306104717184700",
+      "end": "5306150677268501"
+    },
+    "notes": [],
+    "selection": [],
+    "store": [],
+    "workspaces": [],
+    "currentWorkspace": "default"
+  }
+}

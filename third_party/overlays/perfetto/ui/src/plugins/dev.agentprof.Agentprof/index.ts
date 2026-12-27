@@ -20,6 +20,10 @@ import {
 } from './overview_queries';
 import {AGENTPROF_SQL_PACKAGE} from './sql_package';
 import {AppImpl} from '../../core/app_impl';
+import {openWithUiState, parseUiState} from '../../core/embedder/agentprof_ui_state';
+import {Router} from '../../core/router';
+import type {SerializedAppState} from '../../core/state_serialization_schema';
+import type {RouteArgs} from '../../public/route_schema';
 import {registerHostOpenTrace} from '../../core/embedder/agentprof_open_trace';
 import {enableSplitViewByDefault} from '../../core/embedder/agentprof_split_view';
 import type {App} from '../../public/app';
@@ -43,7 +47,7 @@ import LinuxPerfPlugin from '../dev.perfetto.LinuxPerf';
 import StackSamplesPlugin from '../dev.perfetto.StackSamples';
 import TraceProcessorTrackPlugin from '../dev.perfetto.TraceProcessorTrack';
 import {trackDisplayName} from './track_names';
-import {registerUiStateCommands} from './ui_state_commands';
+import {registerUiStateCommands, showMissingUiState, showUiStateError} from './ui_state_commands';
 import {EXAMPLE_TRACE_BASE64} from './example_trace';
 import {COMPARISON_EXAMPLE_TRACE_BASE64} from './comparison_example_trace';
 import {CLAUDE_EXAMPLE_TRACE_BASE64} from './claude_example_trace';
@@ -51,6 +55,7 @@ import {CODEX_EXAMPLE_TRACE_BASE64} from './codex_example_trace';
 import {MUSE_EXAMPLE_TRACE_BASE64} from './muse_example_trace';
 import {SGLANG_EXAMPLE_TRACE_BASE64} from './sglang_example_trace';
 import {GLIMMER_EXAMPLE_TRACE_BASE64} from './glimmer_example_trace';
+import {EXAMPLE_STATES} from './example_states';
 import {
   type Example,
   EXAMPLES,
@@ -86,21 +91,44 @@ export default class implements PerfettoPlugin {
       // Minimal unit-test harnesses may invoke onActivate without AppImpl.
     }
     registerHostOpenTrace(app);
-    const openExample = async (example: BundledExample, route = exampleStartRoute(example)) => {
+    // The example state that the open trace was opened in.
+    let opened: {engineId: string; example: string; state: string} | undefined;
+    const openExample = async (example: BundledExample, route = exampleStartRoute(example), stateName?: string) => {
       const {routeId: id, traceName: title} = example;
-      const bytes = Uint8Array.from(atob(example.base64), c => c.charCodeAt(0));
-      const trace = await app.openTraceFromBuffer({
-        buffer: bytes.buffer,
-        title,
-        fileName: id === EXAMPLES.endToEnd.routeId ? `${title}.tar` : `${title}.pftrace`,
-      });
-      markExample(trace, id);
-      // Drop any previous trace cache key without triggering Router's 3-step
-      // empty-key normalization, and reload the bundled fixture on refresh.
-      if (typeof window !== 'undefined' && window.location.hash.includes('local_cache_key=')) {
-        window.history.replaceState(null, '', '#!' + route);
+      const open = async (perfetto?: SerializedAppState) => {
+        const bytes = Uint8Array.from(atob(example.base64), c => c.charCodeAt(0));
+        const trace = await AppImpl.instance.openTraceFromBuffer({
+          buffer: bytes.buffer,
+          title,
+          fileName: id === EXAMPLES.endToEnd.routeId ? `${title}.tar` : `${title}.pftrace`,
+        }, perfetto);
+        markExample(trace, id);
+        return trace;
+      };
+      const show = (page: string, state?: string) => {
+        // Drop any previous trace cache key without triggering Router's 3-step
+        // empty-key normalization, and reload the bundled fixture on refresh.
+        if (typeof window !== 'undefined' && window.location.hash.includes('local_cache_key=')) {
+          window.history.replaceState(null, '', '#!' + page);
+        }
+        app.navigate(exampleHref(page, id, state));
+      };
+      const text = stateName === undefined ? undefined : EXAMPLE_STATES[id]?.[stateName];
+      const state = text === undefined ? undefined : parseUiState(text);
+      if (stateName === undefined || !state?.ok) {
+        await open();
+        show(route);
+        if (stateName !== undefined) {
+          showUiStateError(state?.ok === false ? state.error
+            : `This example has no saved UI state called “${stateName}”.`);
+        }
+        return;
       }
-      app.navigate(exampleHref(route, id));
+      const missing = await openWithUiState({...state.value, page: state.value.page ?? route}, open, (trace, page) => {
+        opened = {engineId: trace.engine.engineId, example: id, state: stateName};
+        show(page, stateName);
+      });
+      showMissingUiState(missing);
     };
     const examples: BundledExample[] = [
       {...EXAMPLES.endToEnd, base64: GLIMMER_EXAMPLE_TRACE_BASE64},
@@ -114,20 +142,31 @@ export default class implements PerfettoPlugin {
     examples.forEach((example, index) => {
       app.commands.registerCommand({
         id: example.commandId, name: example.title,
-        callback: () => openExample(example),
+        callback: (state: unknown) => openExample(example, undefined, typeof state === 'string' ? state : undefined),
       });
       app.sidebar.addMenuItem({section: 'trace_files', commandId: example.commandId,
         icon: example.icon, sortOrder: 2.6 + index / 10});
     });
-    const requestedExample = app.initialRouteArgs.agentprof_example;
-    const exampleId = requestedExample === 'codemode' ? 'comparison' :
-      requestedExample === 'pi-gemma' ? EXAMPLES.endToEnd.routeId : requestedExample;
-    const example = examples.find(candidate => candidate.routeId === exampleId);
-    if (example !== undefined) {
+    const openLink = ({agentprof_example: requested, example_state: state}: RouteArgs) => {
+      const id = requested === 'codemode' ? 'comparison' :
+        requested === 'pi-gemma' ? EXAMPLES.endToEnd.routeId : requested;
+      const example = examples.find(candidate => candidate.routeId === id);
+      if (example === undefined) return;
+      const stateName = typeof state === 'string' ? state : undefined;
       const route = requestedExampleRoute(example, window.location.hash);
-      window.history.replaceState(null, '', exampleHref(route, example.routeId));
-      void openExample(example, route);
-    }
+      window.history.replaceState(null, '', exampleHref(route, example.routeId, stateName));
+      void openExample(example, route, stateName);
+    };
+    openLink(app.initialRouteArgs);
+    // A link with a UI state can also be followed while the UI is open.
+    window.addEventListener('hashchange', () => {
+      const {args} = Router.getCurrentRoute();
+      const {trace, isLoadingTrace} = AppImpl.instance;
+      if (args.example_state === undefined || isLoadingTrace) return;
+      if (trace !== undefined && trace.engine.engineId === opened?.engineId &&
+          opened.example === args.agentprof_example && opened.state === args.example_state) return;
+      openLink(args);
+    });
   }
 
   async onTraceLoad(trace: Trace): Promise<void> {
