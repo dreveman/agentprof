@@ -14,6 +14,7 @@
 // limitations under the License.
 
 import m from 'mithril';
+import {EvtSource} from '../../base/events';
 import {Duration, Time} from '../../base/time';
 import {AgentprofEmbedder} from '../../core/embedder/agentprof_embedder';
 import {resolveActiveOverview} from '../../core/embedder/agentprof_topbar';
@@ -135,6 +136,7 @@ test('onTraceLoad registers PyTorch overview and suggests /pytorch below AgentPr
   const registerCommand = vi.fn();
   const suggest = vi.fn();
   const navigate = vi.fn();
+  const onTraceReady = new EvtSource<void>();
   const trace = {
     pages: {registerPage},
     commands: {registerCommand},
@@ -142,17 +144,22 @@ test('onTraceLoad registers PyTorch overview and suggests /pytorch below AgentPr
     engine: {engineId: 'pytorch-trace'},
     getCurrentRoute: () => ({page: '/pytorch', args: {}}),
     initialPage: {suggest},
+    onTraceReady,
     traceInfo: {traceTitle: 'training.pftrace'},
     navigate,
   } as unknown as Trace;
 
   await new PyTorchProfilerPlugin().onTraceLoad(trace);
 
+  // The page must not open while other plugins can still suggest a start page.
+  expect(suggest).toHaveBeenCalledWith('/pytorch', 90);
+  expect(registerPage).not.toHaveBeenCalled();
+  await onTraceReady.notify();
+
   expect(registerPage).toHaveBeenCalledWith({
     route: '/pytorch',
     render: expect.any(Function),
   });
-  expect(suggest).toHaveBeenCalledWith('/pytorch', 90);
   const page = registerPage.mock.calls[0]?.[0];
   m.render(root, page.render());
   expect(root.querySelector('h1')).toBeNull();

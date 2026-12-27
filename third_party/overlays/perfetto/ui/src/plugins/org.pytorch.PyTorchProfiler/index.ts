@@ -121,9 +121,15 @@ export default class implements PerfettoPlugin {
         .catch(() => undefined);
     }
 
-    trace.pages.registerPage({
-      route: '/pytorch',
-      render: (subpage) => m(PyTorchOverview, {trace, spans, subpage}),
+    // The overview starts its queries when it opens. Plugins load one at a time,
+    // and one that loads later may suggest a better start page, so don't let
+    // this page open before the start page is known.
+    trace.onTraceReady.addListener(() => {
+      trace.pages.registerPage({
+        route: '/pytorch',
+        render: (subpage) => m(PyTorchOverview, {trace, spans, subpage}),
+      });
+      m.redraw();
     });
     trace.commands.registerCommand({
       id: PYTORCH_OVERVIEW_COMMAND,
