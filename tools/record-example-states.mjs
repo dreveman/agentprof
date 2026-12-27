@@ -41,6 +41,25 @@ const STATES = [
     setup: page => page.evaluate(showEvent,
       {sql: 'SELECT id, ts, dur FROM dev_agentprof_messages ORDER BY dur DESC LIMIT 1', margin: 0.05}),
   },
+  {
+    // The tools of Claude Code compared with Pi's, next to the timeline.
+    example: 'harness-comparison', route: 'comparison', name: 'compare-tools', page: '/agentprof/tools',
+    setup: async page => {
+      await page.getByRole('button', {name: 'Set as baseline'}).click();
+      await page.locator('.ap-profile-trigger').click();
+      await page.getByRole('menuitemradio').nth(1).click();
+      await page.getByRole('button', {name: 'Open timeline'}).first().click();
+    },
+  },
+  {
+    // The recorded server steps behind the first model response.
+    example: 'glimmer', route: 'glimmer', name: 'first-response-steps', page: '/agentprof/turns',
+    setup: async page => {
+      await page.locator('.ap-disclosure-toggle').first().click();
+      await page.getByText('Model response', {exact: true}).first().click();
+      await page.getByRole('button', {name: /Explore inference for this response/}).first().click();
+    },
+  },
 ];
 
 const only = process.argv.slice(2);

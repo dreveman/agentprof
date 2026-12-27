@@ -15,6 +15,7 @@
 
 import m from 'mithril';
 import {createTraceHosts} from '../../core/embedder/agentprof_view_host';
+import {isFlag, viewState} from '../../core/embedder/agentprof_view_state';
 import type {Trace} from '../../public/trace';
 
 const OVERVIEW_BASE = '/pytorch';
@@ -81,6 +82,34 @@ export function overviewRoute(trace?: Trace): string {
     return lastOverviewRoute;
   }
   return OVERVIEW_BASE;
+}
+
+// The page of the overview, and whether it's collapsed, while another page is
+// open next to it.
+function savedLayout(trace: Trace) {
+  const state = viewState(traceHost(trace), 'pytorch.layout');
+  return {
+    route: state.value('route', isOverviewRoute, OVERVIEW_BASE),
+    collapsed: state.value('collapsed', isFlag, false),
+  };
+}
+
+const isOverviewRoute = (value: unknown): value is string =>
+  typeof value === 'string' && /^\/pytorch(\/[\w:-]+)*$/.test(value);
+
+/** Remembers the layout for UI state files. */
+export function saveLayout(trace: Trace): void {
+  const {route, collapsed} = savedLayout(trace);
+  route.set(overviewRoute(trace));
+  collapsed.set(overviewCollapsed);
+}
+
+/** Starts a trace with its saved layout, or an open overview. */
+export function restoreLayout(trace: Trace): void {
+  const {route, collapsed} = savedLayout(trace);
+  overviewCollapsed = collapsed.get();
+  lastOverviewEngineId = trace.engine.engineId;
+  lastOverviewRoute = route.get();
 }
 
 export function overviewSubpage(

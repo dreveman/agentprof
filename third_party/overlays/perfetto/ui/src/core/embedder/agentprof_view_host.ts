@@ -4,6 +4,7 @@
 import type {time} from '../../base/time';
 import type {Trace} from '../../public/trace';
 import type {QueryResult} from '../../trace_processor/query_result';
+import {type StateStore, traceState} from './agentprof_view_state';
 
 export interface TimelineTarget {
   /** The event to select, by its ID in `table` ('slice' by default). */
@@ -25,6 +26,9 @@ export interface ViewHost {
   /** True when the trace is open: it has a timeline, and queries can run again.
    * A report has neither. */
   readonly live: boolean;
+  /** Keeps what the user did to views, for UI state files. Views use it with
+   * viewState(). Without it, each view keeps its own state. */
+  readonly state?: StateStore;
   /** Shows an event or a time range in the timeline. A report copies the event's ID. */
   open(target: TimelineTarget): void;
   /** Opens another page of the profiler, such as '/pytorch/functions'. */
@@ -54,6 +58,7 @@ export function createTraceHosts(
       host = {
         engine: trace.engine,
         live: true,
+        state: traceState(trace),
         open: ({id, table = 'slice', start, end, margin = 0.1}) => {
           if (start !== undefined && end !== undefined) {
             trace.timeline.panSpanIntoView(start, end, {align: 'zoom', margin});

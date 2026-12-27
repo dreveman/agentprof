@@ -6,6 +6,7 @@ import {
   closeSecondaryPane,
   exampleHref,
   markExample,
+  restoreLayout,
   setOverviewCollapsed,
 } from './navigation';
 import {Overview} from './overview';
@@ -26,6 +27,7 @@ import type {SerializedAppState} from '../../core/state_serialization_schema';
 import type {RouteArgs} from '../../public/route_schema';
 import {registerHostOpenTrace} from '../../core/embedder/agentprof_open_trace';
 import {enableSplitViewByDefault} from '../../core/embedder/agentprof_split_view';
+import {saveViewsWithTrace} from '../../core/embedder/agentprof_trace_state';
 import type {App} from '../../public/app';
 import type {Trace} from '../../public/trace';
 import {cacheTrace} from '../../core/cache_manager';
@@ -181,7 +183,8 @@ export default class implements PerfettoPlugin {
     }
     const detected = await trace.engine.query(DETECT_QUERY);
     if (detected.firstRow({count: NUM}).count === 0) return;
-    setOverviewCollapsed(false);
+    saveViewsWithTrace(trace);
+    restoreLayout(trace);
     const rawSource = (
       trace.traceInfo as {
         source?: {type?: string; files?: ReadonlyArray<File>};

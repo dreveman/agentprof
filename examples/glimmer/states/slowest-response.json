@@ -28,7 +28,14 @@
     },
     "notes": [],
     "selection": [],
-    "store": [],
+    "store": [
+      {
+        "id": "dev.agentprof.Views",
+        "state": {
+          "agentprof.overview.profile": 7
+        }
+      }
+    ],
     "workspaces": [],
     "currentWorkspace": "default"
   }

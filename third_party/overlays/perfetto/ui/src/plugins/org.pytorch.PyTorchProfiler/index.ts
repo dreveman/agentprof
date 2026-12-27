@@ -17,6 +17,7 @@ import m from 'mithril';
 import {AppImpl} from '../../core/app_impl';
 import {cacheTrace} from '../../core/cache_manager';
 import {enableSplitViewByDefault} from '../../core/embedder/agentprof_split_view';
+import {saveViewsWithTrace} from '../../core/embedder/agentprof_trace_state';
 import {tarFileListToBlob} from '../../core/trace_stream';
 import type {PerfettoPlugin} from '../../public/plugin';
 import type {Trace} from '../../public/trace';
@@ -25,6 +26,7 @@ import {registerPyTorchIntellettoTools} from './intelletto_tools';
 import {
   closeSecondaryPane,
   navigate,
+  restoreLayout,
   setLoadTimingsLabel,
   setLoadTimingsVisible,
   setOverviewCollapsed,
@@ -73,7 +75,8 @@ export default class implements PerfettoPlugin {
     if (spans.length === 0) return;
     this.loadedSpans = spans;
 
-    setOverviewCollapsed(false);
+    saveViewsWithTrace(trace);
+    restoreLayout(trace);
     setLoadTimingsVisible(false);
     setLoadTimingsLabel(undefined);
     const rawSource = (

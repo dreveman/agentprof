@@ -146,6 +146,97 @@ try {
     await context.close();
   }
 
+  // What a user sets up on the overview pages looks the same after opening the
+  // state in a new browser. Comparing the pages, not the files, shows that views
+  // use what was saved.
+  const openPage = async hash => {
+    const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+    const page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+      const seen = new Set();
+      window.loadScreens = 0;
+      new MutationObserver(() => {
+        for (const screen of document.querySelectorAll('.pf-pytorch-loading[role="status"]')) {
+          if (!seen.has(screen)) window.loadScreens = seen.add(screen).size;
+        }
+      }).observe(document, {childList: true, subtree: true});
+    });
+    await page.goto(`http://127.0.0.1:10000/${hash}`);
+    await settle(page);
+    return page;
+  };
+  const settle = async page => {
+    await page.waitForFunction(() => Boolean(window.app?.trace && !window.app.isLoadingTrace));
+    await page.locator('.ap-page, .pf-pytorch-overview').first().waitFor();
+    // Everything is loaded when the page and the queries are quiet.
+    await page.evaluate(() => {window.quietSince = undefined;});
+    await page.waitForFunction(() => {
+      const busy = window.app.trace.engine.numRequestsPending > 0 ||
+        document.querySelector('.pf-pytorch-loading[role="status"], .pf-spinner');
+      window.quietSince = busy ? undefined : window.quietSince ?? performance.now();
+      return window.quietSince !== undefined && performance.now() - window.quietSince > 600;
+    });
+  };
+  // The text on the overview, and which of its controls are on.
+  const seenOn = page => page.evaluate(() => {
+    const root = document.querySelector('.ap-page, .pf-pytorch-overview');
+    const states = ['aria-expanded', 'aria-pressed', 'aria-sort', 'aria-checked', 'aria-selected'];
+    return {
+      page: location.hash.split('?')[0],
+      text: root.innerText.split('\n').filter(line => line.trim() !== ''),
+      controls: [...root.querySelectorAll('button, th, summary, select, input, [aria-expanded]')].map(element =>
+        [element.getAttribute('aria-label') ?? element.textContent.trim().slice(0, 80), element.value,
+          ...states.map(name => element.getAttribute(name)), element.classList.contains('pf-active'),
+          element.closest('details')?.open].filter(value => value != null && value !== false && value !== '').join(' | ')),
+    };
+  });
+  const roundTrip = async (name, hash, setUp) => {
+    const page = await openPage(hash);
+    const start = await seenOn(page);
+    await setUp(page);
+    await settle(page);
+    const before = await seenOn(page);
+    assert.notDeepEqual(before, start, `${name} changes the page`);
+    const saved = await page.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false));
+    await page.context().close();
+    const other = await openPage(`#!/?${hash.split('?')[1]}`);
+    const loaded = await other.evaluate(() => window.loadScreens);
+    assert.deepEqual(await other.evaluate(
+      text => window.app.commands.runCommand('dev.agentprof.OpenUiState', text), saved), [], name);
+    await settle(other);
+    assert.deepEqual(await seenOn(other), before, `${name} looks the same`);
+    assert.ok(await other.evaluate(() => window.loadScreens) - loaded <= 1, `${name} loads once`);
+    assert.equal(await other.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false)), saved, name);
+    await other.context().close();
+    console.log(`  ${name}: ${saved.length} bytes`);
+  };
+  const button = (page, name) => page.getByRole('button', {name}).first();
+  const tab = (page, name) => page.locator('.pf-tab-strip__tab-title').getByText(name, {exact: true}).first().click();
+  const compareProfiles = async page => {
+    await button(page, 'Set as baseline').click();
+    await page.locator('.ap-profile-trigger').click();
+    await page.getByRole('menuitemradio').nth(1).click();
+    await settle(page);
+    await page.locator('.ap-baseline-bar__modes').getByRole('button', {name: '%', exact: true}).click();
+  };
+  await roundTrip('comparing two profiles next to the timeline', '#!/agentprof/tools?agentprof_example=comparison', async page => {
+    await compareProfiles(page);
+    await button(page, 'Open timeline').click();
+  });
+  await roundTrip('a collapsed overview', '#!/agentprof/context?agentprof_example=claude', page =>
+    button(page, 'Collapse overview').click());
+  await roundTrip('the steps of one response', '#!/agentprof/turns?agentprof_example=glimmer', async page => {
+    await page.locator('.ap-disclosure-toggle').first().click();
+    await page.getByText('Model response', {exact: true}).first().click();
+    await page.getByRole('button', {name: /Explore inference for this response/}).first().click();
+  });
+  await roundTrip('a PyTorch Profiler tab next to the timeline', '#!/pytorch?agentprof_example=sglang', async page => {
+    await tab(page, 'Operators');
+    await button(page, 'Open timeline').click();
+  });
+
   assert.deepEqual(errors, []);
   console.log('PASS browser: UI state files');
 } finally {

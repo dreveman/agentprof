@@ -8,6 +8,7 @@ import {Tabs} from '../../widgets/tabs';
 import {Icon} from '../../widgets/icon';
 import {renderProfileLoadProgress, renderProfileLoadTimings, type ProfileLoadStep} from '../org.pytorch.PyTorchProfiler/profile_load_progress';
 import {isIPhone} from '../../core/embedder/agentprof_open_trace';
+import {isId, isOneOf, viewState} from '../../core/embedder/agentprof_view_state';
 import {Menu, MenuItem} from '../../widgets/menu';
 import {Popup, PopupPosition} from '../../widgets/popup';
 import {
@@ -17,6 +18,7 @@ import {
   isWideSplitViewport,
   navigate,
   overviewSubpage,
+  saveLayout,
   setOverviewCollapsed,
   traceHost,
 } from './navigation';
@@ -100,6 +102,19 @@ function profilePickerOption(row: Row, index: number): {description: string; con
   };
 }
 
+// What the overview shows, apart from its tab, which is in the route.
+function savedSelection(trace: Trace) {
+  const state = viewState(traceHost(trace), 'agentprof.overview');
+  return {
+    profile: state.optional('profile', isId),
+    baseline: state.optional('baseline', isId),
+    deltas: state.value<DeltaMode>('deltas', isOneOf('both', 'percent', 'off'), 'both'),
+    // The profiling window and the model response in the Inference tab.
+    span: state.optional('span', isId),
+    response: state.optional('response', isId),
+  };
+}
+
 export class Overview implements m.ClassComponent<Attrs> {
   private tab: Tab = 'Summary';
   private customTabKey: string | undefined;
@@ -118,22 +133,30 @@ export class Overview implements m.ClassComponent<Attrs> {
   private loadSteps: ProfileLoadStep[] = [];
   private linkedReady: Promise<unknown> = Promise.resolve();
   private readonly linkedSpans: LinkedSpan[] = [];
-  private selectedSpanId?: number;
-  private inferenceMessageId?: number;
   private profilesError?: string;
-  private selectedProfileId?: number;
   private profilePickerOpen = false;
   private profilePickerTrigger?: HTMLButtonElement;
-  private baselineCaptureId: number | undefined;
-  private deltaMode: DeltaMode = 'both';
   private data: ProfileData = {};
   private readonly profileCaches = new Map<number | 'all', {loader: OverviewLoader<Row>; data: ProfileData}>();
   private views!: ProfileViews;
   private loader?: OverviewLoader<Row>;
+  private saved!: ReturnType<typeof savedSelection>;
+
+  private get selectedProfileId() {return this.saved.profile.get();}
+  private set selectedProfileId(id: number | undefined) {this.saved.profile.set(id);}
+  private get baselineCaptureId() {return this.saved.baseline.get();}
+  private set baselineCaptureId(id: number | undefined) {this.saved.baseline.set(id);}
+  private get deltaMode() {return this.saved.deltas.get();}
+  private set deltaMode(mode: DeltaMode) {this.saved.deltas.set(mode);}
+  private get selectedSpanId() {return this.saved.span.get();}
+  private set selectedSpanId(id: number | undefined) {this.saved.span.set(id);}
+  private get inferenceMessageId() {return this.saved.response.get();}
+  private set inferenceMessageId(id: number | undefined) {this.saved.response.set(id);}
 
   oninit({attrs}: m.Vnode<Attrs>) {
     this.trace = attrs.trace;
     this.loadTurns = attrs.loadTurns;
+    this.saved = savedSelection(attrs.trace);
     this.views = new ProfileViews(traceHost(attrs.trace), {
       openTab: tab => this.selectTab(tab),
       setBaseline: id => {this.baselineCaptureId = id;},
@@ -168,7 +191,10 @@ export class Overview implements m.ClassComponent<Attrs> {
       await this.linkedReady;
       if (this.disposed) return;
       this.profiles = rows;
-      const firstProfile = rows[0];
+      const has = (id: number | undefined) => rows.some(row => number(row.capture_id) === id);
+      if (!has(this.baselineCaptureId)) this.baselineCaptureId = undefined;
+      const firstProfile = has(this.selectedProfileId)
+        ? rows.find(row => number(row.capture_id) === this.selectedProfileId) : rows[0];
       this.loadSteps[0] = {...this.loadSteps[0]!, status: 'done', durationMs: performance.now() - this.loadStartedAt};
       this.selectProfile(firstProfile !== undefined ? number(firstProfile.capture_id) : undefined);
       m.redraw();
@@ -624,6 +650,7 @@ export class Overview implements m.ClassComponent<Attrs> {
   view({attrs: {trace, subpage}}: m.CVnode<Attrs>): m.Children {
     this.trace = trace;
     const effectiveSubpage = overviewSubpage(trace, subpage);
+    saveLayout(trace);
     const subpageChanged = effectiveSubpage !== this.lastSubpage;
     this.lastSubpage = effectiveSubpage;
     const routeTab = tabFromSubpage(effectiveSubpage);

@@ -49,6 +49,7 @@ published files.
 
 - `slowest-kernel`: the longest GPU kernel, selected in the timeline
 - `slowest-response`: the model response that took longest
+- `first-response-steps`: the recorded server steps behind the first response
 
 `npm run trace:states` records them with a built UI, and `npm run trace:example`
 bundles them. To make one by hand, run **Agent Profiler: Save UI state** from the

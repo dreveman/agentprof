@@ -49,12 +49,14 @@ import {
   isWideSplitViewport,
   navigate,
   overviewSubpage,
+  saveLayout,
   setLoadTimingsLabel,
   setLoadTimingsVisible,
   setOverviewCollapsed,
   traceHost,
   traceHref,
 } from './navigation';
+import {isId, viewState} from '../../core/embedder/agentprof_view_state';
 import {
   CustomTabView,
   getCustomTabStore,
@@ -168,6 +170,35 @@ let activeBaselineRun: BaselineRunState | undefined;
 export function clearBaselineRun(): void {
   activeBaselineRun = undefined;
 }
+
+// What the page shows, apart from its tab, which is in the route. The Inference
+// tab of the Agent Profiler chooses its own profile.
+function savedSelection(trace: Trace) {
+  const state = viewState(traceHost(trace), 'pytorch.overview');
+  return {
+    span: state.optional('span', isId),
+    baseline: state.optional('baseline', isId),
+  };
+}
+
+function baselineLabel(
+  trace: Trace,
+  spans: ReadonlyArray<ProfilerSpan> | undefined,
+  span: ProfilerSpan,
+): string {
+  const titlePrefix = trace.traceInfo.traceTitle
+    ? `${trace.traceInfo.traceTitle} · `
+    : '';
+  const normalizedName = normalizeSpanName(span.name);
+  return [
+    `${titlePrefix}Profile ${(spans?.indexOf(span) ?? 0) + 1}`,
+    normalizedName !== 'Profile' ? normalizedName : undefined,
+    Duration.humanise(span.duration),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function spanPickerOption(span: ProfilerSpan, index: number) {
   const normalized = normalizeSpanName(span.name);
   const label = [
@@ -209,6 +240,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
   private spanPickerOpen = false;
   private spanPickerTrigger?: HTMLButtonElement;
   private selectedSpanId?: number;
+  private embedded = false;
   private data?: ProfilerSpanData;
   private error?: string;
   private requestId = 0;
@@ -261,13 +293,40 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
       this.requestId++;
       if (!embedded) this.loadArchiveFiles(trace);
     }
-    const firstSpan = spans?.[0];
+    this.embedded = embedded !== undefined;
+    const saved = embedded ? undefined : savedSelection(trace);
+    const firstSpan =
+      spans?.find((span) => span.id === saved?.span.get()) ?? spans?.[0];
     if (
       spans !== undefined &&
       firstSpan !== undefined &&
       !spans.some((span) => span.id === this.selectedSpanId)
     ) {
-      this.selectSpan(trace, firstSpan);
+      void this.selectSpan(trace, firstSpan).then(() => {
+        const baseline = spans.find((span) => span.id === saved?.baseline.get());
+        if (baseline !== undefined) this.restoreBaseline(trace, spans, baseline);
+      });
+    }
+  }
+
+  // A saved baseline is another profile of this trace.
+  private async restoreBaseline(
+    trace: Trace,
+    spans: ReadonlyArray<ProfilerSpan>,
+    span: ProfilerSpan,
+  ): Promise<void> {
+    if (activeBaselineRun?.trace === trace) return;
+    const cache = getTraceSpanCache(trace);
+    try {
+      const data =
+        cache.get(span.id) ?? (await loadProfilerSpanData(trace.engine, span));
+      if (this.trace !== trace) return;
+      cache.set(span.id, data);
+      const label = baselineLabel(trace, spans, span);
+      activeBaselineRun = {trace, spanId: span.id, label, data};
+      m.redraw();
+    } catch {
+      savedSelection(trace).baseline.set(undefined);
     }
   }
 
@@ -482,6 +541,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
     }
     const cache = getTraceSpanCache(trace);
     this.selectedSpanId = span.id;
+    if (!this.embedded) savedSelection(trace).span.set(span.id);
     this.data = cache.get(span.id);
     this.error = undefined;
     this.loadProgress = undefined;
@@ -540,6 +600,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
     const effectiveSubpage = embedded
       ? undefined
       : overviewSubpage(trace, subpage);
+    if (!embedded) saveLayout(trace);
     const requested =
       embedded?.tab ??
       (effectiveSubpage === '/kernels'
@@ -766,18 +827,6 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
                   const isCurrentBaseline =
                     activeBaselineRun?.trace === trace &&
                     activeBaselineRun.spanId === span.id;
-                  const spanIndex = spans ? spans.indexOf(span) : 0;
-                  const titlePrefix = trace.traceInfo.traceTitle
-                    ? `${trace.traceInfo.traceTitle} · `
-                    : '';
-                  const normalizedName = normalizeSpanName(span.name);
-                  const runLabel = [
-                    `${titlePrefix}Profile ${spanIndex + 1}`,
-                    normalizedName !== 'Profile' ? normalizedName : undefined,
-                    Duration.humanise(span.duration),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ');
                   return m(Button, {
                     label: isCurrentBaseline
                       ? 'Clear baseline'
@@ -788,11 +837,13 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
                     onclick: () => {
                       if (isCurrentBaseline) {
                         activeBaselineRun = undefined;
+                        savedSelection(trace).baseline.set(undefined);
                       } else {
+                        savedSelection(trace).baseline.set(span.id);
                         activeBaselineRun = {
                           trace,
                           spanId: span.id,
-                          label: runLabel,
+                          label: baselineLabel(trace, spans, span),
                           data,
                         };
                       }
@@ -873,6 +924,7 @@ export class PyTorchOverview implements m.ClassComponent<OverviewAttrs> {
                 variant: ButtonVariant.Outlined,
                 onclick: () => {
                   activeBaselineRun = undefined;
+                  savedSelection(trace).baseline.set(undefined);
                 },
               }),
             ),
