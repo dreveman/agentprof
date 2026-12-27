@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import {TRACE_PAGES} from '../../core/embedder/agentprof_ui_state';
 
 export type RecordingAgent = 'pi' | 'claude' | 'codex' | 'muse';
 
@@ -93,9 +94,6 @@ export function examplesForAgent(agent: RecordingAgent): readonly Example[] {
 export function exampleStartRoute(example: Example): string {
   return example.routeId === EXAMPLES.inference.routeId ? '/pytorch' : '/agentprof';
 }
-
-// Pages that every open recording has.
-const TRACE_PAGES = ['viewer', 'query', 'explore', 'info'];
 
 /** The page that a link to an example asks for, or its start page if the
  * example doesn't have that page. */

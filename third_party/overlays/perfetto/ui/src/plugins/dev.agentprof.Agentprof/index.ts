@@ -43,6 +43,7 @@ import LinuxPerfPlugin from '../dev.perfetto.LinuxPerf';
 import StackSamplesPlugin from '../dev.perfetto.StackSamples';
 import TraceProcessorTrackPlugin from '../dev.perfetto.TraceProcessorTrack';
 import {trackDisplayName} from './track_names';
+import {registerUiStateCommands} from './ui_state_commands';
 import {EXAMPLE_TRACE_BASE64} from './example_trace';
 import {COMPARISON_EXAMPLE_TRACE_BASE64} from './comparison_example_trace';
 import {CLAUDE_EXAMPLE_TRACE_BASE64} from './claude_example_trace';
@@ -130,6 +131,7 @@ export default class implements PerfettoPlugin {
   }
 
   async onTraceLoad(trace: Trace): Promise<void> {
+    registerUiStateCommands(trace);
     try {
       const intelletto = trace.plugins?.getPlugin?.(IntellettoPlugin);
       if (intelletto !== undefined) {
