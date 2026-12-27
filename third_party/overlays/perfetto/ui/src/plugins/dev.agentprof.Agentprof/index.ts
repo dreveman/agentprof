@@ -25,7 +25,7 @@ import {openWithUiState, parseUiState} from '../../core/embedder/agentprof_ui_st
 import {Router} from '../../core/router';
 import type {SerializedAppState} from '../../core/state_serialization_schema';
 import type {RouteArgs} from '../../public/route_schema';
-import {registerHostOpenTrace} from '../../core/embedder/agentprof_open_trace';
+import {inIOSApp, registerHostOpenTrace} from '../../core/embedder/agentprof_open_trace';
 import {enableSplitViewByDefault} from '../../core/embedder/agentprof_split_view';
 import {keepUiStateOnReload} from '../../core/embedder/agentprof_reload';
 import {saveViewsWithTrace} from '../../core/embedder/agentprof_trace_state';
@@ -58,6 +58,7 @@ import {CODEX_EXAMPLE_TRACE_BASE64} from './codex_example_trace';
 import {MUSE_EXAMPLE_TRACE_BASE64} from './muse_example_trace';
 import {SGLANG_EXAMPLE_TRACE_BASE64} from './sglang_example_trace';
 import {GLIMMER_EXAMPLE_TRACE_BASE64} from './glimmer_example_trace';
+import {registerDrive} from './drive';
 import {EXAMPLE_STATES} from './example_states';
 import {
   type Example,
@@ -94,6 +95,7 @@ export default class implements PerfettoPlugin {
       // Minimal unit-test harnesses may invoke onActivate without AppImpl.
     }
     registerHostOpenTrace(app);
+    if (!inIOSApp()) registerDrive(app);
     // The example state that the open trace was opened in.
     let opened: {engineId: string; example: string; state: string} | undefined;
     const openExample = async (example: BundledExample, route = exampleStartRoute(example), stateName?: string) => {

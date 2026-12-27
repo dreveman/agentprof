@@ -226,6 +226,8 @@ def main():
             *(["--existing-server"] if args.existing_server else []), cwd=ROOT)
         run("node", ROOT / "tools/check-ui-state.mjs",
             *(["--existing-server"] if args.existing_server else []), cwd=ROOT)
+        run("node", ROOT / "tools/check-drive.mjs",
+            *(["--existing-server"] if args.existing_server else []), cwd=ROOT)
         return
     if args.command == "build-tracebox":
         if platform.system() != "Linux":

@@ -449,7 +449,9 @@ class ModuleStructureTest(unittest.TestCase):
                 with self.subTest(page=page.name):
                     text = page.read_text()
                     self.assertNotRegex(text, r"trace_processor\s+(?:query|server)\b")
-                    self.assertRegex(text, _QUERY_BLOCK_RE)
+                    # Setting up sharing doesn't look at a recording.
+                    if page.name != "set_up_google_drive.md":
+                        self.assertRegex(text, _QUERY_BLOCK_RE)
 
     def test_turns_module_preserves_index_hints(self):
         turns_sql = (STDLIB_PKG_DIR / "turns.sql").read_text()

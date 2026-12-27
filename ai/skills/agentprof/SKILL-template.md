@@ -23,6 +23,7 @@ traces. They are analysed with `trace_processor`, a SQL engine over the trace.
    - Before/after or harness/model comparisons: [Compare runs]($SKILL_ROOT/workflows/agentprof/compare_agent_runs.md)
    - CPU and memory of the agent, its programs and the machine: [Runtime resources]($SKILL_ROOT/workflows/agentprof/correlate_runtime_resources.md)
    - Findings to share as a file, for agent or PyTorch recordings: [Create an evidence report]($SKILL_ROOT/workflows/agentprof/create_evidence_report.md)
+   - Share recordings with Google Drive, or fix that setup: [Set up Google Drive]($SKILL_ROOT/workflows/agentprof/set_up_google_drive.md)
 
 2. **PyTorch Profiler** (`kineto` and `PyTorch Workload` recordings)
    - Unfamiliar PyTorch trace, span inventory, steps and workload metrics: [Investigate a span]($SKILL_ROOT/workflows/pytorch/investigate_pytorch_span.md)

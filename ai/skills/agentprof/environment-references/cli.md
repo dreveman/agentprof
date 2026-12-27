@@ -6,8 +6,9 @@ description: >-
   and memory it used, and what changed between two runs. Also follows a
   response into the model server (SGLang, PyTorch): inference steps, prefill
   and decode, GPU kernels, operators, tensors and ranks. Use for .pftrace files
-  and TARs recorded with Agent Profiler or PyTorch Profiler, and to record a
-  run of Pi, Claude Code, Codex or Muse Code.
+  and TARs recorded with Agent Profiler or PyTorch Profiler, to record a run of
+  Pi, Claude Code, Codex or Muse Code, and to set up Google Drive for sharing
+  recordings.
 ---
 Do this once per session. Set `$SKILL_ROOT` to the absolute path of the
 directory containing this `SKILL.md`. Every path below is relative to it. Then

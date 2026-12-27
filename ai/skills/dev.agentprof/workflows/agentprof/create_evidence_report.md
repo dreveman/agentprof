@@ -1,5 +1,8 @@
 ---
 requires: [query, write_file]
+related:
+  - path: set_up_google_drive.md
+    when: To share the recording itself with Google Drive
 ---
 # Create an evidence report
 
