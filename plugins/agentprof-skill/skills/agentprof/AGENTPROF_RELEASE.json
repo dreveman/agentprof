@@ -1,0 +1,106 @@
+{
+  "agentprof_revision": "594b7a8f22590c326c949546eada745531fff268",
+  "agentprof_version": "0.2.0",
+  "build_epoch": 1798341022,
+  "perfetto_pin": "da20a771b1383c926a598cb1f16f10a1f7543654",
+  "perfetto_version": "v60.0",
+  "trace_processor_prebuilts": [
+    {
+      "arch": "mac-amd64",
+      "file_name": "trace_processor_shell",
+      "file_size": 15907888,
+      "machine": [
+        "x86_64"
+      ],
+      "platform": "darwin",
+      "sha256": "59d28b0a7b11db5851e16e4021abf78403f1b447328e9f90643494739bed9cea",
+      "url": "https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v60.0/mac-amd64/trace_processor_shell"
+    },
+    {
+      "arch": "mac-arm64",
+      "file_name": "trace_processor_shell",
+      "file_size": 14460232,
+      "machine": [
+        "arm64"
+      ],
+      "platform": "darwin",
+      "sha256": "754ec17064748926fc4648b381e7f1987875d81d8a776366e4c0d85b170ae894",
+      "url": "https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v60.0/mac-arm64/trace_processor_shell"
+    },
+    {
+      "arch": "linux-amd64",
+      "file_name": "trace_processor_shell",
+      "file_size": 15955800,
+      "machine": [
+        "x86_64"
+      ],
+      "platform": "linux",
+      "sha256": "57f1f64decc7be0b8251d9ad15e2917efbb737c0ca7b320ad3211a419f3f20cf",
+      "url": "https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v60.0/linux-amd64/trace_processor_shell"
+    },
+    {
+      "arch": "linux-arm",
+      "file_name": "trace_processor_shell",
+      "file_size": 11626520,
+      "machine": [
+        "armv6l",
+        "armv7l",
+        "armv8l"
+      ],
+      "platform": "linux",
+      "sha256": "397c93c7ec5f122aabfcdc345b8d3e9c8e59fa201fdad0f6825dbf6a3592323b",
+      "url": "https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v60.0/linux-arm/trace_processor_shell"
+    },
+    {
+      "arch": "linux-arm64",
+      "file_name": "trace_processor_shell",
+      "file_size": 15024768,
+      "machine": [
+        "aarch64"
+      ],
+      "platform": "linux",
+      "sha256": "eb0f338765532d24d7509f2551d5c7cb315f11e67bae3906cd4c9e87aa98f9cc",
+      "url": "https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v60.0/linux-arm64/trace_processor_shell"
+    },
+    {
+      "arch": "android-arm",
+      "file_name": "trace_processor_shell",
+      "file_size": 11607164,
+      "sha256": "e9ed8a15d6e5aa1b0f3d224853bdf0d12075e09e7ba9ccb93294f6801aa00aa3",
+      "url": "https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v60.0/android-arm/trace_processor_shell"
+    },
+    {
+      "arch": "android-arm64",
+      "file_name": "trace_processor_shell",
+      "file_size": 14749056,
+      "sha256": "d0797bf2defff6d4614fcfca0fe9b2aedc487da756a9b6be033b4307e2a45433",
+      "url": "https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v60.0/android-arm64/trace_processor_shell"
+    },
+    {
+      "arch": "android-x86",
+      "file_name": "trace_processor_shell",
+      "file_size": 16972616,
+      "sha256": "248a1aa56e7f77938756e0935d6f623c5f7e51eca87fea71e92297422946f5e3",
+      "url": "https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v60.0/android-x86/trace_processor_shell"
+    },
+    {
+      "arch": "android-x64",
+      "file_name": "trace_processor_shell",
+      "file_size": 15563848,
+      "sha256": "458c6286bc9e3099a5bf2471da85616dcac05d0cff1a2407f2068df2209d38ac",
+      "url": "https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v60.0/android-x64/trace_processor_shell"
+    },
+    {
+      "arch": "windows-amd64",
+      "file_name": "trace_processor_shell.exe",
+      "file_size": 16110080,
+      "machine": [
+        "amd64"
+      ],
+      "platform": "win32",
+      "sha256": "3227674c9abb7338a6e2480dc887b09bb0d9dc8fd7a4ec840c8684e747327f4e",
+      "url": "https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v60.0/windows-amd64/trace_processor_shell.exe"
+    }
+  ],
+  "trace_processor_wrapper_sha256": "7a8f1d16857f6df4c5f114212710132406a308e32cb9172f9c8b717b67d6a7b9"
+}

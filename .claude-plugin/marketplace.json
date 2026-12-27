@@ -1,0 +1,13 @@
+{
+  "name": "agentprof",
+  "owner": {
+    "name": "Agent Profiler"
+  },
+  "plugins": [
+    {
+      "name": "agentprof-skill",
+      "source": "./plugins/agentprof-skill",
+      "description": "Analyze recordings of coding agents and PyTorch workloads"
+    }
+  ]
+}

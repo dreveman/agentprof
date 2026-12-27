@@ -1,0 +1,14 @@
+{
+  "name": "agentprof",
+  "version": "0.3.1",
+  "license": "Apache-2.0",
+  "private": true,
+  "pi": {
+    "extensions": [
+      "./packages/pi-tracing/extensions/pi-tracing/index.ts"
+    ],
+    "skills": [
+      "./plugins/agentprof-skill/skills"
+    ]
+  }
+}

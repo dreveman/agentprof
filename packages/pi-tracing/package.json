@@ -1,0 +1,32 @@
+{
+  "name": "pi-tracing",
+  "version": "0.1.0",
+  "description": "Perfetto capture for Pi with local .pftrace recording and configurable categories.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "pi-tracing",
+    "perfetto",
+    "tracing"
+  ],
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "AGENTPROF_SYSTEM_TRACE=0 bun test extensions/pi-tracing/*.test.ts"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/pi-tracing/index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "^0.87.1",
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "@types/node": "^22.19.19",
+    "typescript": "^5.9.3"
+  }
+}
