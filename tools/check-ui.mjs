@@ -1418,6 +1418,55 @@ try {
   await page.locator('.pf-pytorch-overview__actions').getByRole('button', {name: 'Close timeline'}).click();
   await page.waitForURL(/#!\/pytorch/);
 
+  // Several plugins offer a start page for the Glimmer example. However it is
+  // opened, only the winning page may load, and only once.
+  {
+    const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+    const startPage = await context.newPage();
+    startPage.setDefaultTimeout(120_000);
+    startPage.on('pageerror', error => errors.push(error.message));
+    await startPage.addInitScript(() => {
+      const seen = new Set();
+      window.loadScreens = [];
+      new MutationObserver(() => {
+        for (const screen of document.querySelectorAll('.pf-pytorch-loading[role="status"]')) {
+          if (seen.has(screen)) continue;
+          seen.add(screen);
+          window.loadScreens.push(screen.closest('.ap-page') ? 'Agent Profiler' : 'PyTorch Profiler');
+        }
+      }).observe(document, {childList: true, subtree: true});
+    });
+    const loaded = async (route, how) => {
+      await startPage.waitForFunction(id => Boolean(window.app?.trace && !window.app.isLoadingTrace) &&
+        (id === null || location.hash.includes(`agentprof_example=${id}`)), route ?? null);
+      await startPage.locator('.ap-tabs').waitFor();
+      assert.deepEqual(await startPage.evaluate(() => window.loadScreens.splice(0)), ['Agent Profiler'],
+        `One loading screen when the ${route ?? 'cached'} example is opened by ${how}`);
+    };
+    const open = async (name, route, how) => {
+      await startPage.evaluate(id => {void window.app.commands.runCommand(id);}, `dev.agentprof.Agentprof.${name}`);
+      await loaded(route, how);
+    };
+    await startPage.goto('http://127.0.0.1:10000/');
+    await startPage.locator('.ap-home__example').first().waitFor();
+    await open('OpenEndToEndExample', 'glimmer', 'choosing it on the front page');
+    await startPage.reload();
+    await loaded('glimmer', 'reloading');
+    // Reload a cached recording on its PyTorch page. Loading ends on the start page.
+    const cacheKey = await startPage.evaluate(() => {
+      const {cached, uuid} = window.app.trace.traceInfo;
+      return cached ? uuid : undefined;
+    });
+    assert.ok(cacheKey, 'The example is cached');
+    await startPage.goto('about:blank');
+    await startPage.goto(`http://127.0.0.1:10000/#!/pytorch?local_cache_key=${cacheKey}`);
+    await startPage.waitForURL(/#!\/agentprof\?local_cache_key=/);
+    await loaded(undefined, 'reloading on its PyTorch page');
+    await open('OpenClaudeExample', 'claude', 'replacing another recording');
+    await open('OpenEndToEndExample', 'glimmer', 'replacing another recording');
+    await context.close();
+  }
+
   // The Glimmer example opens three recordings and preloads five responses.
   page.setDefaultTimeout(120_000);
   await more();
