@@ -120,13 +120,40 @@ for capturing a run, slow runs, model performance, inference, tools and delegati
 context pressure, runtime resources, comparing runs, and PyTorch Profiler traces.
 No AgentProf checkout or UI is needed.
 
-The skill is installed separately from the recording integrations:
+Install it in your agent. The recording integrations are separate, except for Pi.
 
-1. Download `agentprof-ai-skill.zip` and its `.sha256` file from an
-   [AgentProf release](https://github.com/dreveman/agentprof/releases), and verify the
-   checksum. Before the first release with these files, build them from source as
-   described in [CONTRIBUTING.md](CONTRIBUTING.md#build-the-ai-release-artifact).
-2. Put the `agentprof/` folder from the ZIP in your agent's skills directory.
+**Claude Code**
+
+```sh
+claude plugin marketplace add dreveman/agentprof
+claude plugin install agentprof-skill@agentprof
+```
+
+**Codex**
+
+```sh
+codex plugin marketplace add dreveman/agentprof
+codex plugin add agentprof-skill@agentprof
+```
+
+**Muse Code**
+
+```sh
+muse plugins marketplace add agentprof-skill 'dreveman/agentprof#ai-agents'
+muse plugins install agentprof-skill@agentprof-skill
+```
+
+**Pi**, with the recorder. This replaces a recorder installed from the main branch:
+
+```sh
+pi install git:github.com/dreveman/agentprof@ai-agents
+```
+
+**Other agents, or offline:** download `agentprof-ai-skill.zip` from a
+[release](https://github.com/dreveman/agentprof/releases), and put its `agentprof/`
+folder in your agent's skills directory. To verify the download, compare it with the
+`.sha256` file. You can also
+[build the skill from source](CONTRIBUTING.md#build-the-ai-release-artifact).
 
 It works next to [Perfetto's own skill](https://github.com/google/perfetto/tree/main/ai/skills),
 which covers Android, Linux and other traces. Earlier builds replaced that skill. If

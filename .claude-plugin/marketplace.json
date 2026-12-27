@@ -7,6 +7,16 @@
       "name": "agentprof",
       "source": "./packages/claude-tracing",
       "description": "Record Claude Code sessions for Agent Profiler"
+    },
+    {
+      "name": "agentprof-skill",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dreveman/agentprof.git",
+        "ref": "ai-agents",
+        "path": "./plugins/agentprof-skill"
+      },
+      "description": "Analyze recordings of coding agents and PyTorch workloads"
     }
   ]
 }
