@@ -37,8 +37,9 @@ ai/evals/run_evals.py run --agent codex
 
 Without `PERFETTO_TRACE_PROCESSOR`, agents get the launcher, which downloads the binary.
 
-All cases, three times each, are 42 trials. In December 2026 that cost about $5.40 and
-took 15 minutes with `sonnet`, and $1 and 12 minutes with `haiku`. `--budget` limits the
+All cases, three times each, are 48 trials. In December 2026, the first seven cases (42
+trials) cost about $5.40 and took 15 minutes with `sonnet`, and $1 and 12 minutes with
+`haiku`. `--budget` limits the
 cost of each trial, and `--dry-run` shows what would run.
 
 Results are in `artifacts/evals/<time>/`: `report.md` has the tables, and each trial's
@@ -71,6 +72,7 @@ ai/evals/run_evals.py compare artifacts/evals/before artifacts/evals/after
 | `system-load` | Was the machine short of CPU | Claude Code with a system trace |
 | `graph-operators` | Trap: most kernels have no operator | SGLang with CUDA graphs |
 | `not-recorded` | Trap: the recording can't answer this | Claude Code |
+| `wrong-report` | Trap: an evidence report with a wrong conclusion | Pi with Muse Glimmer |
 
 A case is a folder in `cases/` with a `prompt.md` and one file per check in `graders/`.
 To add one:
