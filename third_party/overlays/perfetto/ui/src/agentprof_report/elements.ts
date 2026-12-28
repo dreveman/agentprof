@@ -43,6 +43,16 @@ import {
 } from '../plugins/org.pytorch.PyTorchProfiler/overview_data';
 import {SpanViews} from '../plugins/org.pytorch.PyTorchProfiler/profile_views';
 import {RecordingEngine} from './engine';
+import {
+  CONTENT,
+  inferenceTables,
+  overlapTables,
+  sectionTables,
+  spanTables,
+  turnTables,
+  type SpanSection,
+  type TextTable,
+} from './text';
 
 export type Params = Readonly<Record<string, string>>;
 
@@ -63,8 +73,8 @@ export interface ReportElement {
   readonly inline?: boolean;
   load(source: ReportSource, request: Request): Promise<unknown>;
   view(data: never, page: ReportPage, request: Request): m.Children;
-  /** What readers will see, for the log: a value, or the first rows of a query. */
-  text?(data: never, request: Request): string;
+  /** What readers will see, for agents: a value in a sentence, or tables. */
+  text(data: never, request: Request): string | readonly TextTable[];
 }
 
 /** The page while it is read. */
@@ -73,12 +83,6 @@ export interface ReportPage {
   /** Views of one PyTorch profile. Shared, so links open rows in other elements. */
   spanViews(span: ProfilerSpanData): SpanViews;
 }
-
-// Text of prompts, replies, arguments and outputs. Left out unless asked for.
-const CONTENT = new Set([
-  'prompt_text', 'response_text', 'intent', 'arguments', 'output', 'cmdline',
-  'question_ids', 'classifier_questions', 'classifier_answers',
-]);
 
 /** The trace while the report is made. Every query runs once. */
 export class ReportSource {
@@ -190,6 +194,8 @@ const PROFILE_PARAMS = {
   baseline: 'A second profile to compare it with',
 };
 
+const BASELINE = ', baseline';
+
 async function sections(source: ReportSource, keys: readonly OverviewSection[], id: number): Promise<ProfileData> {
   const data: Partial<Record<OverviewSection, QueryState<Row>>> = {};
   const load = async (key: OverviewSection) => {
@@ -231,6 +237,10 @@ function profileElement(
         contentOmitted: !source.includeContent,
       };
     },
+    text: ({data, profileId, baselineData, baselineCaptureId}: ProfileSnapshot) => [
+      ...sectionTables(keys, data, profileId),
+      ...baselineData ? sectionTables(keys, baselineData, baselineCaptureId!, BASELINE) : [],
+    ],
     view: (data: ProfileSnapshot, {host}) => m(ProfileElement, {data, host, draw}),
   };
 }
@@ -269,6 +279,8 @@ interface TurnsSnapshot {
   readonly systemByPrompt?: Map<number, Row>;
 }
 
+const PROMPT_OMITTED = 'Prompt not included in this report';
+
 const TURNS: ReportElement = {
   about: 'Turns with their model responses and tool calls on a timeline',
   params: {
@@ -286,8 +298,9 @@ const TURNS: ReportElement = {
     if (params.turn !== undefined && matching.length === 0) throw new Error(`There is no turn="${params.turn}".`);
     const rows = matching.slice(0, count(params, 'limit', 10)).map((row): Row => ({
       ...row,
-      prompt_text: source.includeContent ? row.prompt_text ?? null : 'Prompt not included in this report',
-      total_turns: matching.length,
+      prompt_text: source.includeContent ? row.prompt_text ?? null : PROMPT_OMITTED,
+      // The page query returns only the first turns, but counts all.
+      total_turns: params.turn === undefined ? row.total_turns! : matching.length,
     }));
     const details = new Map<number, QueryState<Row>>();
     const steps = params.steps === undefined ? undefined : new Map<string, Row[]>();
@@ -298,6 +311,9 @@ const TURNS: ReportElement = {
       systemByPrompt: data.system_turns?.rows && new Map(data.system_turns.rows.map((row) => [number(row.prompt_id), row])),
     };
   },
+  text: ({rows, details, systemByPrompt, steps}: TurnsSnapshot) => turnTables(
+    rows.map((row) => row.prompt_text === PROMPT_OMITTED ? {...row, prompt_text: null} : row), details, systemByPrompt,
+    [...steps ?? []].flatMap(([, found]) => found.filter((row) => row.match_status !== undefined && row.step_id !== null))),
   view: (data: TurnsSnapshot, {host}, {params}) => {
     const {steps} = data;
     return m('.report-turns', m(TurnsView, {
@@ -377,6 +393,8 @@ function inferenceElement(about: string, steps: boolean): ReportElement {
       }
       return {profileId, spanId, tables};
     },
+    text: ({profileId, spanId, tables}: InferenceSnapshot) =>
+      inferenceTables(tables.get(inferenceWindowQuery(profileId, spanId))!, steps),
     view: (data: InferenceSnapshot, {host}) => m(InferenceElement, {data, host, steps}),
   };
 }
@@ -402,6 +420,8 @@ class InferenceElement implements m.ClassComponent<{data: InferenceSnapshot; hos
 interface SpanSnapshot {
   readonly data: ProfilerSpanData;
   readonly baseline?: ProfilerSpanData;
+  /** From queries of this element only. */
+  readonly more?: readonly TextTable[];
 }
 
 type Drilldown = 'function' | 'operator' | 'kernel';
@@ -426,11 +446,12 @@ async function loadDrilldown(engine: QueryEngine, data: ProfilerSpanData, kind: 
 }
 
 function spanElement(
+  section: SpanSection,
   about: string,
   draw: (views: SpanViews) => m.Children,
   options: {
     readonly drilldown?: Drilldown;
-    readonly prepare?: (engine: QueryEngine, data: ProfilerSpanData) => Promise<unknown>;
+    readonly prepare?: (engine: QueryEngine, data: ProfilerSpanData) => Promise<readonly TextTable[]>;
     readonly recorded?: (data: ProfilerSpanData) => boolean;
   } = {},
 ): ReportElement {
@@ -445,13 +466,15 @@ function spanElement(
     async load(source, {params}): Promise<SpanSnapshot> {
       const data = await source.spanData(await source.span(params.span));
       if (recorded && !recorded(data)) throw new Error('This PyTorch profile has no data for this element.');
-      await prepare?.(source.saving, data);
+      const more = await prepare?.(source.saving, data);
       if (drilldown && params.calls !== undefined) await loadDrilldown(source.saving, data, drilldown);
       return {
-        data,
+        data, more,
         baseline: params.baseline === undefined ? undefined : await source.spanData(await source.span(params.baseline)),
       };
     },
+    text: ({data, baseline, more = []}: SpanSnapshot) =>
+      [...spanTables(section, data), ...more, ...baseline ? spanTables(section, baseline, BASELINE) : []],
     // The container that the UI uses inside an agent profile.
     view: ({data, baseline}: SpanSnapshot, page) => m('.pf-pytorch-overview.pf-pytorch-overview--embedded',
       draw(page.spanViews(data).show({data, baseline}))),
@@ -488,15 +511,11 @@ function requireColumns(specs: readonly CustomColumnSpec[] | undefined, columns:
   }
 }
 
-const LOGGED_ROWS = 5;
-
-/** The first rows as text, one per line. */
-function rowsText(rows: ReadonlyArray<Readonly<Record<string, unknown>>>, specs?: readonly CustomColumnSpec[]): string {
+/** The rows of a query, formatted as the element draws them. */
+function queryTables(rows: ReadonlyArray<Readonly<Record<string, unknown>>>, specs?: readonly CustomColumnSpec[]): TextTable[] {
   const format = (name: string) => specs?.find((spec) => spec.name === name)?.format;
-  const lines = rows.slice(0, LOGGED_ROWS).map((row) => '    ' + Object.entries(row)
-    .map(([name, value]) => `${name}: ${formatCustomCellValue(value as Row[string], format(name))}`).join(' · '));
-  if (rows.length > LOGGED_ROWS) lines.push(`    … ${rows.length - LOGGED_ROWS} more rows`);
-  return `\n${lines.join('\n')}`;
+  return [{rows: rows.map((row) => Object.fromEntries(Object.entries(row).map(([name, value]) =>
+    [name, value === null ? null : formatCustomCellValue(value as Row[string], format(name))])))}];
 }
 
 function cardElement(kind: CustomCardKind, about: string): ReportElement {
@@ -517,7 +536,7 @@ function cardElement(kind: CustomCardKind, about: string): ReportElement {
       };
     },
     view: (card: CustomCardState, {host}) => m(CustomSqlCard, {host, card}),
-    text: ({result, columns}: CustomCardState) => rowsText(result!.rows, columns),
+    text: ({result, columns}: CustomCardState) => queryTables(result!.rows, columns),
   };
 }
 
@@ -540,7 +559,7 @@ const COMPARE: ReportElement = {
     requireColumns(columns, result.columns);
     return {columns, rows: [...result.rows]};
   },
-  text: ({rows, columns}: CompareSnapshot) => rowsText(rows, columns),
+  text: ({rows, columns}: CompareSnapshot) => queryTables(rows, columns),
   view({columns: [label, ...series], rows}: CompareSnapshot, _page, {params, body}) {
     const max = Math.max(...rows.flatMap((row) => series.map(({name}) => number(row[name]))));
     return m('.pf-card.ap-card.report-compare',
@@ -559,6 +578,13 @@ const COMPARE: ReportElement = {
       m('details.report-sql', m('summary', 'SQL'), m('pre', body)));
   },
 };
+
+function valueText(value: Row[string], {params}: Request): string {
+  const text = params.digits !== undefined && typeof value === 'number'
+    ? value.toLocaleString('en-US', {minimumFractionDigits: Number(params.digits), maximumFractionDigits: Number(params.digits)})
+    : formatCustomCellValue(value, checkedFormat(params.format));
+  return text + (params.unit ?? '');
+}
 
 const VALUE: ReportElement = {
   about: 'One number from the trace, inside a sentence',
@@ -581,13 +607,8 @@ const VALUE: ReportElement = {
     if (value === null) throw new Error('The query returned NULL: this value was not recorded.');
     return typeof value === 'bigint' ? Number(value) : value;
   },
-  text(value: Row[string], {params}) {
-    const text = params.digits !== undefined && typeof value === 'number'
-      ? value.toLocaleString('en-US', {minimumFractionDigits: Number(params.digits), maximumFractionDigits: Number(params.digits)})
-      : formatCustomCellValue(value, checkedFormat(params.format));
-    return text + (params.unit ?? '');
-  },
-  view: (value: Row[string], _page, request) => m('span.report-value', {title: request.body}, VALUE.text!(value as never, request)),
+  text: valueText,
+  view: (value: Row[string], _page, request) => m('span.report-value', {title: request.body}, valueText(value, request)),
 };
 
 /** All elements, by the name after `ap-`. */
@@ -601,7 +622,7 @@ export const ELEMENTS: Readonly<Record<string, ReportElement>> = {
   'summary': profileElement('Speed, duration and the session of an agent profile',
     ['headline', 'runs', 'session_activity'], (views) => views.overviewCard()),
   'activity': profileElement('Time in model responses, tools and both',
-    ['activity'], (views) => views.activityCard()),
+    ['activity', 'system_summary'], (views) => views.activityCard()),
   'turns': TURNS,
   'models': profileElement('Latency and tokens by model', ['models'], (views) => views.modelsCard()),
   'tools': profileElement('Calls, time and errors by tool',
@@ -617,8 +638,8 @@ export const ELEMENTS: Readonly<Record<string, ReportElement>> = {
     (views) => views.contextCard()),
   'sessions': profileElement('Sessions and subagents',
     ['sessions', 'capture_activity', 'system_sessions'], (views) => views.sessionsCard()),
-  'health': profileElement('Gaps and errors in the recording', ['health'], (views) => views.healthCard()),
-  'system': profileElement('CPU, memory and I/O of the host and the agent', [], (views) => views.systemCard(), hasSystem),
+  'health': profileElement('Gaps and errors in the recording', ['summary', 'health'], (views) => views.healthCard()),
+  'system': profileElement('CPU, memory and I/O of the host and the agent', ['system_summary'], (views) => views.systemCard(), hasSystem),
   'processes': profileElement('Processes the agent started',
     ['system_processes'], (views) => views.processesCard(), hasSystem),
   'threads': profileElement('Threads with the most CPU time', ['system_threads'], (views) => views.threadsCard(),
@@ -627,26 +648,27 @@ export const ELEMENTS: Readonly<Record<string, ReportElement>> = {
   'inference': inferenceElement('GPU work of linked inference steps by stage', false),
   'inference-steps': inferenceElement('Linked inference steps with their stages and kernels', true),
 
-  'profile': spanElement('What a PyTorch profile recorded, with its function timeline',
+  'profile': spanElement('profile', 'What a PyTorch profile recorded, with its function timeline',
     (views) => views.summaryCard(), {
-      prepare: async (engine, data) => data.functions.length > 0 && await loadRecordingWaterfall(engine, data.span),
+      prepare: async (engine, data) => data.functions.length > 0
+        ? overlapTables(await loadRecordingWaterfall(engine, data.span), data.span.duration) : [],
     }),
-  'accelerators': spanElement('Each accelerator with its utilization, graphs and kernels',
+  'accelerators': spanElement('accelerators', 'Each accelerator with its utilization, graphs and kernels',
     (views) => views.accelerators(), {recorded: (data) => data.deviceWork > 0}),
-  'kernels': spanElement('GPU kernels by total time',
+  'kernels': spanElement('kernels', 'GPU kernels by total time',
     (views) => views.kernels(), {drilldown: 'kernel', recorded: (data) => data.kernels.length > 0}),
-  'functions': spanElement('Annotated functions by time',
+  'functions': spanElement('functions', 'Annotated functions by time',
     (views) => views.functions(), {drilldown: 'function', recorded: (data) => data.functions.length > 0}),
-  'operators': spanElement('PyTorch operators by time',
+  'operators': spanElement('operators', 'PyTorch operators by time',
     (views) => views.operators(), {drilldown: 'operator', recorded: (data) => data.operators.length > 0}),
-  'tensors': spanElement('Operator inputs by shape and type',
+  'tensors': spanElement('tensors', 'Operator inputs by shape and type',
     (views) => views.tensors(), {recorded: (data) => data.tensorInputs.length > 0}),
-  'memory': spanElement('Tensor memory peaks and changes',
+  'memory': spanElement('memory', 'Tensor memory peaks and changes',
     (views) => views.memory(), {recorded: (data) => data.memory.length > 0}),
-  'steps': spanElement('Training or inference step times',
+  'steps': spanElement('steps', 'Training or inference step times',
     (views) => views.steps(), {recorded: (data) => data.timing.markers.length > 0}),
-  'ranks': spanElement('Ranks of a distributed run side by side',
+  'ranks': spanElement('ranks', 'Ranks of a distributed run side by side',
     (views) => views.ranks(), {recorded: (data) => (data.ranksSummary?.length ?? 0) > 0}),
-  'workload': spanElement('Throughput and latency of a benchmark',
+  'workload': spanElement('workload', 'Throughput and latency of a benchmark',
     (views) => views.workload(), {recorded: (data) => data.workloadMetrics !== undefined}),
 };

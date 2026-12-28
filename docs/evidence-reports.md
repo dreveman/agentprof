@@ -29,10 +29,10 @@ of a recording. You can also write one yourself.
      --out report.html examples/glimmer/report.html
    ```
 
-The tool prints each number as readers will see it, and the first rows of each query.
-If the page has a mistake, or
-the trace has no data for an element, it lists every problem with its line and
-writes nothing.
+The tool prints what every element shows as text: each number as readers will see
+it, and up to 20 rows of each table, with SQL column names and event IDs. If the
+page has a mistake, or the trace has no data for an element, it lists every
+problem with its line and writes nothing.
 
 ## Elements
 

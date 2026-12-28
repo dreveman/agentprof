@@ -4,6 +4,7 @@
 import {encode} from './codec';
 import type {SavedTable} from './codec';
 import {ELEMENTS, type ReportElement, type ReportSource, type Request} from './elements';
+import {tableText} from './text';
 
 /** What the browser reads back from a report. */
 export interface ReportData {
@@ -123,7 +124,7 @@ function placeholder(id: string, element: ReportElement): string {
 
 export interface BuiltReport {
   readonly html: string;
-  /** One line per element: what was collected, or the value in a sentence. */
+  /** What each element shows, as text. */
   readonly log: string[];
 }
 
@@ -148,7 +149,9 @@ export async function buildReport(
     try {
       const data = await element.load(source, request);
       items[id] = {name, request, data};
-      log.push(`Line ${line}: <ap-${name}>${element.text ? `${element.inline ? ' = ' : ''}${element.text(data as never, request)}` : ''}`);
+      const text = element.text(data as never, request);
+      log.push(`Line ${line}: <ap-${name}>${typeof text === 'string' ? ` = ${text}`
+        : text.map((table) => `\n${tableText(table)}`.replace(/\n/g, '\n  ')).join('')}`);
     } catch (error) {
       problems.push(`Line ${line}: <ap-${name}> ${error instanceof Error ? error.message : String(error)}`);
       continue;

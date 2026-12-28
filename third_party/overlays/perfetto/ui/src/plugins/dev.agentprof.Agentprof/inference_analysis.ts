@@ -20,6 +20,32 @@ interface Attrs {
   selectSteps?: (messageId?: number) => void;
 }
 
+/** Steps and summed GPU work by phase, of all responses or of one. */
+export function inferenceWork(rows: readonly Row[], messageId?: number) {
+  const messages = new Set<number>();
+  const selected = new Map<number, Row>();
+  const phases = new Map<string, Set<number>>();
+  const work = new Map<string, Map<string, number>>();
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const id = Number(row.step_id);
+    const members = String(row.message_ids).split(',').map(Number);
+    for (const member of members) messages.add(member);
+    if (messageId !== undefined && !members.includes(messageId)) continue;
+    selected.set(id, row);
+    const phase = row.stage === 'DECODE' ? 'Decode' : stepMode(row.stage);
+    if (!phases.has(phase)) phases.set(phase, new Set());
+    phases.get(phase)!.add(id);
+    if (row.summed_gpu_ns == null) continue;
+    totals.set(phase, (totals.get(phase) ?? 0) + Number(row.summed_gpu_ns));
+    const name = stageName(String(row.component));
+    if (!work.has(name)) work.set(name, new Map());
+    const group = work.get(name)!;
+    group.set(phase, (group.get(phase) ?? 0) + Number(row.summed_gpu_ns));
+  }
+  return {messages, selected, phases, work, totals};
+}
+
 // Keep the window and request scopes distinct. A batched step can appear in
 // several response memberships but its CPU/GPU work is recorded only once.
 export class InferenceAnalysis implements m.ClassComponent<Attrs> {
@@ -53,27 +79,7 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
       m(Button, {label: 'Retry', onclick: () => void this.load(attrs)}));
     if (!this.rows) return m('p.ap-muted', {role: 'status'}, 'Reading inference steps…');
     const {messageId, steps, selectSteps, host, read} = attrs;
-    const messages = new Set<number>();
-    const selected = new Map<number, Row>();
-    const phases = new Map<string, Set<number>>();
-    const work = new Map<string, Map<string, number>>();
-    const totals = new Map<string, number>();
-    for (const row of this.rows) {
-      const id = Number(row.step_id);
-      const members = String(row.message_ids).split(',').map(Number);
-      for (const member of members) messages.add(member);
-      if (messageId !== undefined && !members.includes(messageId)) continue;
-      selected.set(id, row);
-      const phase = row.stage === 'DECODE' ? 'Decode' : stepMode(row.stage);
-      if (!phases.has(phase)) phases.set(phase, new Set());
-      phases.get(phase)!.add(id);
-      if (row.summed_gpu_ns == null) continue;
-      totals.set(phase, (totals.get(phase) ?? 0) + Number(row.summed_gpu_ns));
-      const name = stageName(String(row.component));
-      if (!work.has(name)) work.set(name, new Map());
-      const group = work.get(name)!;
-      group.set(phase, (group.get(phase) ?? 0) + Number(row.summed_gpu_ns));
-    }
+    const {messages, selected, phases, work, totals} = inferenceWork(this.rows, messageId);
     const items = [...selected.values()];
     const title = steps ? 'Recorded inference steps' : 'How was GPU work distributed across inference stages?';
     const durationCell = (phase: string, ns?: number) => {

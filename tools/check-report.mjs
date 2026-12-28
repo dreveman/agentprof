@@ -41,6 +41,7 @@ const SYSTEM = 'artifacts/examples/agentprof-claude-example.pftrace';
 const SCRIPTS = 'artifacts/examples/agentprof-codemode-example.pftrace';
 const COMPARISON = 'artifacts/examples/agentprof-comparison-example.pftrace';
 const PYTORCH = 'artifacts/examples/pytorch-synthetic.pftrace';
+const FOUR_RANKS = 'artifacts/examples/four-ranks.pftrace';
 const SYNTHETIC = 'artifacts/examples/synthetic.pftrace';
 
 const browser = await chromium.launch();
@@ -86,6 +87,16 @@ try {
   await page.getByText('10 of 520 launches').waitFor();
   assert.equal(await page.getByRole('button', {name: /in timeline|^Explore|^Refresh/}).count(), 0,
     'A report offers nothing that needs the open trace');
+  // The printed text has the numbers that the page shows.
+  for (const [text, shown] of [
+    ['| Dense FFN | 228.879 |', '228.879 ms'],
+    ['| 17273 | assistant-message | response | 9494325049 | 151.14 | 221 | 0 | — | 3 | 1 | 2 |', '221 output tokens'],
+    ['| 17273 | 1818 | 7529 | DECODE |', 'DECODE #1818'],
+    ['| nvjet_sm90_tst_192x8_64x8_2x1_v_bz_TNT | 0 | 520 | 133.547 |', '133.5ms'],
+  ]) {
+    assert.ok(withContent.stdout.includes(text), text);
+    assert.ok((await page.locator('main').textContent()).includes(shown), shown);
+  }
   await turn.getByRole('button', {name: /^Copy the event ID/}).first().click();
   assert.match(await page.locator('.report-message').textContent(), /slice \d+/);
   assert.deepEqual(page.problems, []);
@@ -111,7 +122,7 @@ try {
   const ownSql = new Set(['value', 'table', 'bars', 'metrics', 'compare']);
   const drawn = new Set(ownSql);
   const options = {turns: ' open steps', kernels: ' calls', functions: ' calls', operators: ' calls'};
-  for (const trace of [GLIMMER, SYSTEM, SCRIPTS, PYTORCH]) {
+  for (const trace of [GLIMMER, SYSTEM, SCRIPTS, PYTORCH, FOUR_RANKS]) {
     const pageOf = chosen => '<h1>All</h1>\n' + chosen.map(name => `<ap-${name}${options[name] ?? ''}></ap-${name}>`).join('\n');
     let chosen = names.filter(name => !ownSql.has(name));
     let result = run(pageOf(chosen), trace);
@@ -121,6 +132,10 @@ try {
     assert.ok(without.every(Boolean), `Only missing data may fail in ${trace}: ${result.stderr}`);
     chosen = chosen.filter(name => !without.includes(name));
     result = make(pageOf(chosen), trace);
+    // Whoever writes the report sees the evidence of every element.
+    const printed = result.stdout.split(/^(?=Line \d+: |Wrote )/m).slice(0, -1);
+    assert.deepEqual(printed.map(text => /<ap-([\w-]+)>\n {2}\S/.exec(text)?.[1]), chosen, trace);
+    assert.doesNotMatch(result.stdout, /undefined|NaN|\[object/, trace);
     page = await open(result);
     await expandAll(page);
     const state = await page.evaluate(() => ({
@@ -139,8 +154,7 @@ try {
     await page.close();
     for (const name of chosen) drawn.add(name);
   }
-  // No small recording has these.
-  assert.deepEqual(names.filter(name => !drawn.has(name)), ['ranks', 'workload']);
+  assert.deepEqual(names.filter(name => !drawn.has(name)), []);
 
   // A comparison shows the baseline next to the profile.
   page = await open(make('<h1>Compare</h1><ap-summary profile="2" baseline="1"></ap-summary>', COMPARISON));
@@ -154,7 +168,7 @@ try {
     '--trace', path.join(ROOT, GLIMMER), '--profiles'], {encoding: 'utf8'}).stdout;
   assert.match(listed, /^profile="1" {2}capture_id 7 · pi · muse-glimmer-1\.5 /m);
   assert.match(listed, /^span="1" {2}span_id \d+ · Profile/m);
-  assert.match(standard.stdout, /<ap-table>\n {4}response: Response 1 · tokens: 221 · duration: 9\.494s · speed: 23\.3 tok\/s\n/);
+  assert.match(standard.stdout, /<ap-table>\n {2}\| response \| tokens \| duration \| speed \|\n.*\n {2}\| Response 1 \| 221 \| 9\.494s \| 23\.3 tok\/s \|\n/);
 
   // The agent's own queries, with text that must not become markup.
   const own = make(`<h1>Own &amp; queries</h1>
