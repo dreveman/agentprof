@@ -1,0 +1,14 @@
+/
+  Cache-Control: public, max-age=300
+
+/index.html
+  Cache-Control: public, max-age=300
+
+/docs/*
+  Cache-Control: public, max-age=300
+
+/examples/*
+  Cache-Control: public, max-age=300
+
+/assets/*
+  Cache-Control: public, max-age=3600
