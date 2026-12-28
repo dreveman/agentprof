@@ -32,7 +32,9 @@
     "build:codex": "bun tools/build-codex-plugin.ts",
     "check:codex-plugin": "node tools/check-codex-plugin.mjs",
     "build:muse": "bun tools/build-muse-plugin.ts",
-    "check:muse-plugin": "node tools/check-muse-plugin.mjs"
+    "check:muse-plugin": "node tools/check-muse-plugin.mjs",
+    "site:build": "node infra/agentprof.dev/build.mjs",
+    "site:serve": "node infra/agentprof.dev/build.mjs --serve"
   },
   "devDependencies": {
     "bun": "1.4.2"

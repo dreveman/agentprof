@@ -1,138 +1,88 @@
-# Evidence reports
+# Evidence Reports
 
-An evidence report explains a finding with text, numbers, and the charts and tables
-of the Agent Profiler. It's one HTML file that opens in any browser, offline and
-without the trace. Rows still expand, and tables still sort. The same page also makes
-a short text report for other agents.
+Evidence reports package a coding agent’s performance findings as verifiable artifacts backed directly by PerfettoSQL queries. From one authored report source, the framework produces two outputs from the exact same query results:
 
-Reports are meant to be written by a coding agent: with the
-[AI skill](../README.md#ai-analysis-skills), ask for an evidence report
-of a recording. You can also write one yourself. An agent with the skill also knows
-how to read a report that it's given: which claims to check against the recording,
-and how.
+- **`report.md`** — For verifying agents (or pasting into an issue). Contains the same findings, numbers, and tables behind the charts (up to 20 rows per table with total counts), with every number and table citing the exact SQL query listed at the end and the recording’s SHA-256 at the top. An agent with the [AI skill](ai-skills.md) knows how to verify claims in a report against the recording.
+- **`report.html`** — For humans. A single self-contained offline HTML file rendered with interactive Agent Profiler charts and tables. Rows still expand, tables still sort, hovering any computed number reveals its SQL query, and the findings are also embedded as text at the top of the file so an agent given only the HTML can still read them cleanly.
 
-## Make a report
+When deeper exploration is needed, you can jump straight into [ui.agentprof.dev](https://ui.agentprof.dev/).
 
-1. Build the tool. The AI skill already contains it as `bin/agentprof-report.mjs`.
+## One UI component framework, two outputs
 
-   ```bash
-   python3 tools/perfetto build-report
-   ```
+Agent Profiler’s UI views are designed from the ground up to work in **two places** using the exact same rendering code:
 
-2. Write the page as normal HTML, with `<ap-…>` elements where the evidence
-   belongs. [examples/glimmer/report.html](../examples/glimmer/report.html) is a
-   complete example.
+1. **Live in `ui.agentprof.dev`:** Each view receives a [`ViewHost`](../third_party/overlays/perfetto/ui/src/core/embedder/agentprof_view_host.ts) backed by the open trace and Perfetto’s WebAssembly Trace Processor.
+2. **Static inside an Evidence Report:** When a coding agent writes an evidence report, the bundled report compiler (shipped inside the [AI analysis skill](ai-skills.md)) executes each view’s `load()` queries against the trace via `trace_processor`, embeds only the resulting data snapshots into `report.html` (and renders their text summaries into `report.md`), and draws the HTML views with the exact same `view()` components.
 
-3. Make the report. This needs Node.js 16.20.2 or newer and a trace processor.
+Because the live profiler and static reports share both the `dev.agentprof.*` / `org.pytorch.*` PerfettoSQL modules and the UI widget implementations ([`elements.ts`](../third_party/overlays/perfetto/ui/src/agentprof_report/elements.ts)), an agent’s report looks and behaves like the full UI.
 
-   ```bash
-   export PERFETTO_TRACE_PROCESSOR="$PWD/third_party/src/perfetto/tools/trace_processor"
-   node artifacts/report/agentprof-report.mjs --stdlib stdlib \
-     --trace examples/glimmer/glimmer-all-traces.tar \
-     --out report.html --out report.md examples/glimmer/report.html
-   ```
+## How agents generate verifiable reports
 
-The tool prints what every element shows as text: each number as readers will see
-it, and up to 20 rows of each table, with SQL column names and event IDs. If the
-page has a mistake, or the trace has no data for an element, it lists every
-problem with its line and writes nothing.
+With the [AI analysis skill](ai-skills.md) installed, ask your coding agent to investigate a trace and write an evidence report. Under the hood, the framework enforces three guarantees:
 
-## Two readers, one page
+- **Every number comes from the trace:** Agents put PerfettoSQL directly inside `<ap-value>` tags in prose rather than typing numbers by hand. Pointing at any highlighted number in `report.html` shows the exact query that produced it, and `report.md` lists every query for automated checking.
+- **Fail-fast validation:** The report builder validates every tag, attribute, and SQL query against the trace. If a query errors, returns empty data, or references a missing profile or column, the builder reports every issue with its line number and refuses to emit a broken report.
+- **Privacy & provenance by default:** Reports embed only the data needed by their elements—not the trace itself—and make zero network requests. Recorded prompts, replies, tool arguments, and tool outputs are stripped by default (agents can opt in with `--include-content` when appropriate). Both `report.html` and `report.md` record the trace filename and its SHA-256 digest, and slice links copy the event ID for deep inspection in `ui.agentprof.dev` or SQL.
 
-`--out` chooses the format by the file name, and can be given twice:
+> [!NOTE]
+> Even with content stripped, tool names, session IDs, and whatever custom SQL queries select remain in the file. Review a report before sharing it.
 
-- **`report.html`** is for people. The findings are also in it as text, invisible in
-  the browser, at the top of the file. An agent that gets only this file can read
-  them without its styles, scripts and data.
-- **`report.md`** is for other agents, or to paste into an issue. It has the same
-  sentences and the same numbers, with the tables behind the charts. Each number and
-  table names its query, listed at the end, so an agent with the recording can check
-  a claim or continue from it. The first lines name the recording and its SHA-256.
+See [examples/glimmer/report.html](../examples/glimmer/report.html) for an example source report answering *"Why did this small fix take 85 seconds?"* for the Pi → SGLang → NVIDIA H100 recording.
 
-Both come from the same page and the same query results. Tables in `report.md` stop at
-20 rows and say how many there are.
+## Shared UI elements available to agents
 
-## Elements
+Agents compose reports from standard HTML prose plus the `<ap-…>` elements provided by the framework.
 
-`--elements` lists the attributes of each element. With `--trace`, `--profiles` lists
-the agent and PyTorch profiles that `profile` and `span` can select.
+### Custom SQL elements
 
-### Your own queries
+Write PerfettoSQL between the tags to compute inline values, tables, or comparisons:
 
-Write PerfettoSQL between the tags. `<ap-value>` puts a number in a sentence, so
-that no measured number has to be typed. Readers see its query when they point at it.
-
-| Element | Shows |
+| Element | What it renders |
 | --- | --- |
-| `<ap-value>` | One number from the trace, inside a sentence |
-| `<ap-table>` | Rows of a query, with sorting and filters |
-| `<ap-bars>` | One bar per row of a query |
-| `<ap-metrics>` | Large numbers from a query with one row, or label and value columns |
-| `<ap-compare>` | Two to four values per row as bars on one shared scale |
+| `<ap-value>` | One number from the trace inline inside a sentence (hover reveals its SQL query) |
+| `<ap-table>` | Query rows with client-side sorting and column filters |
+| `<ap-bars>` | One horizontal bar per query row |
+| `<ap-metrics>` | Headline metric cards from a single-row or label/value query |
+| `<ap-compare>` | Two to four values per row rendered as bars on one shared scale |
 
-### Agent profiles
+### Agent profile views
 
-`profile="2"` selects another agent profile. `baseline="1"` adds one to compare
-with, except for turns and inference.
+Use `profile="2"` to select another agent profile and `baseline="1"` to show side-by-side deltas against a baseline (except turns and inference):
 
-| Element | Shows |
+| Element | What it renders |
 | --- | --- |
-| `<ap-summary>` | Speed, duration and the session of an agent profile |
-| `<ap-activity>` | Time in model responses, tools and both |
-| `<ap-turns>` | Turns with their model responses and tool calls on a timeline |
-| `<ap-models>` | Latency and tokens by model |
-| `<ap-tools>` | Calls, time and errors by tool |
+| `<ap-summary>` | Speed, duration, and session rollup of an agent profile |
+| `<ap-activity>` | Measured time split across model responses, tools, scripts, and overlap |
+| `<ap-turns>` | Expandable turns with model responses and tool calls on a relative timeline |
+| `<ap-models>` | Latency and token usage by model |
+| `<ap-tools>` | Calls, duration, and errors by tool |
 | `<ap-tool-calls>` | Slowest and unfinished tool calls |
-| `<ap-scripts>` | Scripts and the calls they make |
-| `<ap-parallelism>` | How many tools ran at once |
-| `<ap-context>` | Context size over time and what filled it |
-| `<ap-sessions>` | Sessions and subagents |
-| `<ap-health>` | Gaps and errors in the recording |
-| `<ap-inference>` | GPU work of linked inference steps by stage |
-| `<ap-inference-steps>` | Linked inference steps with their stages and kernels |
-| `<ap-system>` | CPU, memory and I/O of the host and the agent |
-| `<ap-processes>` | Processes the agent started |
-| `<ap-threads>` | Threads with the most CPU time |
+| `<ap-scripts>` | Codemode scripts and their nested tool calls |
+| `<ap-parallelism>` | Concurrent tool execution histogram |
+| `<ap-context>` | Context size over time and category composition |
+| `<ap-sessions>` | Session and subagent hierarchy |
+| `<ap-health>` | Capture gaps, dropped events, and recording errors |
+| `<ap-inference>` | Summed GPU work of linked inference steps by stage |
+| `<ap-inference-steps>` | Linked prefill and decode steps with stages and kernels |
+| `<ap-system>` | Host and agent CPU, scheduling delay, memory, and I/O |
+| `<ap-processes>` | Descendant OS processes spawned by the agent |
+| `<ap-threads>` | OS threads with the most CPU time |
 
-### PyTorch profiles
+### PyTorch & GPU inference views
 
-`span="2"` selects another PyTorch profile, and `baseline="1"` one to compare with.
+Use `span="2"` to select another PyTorch profiling window and `baseline="1"` to compare against a baseline:
 
-| Element | Shows |
+| Element | What it renders |
 | --- | --- |
-| `<ap-profile>` | What a PyTorch profile recorded, with its function timeline |
-| `<ap-accelerators>` | Each accelerator with its utilization, graphs and kernels |
-| `<ap-kernels>` | GPU kernels by total time |
-| `<ap-functions>` | Annotated functions by time |
+| `<ap-profile>` | PyTorch profiling window overview with function timeline |
+| `<ap-accelerators>` | Per-accelerator utilization, CUDA/HIP graphs, and kernels |
+| `<ap-kernels>` | GPU kernels ranked by total duration |
+| `<ap-functions>` | Annotated CPU functions by time |
 | `<ap-operators>` | PyTorch operators by time |
-| `<ap-tensors>` | Operator inputs by shape and type |
-| `<ap-memory>` | Tensor memory peaks and changes |
-| `<ap-steps>` | Training or inference step times |
-| `<ap-ranks>` | Ranks of a distributed run side by side |
-| `<ap-workload>` | Throughput and latency of a benchmark |
+| `<ap-tensors>` | Operator input tensor shapes and dtypes |
+| `<ap-memory>` | Tensor allocator peaks and memory events |
+| `<ap-steps>` | Training or inference step durations |
+| `<ap-ranks>` | Distributed ranks side by side |
+| `<ap-workload>` | Benchmark throughput and latency metrics |
 
-Two elements include more when asked, which makes the file larger: `steps` on
-`<ap-turns>` adds inference steps with their kernels, and `calls` on kernels,
-functions and operators adds single calls.
-
-## What a report contains
-
-A report contains only the data of its elements, not the trace. The footer names
-the trace file and its SHA-256. This holds for both formats.
-
-Recorded prompts, replies, tool arguments, tool outputs and command lines are left
-out. `--include-content` keeps them. Either way, names, session IDs, and whatever
-your own queries select are in the file. Review a report before you share it.
-
-A report makes no network requests. It has no timeline, so links to an event copy
-its ID instead, for use in the Agent Profiler or in a query.
-
-## How it works
-
-The UI and reports draw with the same code. A view gets its data and a small
-[`ViewHost`](../third_party/overlays/perfetto/ui/src/core/embedder/agentprof_view_host.ts)
-instead of the open trace. In the UI, the host is backed by the trace; in a
-report, by the data saved in the file. The elements are listed in
-[`elements.ts`](../third_party/overlays/perfetto/ui/src/agentprof_report/elements.ts):
-each one has a `load()` that runs while the report is made, a `view()` that runs in
-the browser, and a `text()` with the same evidence for agents. To offer a new view in reports, add it there.
+Optional attributes include additional drill-down detail when needed: `steps` on `<ap-turns>` embeds linked inference steps and kernels, and `calls` on `<ap-kernels>`, `<ap-functions>`, and `<ap-operators>` includes individual call instances.
