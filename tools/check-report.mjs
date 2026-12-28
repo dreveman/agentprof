@@ -8,6 +8,7 @@ import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {decode} from '../third_party/overlays/perfetto/ui/src/agentprof_report/codec.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CHECKOUT = path.join(ROOT, 'third_party/src/perfetto');
@@ -16,18 +17,80 @@ const TRACE_PROCESSOR = process.env.PERFETTO_TRACE_PROCESSOR ?? path.join(CHECKO
 const {chromium} = createRequire(path.join(CHECKOUT, 'ui/package.json'))('@playwright/test');
 const work = mkdtempSync(path.join(tmpdir(), 'agentprof-report-check-'));
 
+// Runs the queries of an agent report again, and compares what they return with
+// its tables. Only columns that a query returns can be compared.
+function checkQueries(markdown, trace) {
+  const sql = /^```sql\n([\s\S]*?)\n```$/m.exec(markdown)[1];
+  const queries = sql.split(/^-- (q\d+)\n/m).slice(1);
+  const names = queries.filter((_, i) => i % 2 === 0);
+  const table = (name, i) => `<ap-table title="${name}">${queries[i * 2 + 1]}</ap-table>`;
+  const page = without => '<h1>Queries</h1>\n<!-- one line each -->' +
+    names.map((name, i) => without.has(name) ? '' : table(name, i)).join('\n');
+  // A table without rows is an error in a report, but not in a query.
+  const {stderr} = run(page(new Set()), trace);
+  const lines = page(new Set()).split('\n');
+  const empty = new Set([...stderr.matchAll(/^Line (\d+): <ap-table> The query returned no rows/gm)]
+    .map(([, line]) => /<ap-table title="(q\d+)"/.exec(lines[line - 1])[1]));
+  const {html} = make(page(empty), trace);
+  const data = decode(/<script type="application\/json" id="report-data">(.*?)<\/script>/s.exec(html)[1]);
+  const result = new Map([...empty].map(name => [name, {columns: [], rows: []}]));
+  for (const {data: card} of Object.values(data.items)) result.set(card.title, card.result);
+  assert.equal(result.size, names.length);
+  const same = (shown, found) => {
+    if (found === null || found === undefined) return shown === '—';
+    const text = shown.replaceAll('\\', '');
+    const expected = String(found).replace(/\s+/g, ' ').replaceAll('\\', '');
+    if (text.endsWith('…')) return expected.startsWith(text.slice(0, -1));
+    const [a, b] = [Number(text), Number(found)];
+    return text === expected || (!Number.isNaN(a) && Math.abs(a - b) <= Math.max(Math.abs(b) * 0.006, 1e-9));
+  };
+  // Left out of the report, or in quotes.
+  const recordedColumns = new Set(['prompt_text', 'response_text', 'intent', 'arguments', 'output']);
+  let compared = 0;
+  const section = /^(.+) \[(q[^\]]+)\] \((?!0 rows)(?:.* of )?(at least )?(\d+) rows?\)(?:; in all rows (.*?))?(?:; no values for .*)?\n\n(.+(?:\n.+)*)/gm;
+  for (const [, title, references, atLeast, total, repeated, body] of markdown.matchAll(section)) {
+    // Queries of the page itself: their values are formatted. These are calculated.
+    if (!/^(dev_|Profile|Accelerators|CUDA|Kernels|Functions|Operators|Tensor memory|Allocations|Steps|Ranks|Workload|Time in)/.test(title)) continue;
+    const pairs = text => text === undefined ? [] : text.split(' · ').map(pair => [pair.slice(0, pair.indexOf(':')), pair.slice(pair.indexOf(':') + 2)]);
+    const lines = body.split('\n');
+    const row = line => line.slice(2, -2).split(/(?<!\\) \| /);
+    const rows = lines[0].startsWith('| ') ? lines.slice(2).map(line => row(line).map((cell, i) => [row(lines[0])[i], cell])) : [pairs(lines[0])];
+    const sources = references.split(', ').map(name => result.get(name));
+    if (sources.length === 1 && title !== 'Steps') {
+      assert.ok(atLeast ? sources[0].rows.length >= Number(total) : sources[0].rows.length === Number(total), `${title}: ${total} rows`);
+    }
+    for (const shown of rows) {
+      const all = [...shown, ...pairs(repeated)];
+      for (const {columns, rows: found} of sources) {
+        const common = all.filter(([name]) => columns.includes(name) && !recordedColumns.has(name));
+        if (common.length === 0) continue;
+        const matches = found.some(line => common.every(([name, value]) => same(value, line[name])));
+        // Several queries can each have some of the rows.
+        if (matches) compared++;
+        else assert.ok(sources.length > 1 && title.startsWith('dev_'), `${title} ${JSON.stringify(common)} in ${trace}`);
+      }
+    }
+  }
+  return compared;
+}
+
 function run(page, trace, {out = 'report.html', args = [], launcher = TRACE_PROCESSOR} = {}) {
   const input = path.join(work, 'page.html');
   writeFileSync(input, page);
   const output = path.join(work, out);
-  rmSync(output, {force: true});
+  const agent = path.join(work, 'report.md');
+  for (const file of [output, agent]) rmSync(file, {force: true});
   const {status, stdout, stderr} = spawnSync(process.execPath,
-    [TOOL, '--stdlib', path.join(ROOT, 'stdlib'), '--trace-processor', launcher, '--trace', path.join(ROOT, trace), '--out', output, ...args, input],
+    [TOOL, '--stdlib', path.join(ROOT, 'stdlib'), '--trace-processor', launcher, '--trace', path.join(ROOT, trace), '--out', output, '--out', agent, ...args, input],
     // Coding agents set this. It must not change what a report contains.
     {encoding: 'utf8', timeout: 300_000, env: {...process.env, AI_AGENT: '1'}});
   let html;
-  try {html = readFileSync(output, 'utf8');} catch { /* Not written. */ }
-  return {status, stdout, stderr, html, url: pathToFileURL(output).href};
+  let markdown;
+  try {
+    html = readFileSync(output, 'utf8');
+    markdown = readFileSync(agent, 'utf8');
+  } catch { /* Not written. */ }
+  return {status, stdout, stderr, html, markdown, url: pathToFileURL(output).href};
 }
 
 function make(...args) {
@@ -42,6 +105,7 @@ const SCRIPTS = 'artifacts/examples/agentprof-codemode-example.pftrace';
 const COMPARISON = 'artifacts/examples/agentprof-comparison-example.pftrace';
 const PYTORCH = 'artifacts/examples/pytorch-synthetic.pftrace';
 const FOUR_RANKS = 'artifacts/examples/four-ranks.pftrace';
+const MANY_TURNS = 'artifacts/examples/many-turns.pftrace';
 const SYNTHETIC = 'artifacts/examples/synthetic.pftrace';
 
 const browser = await chromium.launch();
@@ -89,10 +153,10 @@ try {
     'A report offers nothing that needs the open trace');
   // The printed text has the numbers that the page shows.
   for (const [text, shown] of [
-    ['| Dense FFN | 228.879 |', '228.879 ms'],
-    ['| 17273 | assistant-message | response | 9494325049 | 151.14 | 221 | 0 | — | 3 | 1 | 2 |', '221 output tokens'],
+    ['| Dense FFN | 228.9 |', '228.879 ms'],
+    ['| 17273 | assistant-message | response | 9494325049 | 151.1 | 221 |', '221 output tokens'],
     ['| 17273 | 1818 | 7529 | DECODE |', 'DECODE #1818'],
-    ['| nvjet_sm90_tst_192x8_64x8_2x1_v_bz_TNT | 0 | 520 | 133.547 |', '133.5ms'],
+    ['| nvjet_sm90_tst_192x8_64x8_2x1_v_bz_TNT | 520 | 133.5 |', '133.5ms'],
   ]) {
     assert.ok(withContent.stdout.includes(text), text);
     assert.ok((await page.locator('main').textContent()).includes(shown), shown);
@@ -110,6 +174,18 @@ try {
   assert.match(standard.html, /prompts, replies, arguments and outputs were left out/);
   assert.deepEqual(standard.stdout.match(/ = .*/g), withContent.stdout.match(/ = .*/g));
 
+  // The report for agents: short, with the same numbers, and queries that return them.
+  assert.doesNotMatch(standard.markdown, recordedText);
+  assert.match(withContent.markdown, recordedText);
+  for (const text of ['Model responses took 83.9 s [q1] and tools took 0.2 s [q2].', '**Answer:** Generating text', '## What this does not show',
+    '| Response 1 | 221 | 9.494s | 23.3 tok/s |']) assert.ok(standard.markdown.includes(text), text);
+  assert.ok(standard.markdown.length < 13_000, `${standard.markdown.length} characters`);
+  assert.ok(checkQueries(standard.markdown, GLIMMER) > 50);
+  // It is also in the HTML, before anything else that is long.
+  assert.ok(standard.html.indexOf(standard.markdown.trimEnd()) < 1000);
+  const [seconds] = standard.html.match(/<span data-ap="e1">[^<]*/);
+  assert.equal(seconds, '<span data-ap="e1">83.9 s', 'Numbers show without scripts');
+
   // Every element, on recordings that have data for it.
   const list = spawnSync(process.execPath, [TOOL, '--elements'], {encoding: 'utf8'}).stdout;
   const names = [...list.matchAll(/^<ap-([\w-]+)>/gm)].map(match => match[1]);
@@ -121,6 +197,7 @@ try {
   icons.add('bookmark_border').add('help_outline');
   const ownSql = new Set(['value', 'table', 'bars', 'metrics', 'compare']);
   const drawn = new Set(ownSql);
+  let checked = 0;
   const options = {turns: ' open steps', kernels: ' calls', functions: ' calls', operators: ' calls'};
   for (const trace of [GLIMMER, SYSTEM, SCRIPTS, PYTORCH, FOUR_RANKS]) {
     const pageOf = chosen => '<h1>All</h1>\n' + chosen.map(name => `<ap-${name}${options[name] ?? ''}></ap-${name}>`).join('\n');
@@ -133,9 +210,10 @@ try {
     chosen = chosen.filter(name => !without.includes(name));
     result = make(pageOf(chosen), trace);
     // Whoever writes the report sees the evidence of every element.
-    const printed = result.stdout.split(/^(?=Line \d+: |Wrote )/m).slice(0, -1);
+    const printed = result.stdout.split(/^(?=Line \d+: |Wrote )/m).filter(text => text.startsWith('Line'));
     assert.deepEqual(printed.map(text => /<ap-([\w-]+)>\n {2}\S/.exec(text)?.[1]), chosen, trace);
     assert.doesNotMatch(result.stdout, /undefined|NaN|\[object/, trace);
+    checked += checkQueries(result.markdown, trace);
     page = await open(result);
     await expandAll(page);
     const state = await page.evaluate(() => ({
@@ -155,6 +233,13 @@ try {
     for (const name of chosen) drawn.add(name);
   }
   assert.deepEqual(names.filter(name => !drawn.has(name)), []);
+  assert.ok(checked > 300, `${checked} rows compared`);
+  // Some of the turns, one turn, and two profiles.
+  for (const [trace, elements] of [
+    [MANY_TURNS, '<ap-turns limit="3"></ap-turns>\n<ap-tool-calls></ap-tool-calls>'],
+    [MANY_TURNS, '<ap-turns turn="7"></ap-turns>'],
+    [COMPARISON, '<ap-summary profile="2" baseline="1"></ap-summary>\n<ap-tools profile="2" baseline="1"></ap-tools>'],
+  ]) assert.ok(checkQueries(make(`<h1>Some</h1>\n${elements}`, trace).markdown, trace) > 1, elements);
 
   // A comparison shows the baseline next to the profile.
   page = await open(make('<h1>Compare</h1><ap-summary profile="2" baseline="1"></ap-summary>', COMPARISON));
@@ -168,7 +253,7 @@ try {
     '--trace', path.join(ROOT, GLIMMER), '--profiles'], {encoding: 'utf8'}).stdout;
   assert.match(listed, /^profile="1" {2}capture_id 7 · pi · muse-glimmer-1\.5 /m);
   assert.match(listed, /^span="1" {2}span_id \d+ · Profile/m);
-  assert.match(standard.stdout, /<ap-table>\n {2}\| response \| tokens \| duration \| speed \|\n.*\n {2}\| Response 1 \| 221 \| 9\.494s \| 23\.3 tok\/s \|\n/);
+  assert.match(standard.stdout, /<ap-table>\n {2}Speed by response \(5 rows\)\n {2}\| response \| tokens \| duration \| speed \|\n.*\n {2}\| Response 1 \| 221 \| 9\.494s \| 23\.3 tok\/s \|\n/);
 
   // The agent's own queries, with text that must not become markup.
   const own = make(`<h1>Own &amp; queries</h1>
@@ -221,7 +306,7 @@ try {
   const missing = run('<h1>x</h1>', SYNTHETIC, {launcher: path.join(work, 'none')});
   assert.match(missing.stderr, /Could not start .*\nSet --trace-processor/);
 
-  console.log('PASS reports: example values, drill-downs, content policy, all elements, comparison, own queries, mistakes');
+  console.log('PASS reports: example values, agent report and its queries, drill-downs, content policy, all elements, comparison, own queries, mistakes');
 } finally {
   await browser.close();
   rmSync(work, {recursive: true, force: true});

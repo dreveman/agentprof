@@ -4,6 +4,7 @@
 import {encode} from './codec';
 import type {SavedTable} from './codec';
 import {ELEMENTS, type ReportElement, type ReportSource, type Request} from './elements';
+import {agentReport, blockMark, type PageElement} from './markdown';
 import {tableText} from './text';
 
 /** What the browser reads back from a report. */
@@ -118,12 +119,15 @@ function titleOf(html: string): string {
   return title;
 }
 
-function placeholder(id: string, element: ReportElement): string {
-  return element.inline ? `<span data-ap="${id}"></span>` : `<div class="ap-page" data-ap="${id}"></div>`;
+/** Values are in the page itself, for previews and search. The browser draws everything else. */
+function placeholder(id: string, element: ReportElement, text: string): string {
+  return element.inline ? `<span data-ap="${id}">${escapeHtml(text)}</span>` : `<div class="ap-page" data-ap="${id}"></div>`;
 }
 
 export interface BuiltReport {
   readonly html: string;
+  /** The report for agents: Markdown with the same evidence, and its queries. */
+  readonly markdown: string;
   /** What each element shows, as text. */
   readonly log: string[];
 }
@@ -141,26 +145,38 @@ export async function buildReport(
   const items: Record<string, {name: string; request: Request; data: unknown}> = {};
   const problems: string[] = [];
   const log: string[] = [];
+  const shown: PageElement[] = [];
   let body = '';
+  let agentBody = '';
   let last = 0;
   for (const {start, end, line, name, request} of findElements(page)) {
     const element = ELEMENTS[name]!;
     const id = `e${Object.keys(items).length + 1}`;
+    let text: PageElement['text'];
     try {
       const data = await element.load(source, request);
       items[id] = {name, request, data};
-      const text = element.text(data as never, request);
+      text = element.text(data as never, request);
       log.push(`Line ${line}: <ap-${name}>${typeof text === 'string' ? ` = ${text}`
         : text.map((table) => `\n${tableText(table)}`.replace(/\n/g, '\n  ')).join('')}`);
     } catch (error) {
       problems.push(`Line ${line}: <ap-${name}> ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
-    body += page.slice(last, start) + placeholder(id, element);
+    const before = page.slice(last, start);
+    body += before + placeholder(id, element, typeof text === 'string' ? text : '');
+    agentBody += before + blockMark(shown.length);
+    shown.push({
+      // An element with a title has it on its table.
+      title: request.params.title === undefined ? element.about : '',
+      note: request.params.note, text, query: element.inline ? request.body : undefined,
+    });
     last = end;
   }
   if (problems.length > 0) throw new ReportError(problems);
   body += page.slice(last);
+  agentBody += page.slice(last);
+  const markdown = agentReport(agentBody, shown, provenance, source.includeContent);
   const data: ReportData = {items, tables: source.saving.tables};
   // "<" is escaped so that no recorded text can end the script element.
   const json = encode(data, source.shared).replace(/</g, '\\u003c');
@@ -170,18 +186,21 @@ export async function buildReport(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:">
+<script type="text/markdown" id="agent-report">
+${markdown.replace(/<(?=\/script|script|!--)/gi, '<\\')}</script>
 <title>${escapeHtml(unescape(title))}</title>
 <style>${assets.style}</style>
 </head>
 <body class="pf-theme-provider">
 <main class="report">
-<p class="report-note" id="report-needs-script">The numbers, charts and tables of this report need JavaScript. If this page is a preview, download the file and open it in a browser.</p>
+<p class="report-note" id="report-needs-script">The charts and tables of this report need JavaScript. If this page is a preview, download the file and open it in a browser.</p>
 ${body}
 <footer class="report-source">
 Data from ${escapeHtml(provenance.trace)} (SHA-256 ${provenance.sha256}), collected ${escapeHtml(provenance.created)} with AgentProf.
 ${source.includeContent
     ? 'This report can contain recorded prompts, replies, arguments and outputs.'
     : 'Recorded prompts, replies, arguments and outputs were left out.'}
+The file also has these findings as text for AI agents, which the browser does not show.
 </footer>
 </main>
 <script type="application/json" id="report-data">${json}</script>
@@ -189,5 +208,5 @@ ${source.includeContent
 </body>
 </html>
 `;
-  return {html, log};
+  return {html, markdown, log};
 }

@@ -13,12 +13,13 @@ import {RpcEngine} from './engine';
 
 const USAGE = `Makes an evidence report from a trace and an HTML page with <ap-…> elements.
 
-Usage: node agentprof-report.mjs --trace TRACE --out REPORT.html PAGE.html
+Usage: node agentprof-report.mjs --trace TRACE --out REPORT.html --out REPORT.md PAGE.html
        node agentprof-report.mjs --trace TRACE --profiles
        node agentprof-report.mjs --elements
 
   --trace FILE            Trace or recording archive to read
-  --out FILE              Report to write: one HTML file that works offline
+  --out FILE              Report to write: .html for people, one file that works
+                          offline, or .md for agents. Can be given twice
   --include-content       Keep recorded prompts, replies, arguments and outputs
   --trace-processor FILE  Trace processor to use (default: PERFETTO_TRACE_PROCESSOR,
                           the one of this skill, or trace_processor on the PATH)
@@ -68,12 +69,14 @@ async function sha256(file: string): Promise<string> {
   return hash.digest('hex');
 }
 
+const size = (bytes: number) => bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} kB`;
+
 async function main(): Promise<void> {
   const {values, positionals} = parseArgs({
     allowPositionals: true,
     options: {
       'trace': {type: 'string'},
-      'out': {type: 'string'},
+      'out': {type: 'string', multiple: true, default: []},
       'include-content': {type: 'boolean', default: false},
       'trace-processor': {type: 'string'},
       'stdlib': {type: 'string'},
@@ -87,12 +90,12 @@ async function main(): Promise<void> {
   if (values.elements) return void console.log(listElements());
   const [page, extra] = positionals;
   const {trace, out} = values;
-  const making = page !== undefined && extra === undefined && out !== undefined;
+  const making = page !== undefined && extra === undefined && out.length > 0;
   if (trace === undefined || !(making || values.profiles)) throw new ReportError([USAGE]);
   for (const file of making ? [page, trace] : [trace]) {
     if (!existsSync(file)) throw new ReportError([`File not found: ${file}`]);
   }
-  if (making && path.resolve(page) === path.resolve(out)) throw new ReportError(['--out must not be the page itself.']);
+  if (making && out.some((file) => path.resolve(page) === path.resolve(file))) throw new ReportError(['--out must not be the page itself.']);
 
   const timeout = Number(values.timeout);
   if (!(timeout > 0)) throw new ReportError([`--timeout must be a number of seconds, not ${values.timeout}.`]);
@@ -127,9 +130,12 @@ async function main(): Promise<void> {
       sha256: await sha256(trace),
       created: new Date().toISOString().slice(0, 10),
     });
-    writeFileSync(out, report.html);
     console.log(report.log.join('\n'));
-    console.log(`Wrote ${out} (${(Buffer.byteLength(report.html) / 1e6).toFixed(1)} MB)`);
+    for (const file of out) {
+      const text = /\.(md|markdown)$/i.test(file) ? report.markdown : report.html;
+      writeFileSync(file, text);
+      console.log(`Wrote ${file} (${size(Buffer.byteLength(text))})`);
+    }
   } finally {
     clearTimeout(timer);
     child.kill();

@@ -83,7 +83,8 @@ test('elements of one profile store its data once', async () => {
   mockSpan(testData);
   const one = await make('<ap-operators></ap-operators>');
   const three = await make('<ap-operators></ap-operators><ap-memory></ap-memory><ap-steps></ap-steps>');
-  expect(three.html.length - one.html.length).toBeLessThan(1000);
+  const size = (report: typeof one) => report.parsed.getElementById('report-data')!.textContent!.length;
+  expect(size(three) - size(one)).toBeLessThan(1000);
   const items = Object.values(three.data.items).map(({data}) => (data as {data: unknown}).data);
   expect(items[0]).toBe(items[2]);
 });
@@ -136,7 +137,7 @@ const EVIDENCE: Readonly<Record<string, ReadonlyArray<readonly [text: string, dr
   'summary': [['duration_ms: 10000', '10.00 s'], ['tokens_per_s: 50', 'TOKENS/S50'], ['context_share: 0.025', '2.5%']],
   'activity': [['models_only_ms: 5900', '5.90 s'], ['scripts_only_ms: 50', '50.0 ms'], ['harness_cpu_ms: 500', '500.0 ms harness CPU']],
   'turns': [['models_only_ns: 6000000000', 'Model 6.00 s'], ['| 501 | assistant-message | — | 3000000000 | 150 | 200 |', '150.0 ms · 200 output tokens'],
-    ['| 100 | 3000 | 201 | tool-execution | bash | 300000000 |', '300 ms']],
+    ['| 3000 | 100 | 201 | tool-execution | bash | 300000000 |', '300 ms']],
   'models': [['first_content_ms: 150.5', '150.5 ms'], ['output_tokens: 300', '300']],
   'tools': [['| bash | 1 | 300 | 300 | 1 | 1 | 0 |', '300.0 ms75.0%300.0 ms'], ['cpu_ms: 114', '114.0 ms']],
   'tool-calls': [['| 201 | bash | 120.5 | 0 | 1 |', '120.5 ms'], ['child_processes: bash,node', 'bash,node']],
@@ -154,13 +155,13 @@ const EVIDENCE: Readonly<Record<string, ReadonlyArray<readonly [text: string, dr
   'profile': [['mean_step_ms: 10', '10ms mean'], ['functions_only_ms: 10 · kernels_only_ms: 0 · overlap_ms: 20 · unattributed_ms: 20',
     'Functions only 10msKernels only 0sFunction + kernel overlap 20msUnattributed 20ms']],
   'accelerators': [['busy_ms: 20 · busy_pct: 40 · utilization_pct: 80', '20ms40.0% of profile'], ['graph_id: 42', '1 graph']],
-  'kernels': [['share_pct: 100 · mean_ms: 10 · p50_ms: 10 · p90_ms: 11 · p99_ms: 12', '100.0%20ms10ms11ms12ms2']],
+  'kernels': [['share_pct: 100 · mean_ms: 10 · p90_ms: 11 · p99_ms: 12', '100.0%20ms10ms11ms12ms2']],
   'functions': [['total_ms: 30 · mean_ms: 30', '30ms30ms'], ['operator_calls: 2 · kernels: 2', '122']],
   'operators': [['self_ms: 10 · total_ms: 12 · mean_ms: 6', '10ms12ms6ms']],
   'tensors': [['dims: [32, 64] · strides: [64, 1] · calls: 2', '[32, 64]float[64, 1]100.0%2']],
   'memory': [['peak_allocated_bytes: 8388608 · peak_reserved_bytes: 16777216', '8 MiB16 MiB'], ['offset_ms: 4 ', '+4ms']],
   'steps': [['steps: 2 · mean_ms: 10', 'Measured intervals2Mean cadence10ms'], ['| 71 | 6 | ProfilerStep#6 | 10 |', 'Step 610ms']],
-  'ranks': [['| 0 | 100 | 0 | NVIDIA H100 | 1 | 40 | 40 | 1000 | 500 | 30 | 20 | 10 | 30 | 1 |', '40ms+10ms20ms10ms']],
+  'ranks': [['| 0 | 100 | 0 | NVIDIA H100 | 1 | 40 | 40 | 1000 | 500 | 30 | 20 | 10 | 30 |', '40ms+10ms20ms10ms']],
   'workload': [['output_token_throughput: 85.4', '85.4 tok/s'], ['p99_ttit_ms: 15.25', '15.25 ms']],
 };
 

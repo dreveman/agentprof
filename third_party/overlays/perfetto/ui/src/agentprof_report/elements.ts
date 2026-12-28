@@ -272,6 +272,7 @@ function profileName(row: Row): string {
 }
 
 interface TurnsSnapshot {
+  readonly profileId: number;
   readonly rows: Row[];
   readonly details: Map<number, QueryState<Row>>;
   readonly steps?: Map<string, Row[]>;
@@ -306,12 +307,12 @@ const TURNS: ReportElement = {
     const steps = params.steps === undefined ? undefined : new Map<string, Row[]>();
     for (const row of rows) details.set(number(row.prompt_id), {rows: await turnEvents(source, number(row.prompt_id), steps)});
     return {
-      rows, details, steps,
+      profileId: id, rows, details, steps,
       aligned: number(data.summary?.rows?.[0]?.clock_errors) === 0,
       systemByPrompt: data.system_turns?.rows && new Map(data.system_turns.rows.map((row) => [number(row.prompt_id), row])),
     };
   },
-  text: ({rows, details, systemByPrompt, steps}: TurnsSnapshot) => turnTables(
+  text: ({profileId, rows, details, systemByPrompt, steps}: TurnsSnapshot) => turnTables(profileId,
     rows.map((row) => row.prompt_text === PROMPT_OMITTED ? {...row, prompt_text: null} : row), details, systemByPrompt,
     [...steps ?? []].flatMap(([, found]) => found.filter((row) => row.match_status !== undefined && row.step_id !== null))),
   view: (data: TurnsSnapshot, {host}, {params}) => {
@@ -394,7 +395,7 @@ function inferenceElement(about: string, steps: boolean): ReportElement {
       return {profileId, spanId, tables};
     },
     text: ({profileId, spanId, tables}: InferenceSnapshot) =>
-      inferenceTables(tables.get(inferenceWindowQuery(profileId, spanId))!, steps),
+      inferenceTables(profileId, spanId, tables.get(inferenceWindowQuery(profileId, spanId))!, steps),
     view: (data: InferenceSnapshot, {host}) => m(InferenceElement, {data, host, steps}),
   };
 }
@@ -512,9 +513,10 @@ function requireColumns(specs: readonly CustomColumnSpec[] | undefined, columns:
 }
 
 /** The rows of a query, formatted as the element draws them. */
-function queryTables(rows: ReadonlyArray<Readonly<Record<string, unknown>>>, specs?: readonly CustomColumnSpec[]): TextTable[] {
+function queryTables({params, body}: Request, rows: ReadonlyArray<Readonly<Record<string, unknown>>>,
+  specs?: readonly CustomColumnSpec[]): TextTable[] {
   const format = (name: string) => specs?.find((spec) => spec.name === name)?.format;
-  return [{rows: rows.map((row) => Object.fromEntries(Object.entries(row).map(([name, value]) =>
+  return [{title: params.title, queries: [body], rows: rows.map((row) => Object.fromEntries(Object.entries(row).map(([name, value]) =>
     [name, value === null ? null : formatCustomCellValue(value as Row[string], format(name))])))}];
 }
 
@@ -536,7 +538,7 @@ function cardElement(kind: CustomCardKind, about: string): ReportElement {
       };
     },
     view: (card: CustomCardState, {host}) => m(CustomSqlCard, {host, card}),
-    text: ({result, columns}: CustomCardState) => queryTables(result!.rows, columns),
+    text: ({result, columns}: CustomCardState, request) => queryTables(request, result!.rows, columns),
   };
 }
 
@@ -559,7 +561,7 @@ const COMPARE: ReportElement = {
     requireColumns(columns, result.columns);
     return {columns, rows: [...result.rows]};
   },
-  text: ({rows, columns}: CompareSnapshot) => queryTables(rows, columns),
+  text: ({rows, columns}: CompareSnapshot, request) => queryTables(request, rows, columns),
   view({columns: [label, ...series], rows}: CompareSnapshot, _page, {params, body}) {
     const max = Math.max(...rows.flatMap((row) => series.map(({name}) => number(row[name]))));
     return m('.pf-card.ap-card.report-compare',
@@ -651,7 +653,7 @@ export const ELEMENTS: Readonly<Record<string, ReportElement>> = {
   'profile': spanElement('profile', 'What a PyTorch profile recorded, with its function timeline',
     (views) => views.summaryCard(), {
       prepare: async (engine, data) => data.functions.length > 0
-        ? overlapTables(await loadRecordingWaterfall(engine, data.span), data.span.duration) : [],
+        ? overlapTables(data, await loadRecordingWaterfall(engine, data.span)) : [],
     }),
   'accelerators': spanElement('accelerators', 'Each accelerator with its utilization, graphs and kernels',
     (views) => views.accelerators(), {recorded: (data) => data.deviceWork > 0}),

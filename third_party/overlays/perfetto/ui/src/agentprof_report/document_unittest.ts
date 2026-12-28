@@ -51,17 +51,22 @@ const source = (tables: Record<string, SavedTable>, includeContent = false) =>
 
 test('recorded text and file names cannot become markup or end the script', async () => {
   const attack = '</script><img src=x onerror=alert(1)>';
-  const {html, log} = await buildReport(source({'SELECT x': table({x: attack}), 'SELECT n': table({n: 2.345})}),
+  const {html, markdown, log} = await buildReport(source({'SELECT x': table({x: attack}), 'SELECT n': table({n: 2.345})}),
     '<h1>A <i>b</i> &amp; c</h1><p>Took <ap-value digits="1" unit=" s">SELECT n</ap-value>.</p><ap-table title="T">SELECT x</ap-table>',
     ASSETS, PROVENANCE);
   const page = new DOMParser().parseFromString(html, 'text/html');
   expect(page.title).toBe('A b & c');
   expect(page.querySelector('img')).toBeNull();
-  expect(page.querySelectorAll('script')).toHaveLength(2);
+  expect(page.querySelectorAll('script')).toHaveLength(3);
   expect(page.querySelector('.report-source')?.textContent).toContain('<run>.pftrace');
   expect(page.querySelector('meta[http-equiv]')?.getAttribute('content')).toContain(`default-src 'none'`);
   expect(page.querySelectorAll('[data-ap]')).toHaveLength(2);
-  expect(log).toEqual(['Line 1: <ap-value> = 2.3 s', expect.stringContaining(`x: ${attack}`)]);
+  expect(log).toEqual(['Line 1: <ap-value> = 2.3 s', expect.stringContaining('x: \\</script>\\<img')]);
+  // Numbers show without scripts, and agents find their report before the styles.
+  expect(page.querySelector('p span[data-ap]')?.textContent).toBe('2.3 s');
+  expect(html.indexOf('report: agentprof-evidence/1')).toBeLessThan(html.indexOf('<style>'));
+  expect(page.getElementById('agent-report')?.textContent?.replaceAll('<\\/', '</').trim()).toBe(markdown.trim());
+  expect(markdown).toContain('Took 2.3 s [q1].');
 });
 
 test('no report is made when an element fails', async () => {

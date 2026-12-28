@@ -26,13 +26,28 @@ of a recording. You can also write one yourself.
    export PERFETTO_TRACE_PROCESSOR="$PWD/third_party/src/perfetto/tools/trace_processor"
    node artifacts/report/agentprof-report.mjs --stdlib stdlib \
      --trace examples/glimmer/glimmer-all-traces.tar \
-     --out report.html examples/glimmer/report.html
+     --out report.html --out report.md examples/glimmer/report.html
    ```
 
 The tool prints what every element shows as text: each number as readers will see
 it, and up to 20 rows of each table, with SQL column names and event IDs. If the
 page has a mistake, or the trace has no data for an element, it lists every
 problem with its line and writes nothing.
+
+## Two readers, one page
+
+`--out` chooses the format by the file name, and can be given twice:
+
+- **`report.html`** is for people. The findings are also in it as text, invisible in
+  the browser, at the top of the file. An agent that gets only this file can read
+  them without its styles, scripts and data.
+- **`report.md`** is for other agents, or to paste into an issue. It has the same
+  sentences and the same numbers, with the tables behind the charts. Each number and
+  table names its query, listed at the end, so an agent with the recording can check
+  a claim or continue from it. The first lines name the recording and its SHA-256.
+
+Both come from the same page and the same query results. Tables in `report.md` stop at
+20 rows and say how many there are.
 
 ## Elements
 
@@ -100,7 +115,7 @@ functions and operators adds single calls.
 ## What a report contains
 
 A report contains only the data of its elements, not the trace. The footer names
-the trace file and its SHA-256.
+the trace file and its SHA-256. This holds for both formats.
 
 Recorded prompts, replies, tool arguments, tool outputs and command lines are left
 out. `--include-content` keeps them. Either way, names, session IDs, and whatever
@@ -116,5 +131,5 @@ The UI and reports draw with the same code. A view gets its data and a small
 instead of the open trace. In the UI, the host is backed by the trace; in a
 report, by the data saved in the file. The elements are listed in
 [`elements.ts`](../third_party/overlays/perfetto/ui/src/agentprof_report/elements.ts):
-each one has a `load()` that runs while the report is made, and a `view()` that
-runs in the browser. To offer a new view in reports, add it there.
+each one has a `load()` that runs while the report is made, a `view()` that runs in
+the browser, and a `text()` with the same evidence for agents. To offer a new view in reports, add it there.
