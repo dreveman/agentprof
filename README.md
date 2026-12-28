@@ -169,8 +169,8 @@ The skill includes Perfetto's Trace Processor launcher, which downloads and veri
 pinned native binary on first use.
 
 Ask for an **evidence report** to get the findings as one HTML file that opens
-offline, with the Agent Profiler's own charts and tables. Every number in it comes
-from a query on the trace. See [Evidence reports](docs/evidence-reports.md).
+offline, with the Agent Profiler's own charts and tables, and as a short text file for
+other agents. Every number in them comes from a query on the trace. See [Evidence reports](docs/evidence-reports.md).
 
 It works next to [Perfetto's own skill](https://github.com/google/perfetto/tree/main/ai/skills),
 which covers Android, Linux and other traces. Earlier builds replaced that skill: if

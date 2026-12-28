@@ -3,6 +3,8 @@ requires: [query]
 related:
   - path: capture_an_agent_run.md
     when: No recording yet, or install the recording integrations
+  - path: act_on_evidence_report.md
+    when: You were given a report about the run, as report.md or report.html
   - path: create_evidence_report.md
     when: The user wants a file to share, with charts and numbers from the trace
 ---

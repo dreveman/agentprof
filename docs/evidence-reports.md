@@ -1,12 +1,15 @@
 # Evidence reports
 
-An evidence report is one HTML file that explains a finding with text, numbers,
-and the charts and tables of the Agent Profiler. It opens in any browser,
-offline and without the trace. Rows still expand, and tables still sort.
+An evidence report explains a finding with text, numbers, and the charts and tables
+of the Agent Profiler. It's one HTML file that opens in any browser, offline and
+without the trace. Rows still expand, and tables still sort. The same page also makes
+a short text report for other agents.
 
 Reports are meant to be written by a coding agent: with the
 [AI skill](../README.md#ai-analysis-skills), ask for an evidence report
-of a recording. You can also write one yourself.
+of a recording. You can also write one yourself. An agent with the skill also knows
+how to read a report that it's given: which claims to check against the recording,
+and how.
 
 ## Make a report
 

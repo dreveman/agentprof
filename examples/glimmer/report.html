@@ -35,6 +35,12 @@ WHERE stage = 'DECODE' GROUP BY step_id ORDER BY s.ts
 <ap-inference></ap-inference>
 <ap-kernels calls></ap-kernels>
 
+<h2>What to try next</h2>
+<ul>
+<li>Ask for shorter output: two long responses took most of the time.</li>
+<li>Record the server with compiled graphs. If launching kernels is the cause, decode steps get shorter and their GPU work stays the same.</li>
+</ul>
+
 <h2>What this does not show</h2>
 <ul>
 <li>Profiling slows the recorded steps. Over the whole run, a token took

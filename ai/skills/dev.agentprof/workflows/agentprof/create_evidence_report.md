@@ -1,15 +1,25 @@
 ---
 requires: [query, write_file]
 related:
+  - path: act_on_evidence_report.md
+    when: You were given an evidence report
   - path: set_up_google_drive.md
     when: To share the recording itself with Google Drive
 ---
 # Create an evidence report
 
-Use when the user wants findings they can open, share or review later: one HTML
-file with text, numbers and the Agent Profiler's own charts and tables. It opens
-in any browser, offline, without the trace. You write the page; the tool reads
-the trace and fills in the data. Finish the analysis first, for example with
+Use when the user wants findings to open, share, review later or hand to another
+agent. You write one page; the tool reads the trace, fills in the data, and makes:
+
+| File | For | What it is |
+| --- | --- | --- |
+| `report.html` | People | Text with the Agent Profiler's own charts and tables. Opens in any browser, offline |
+| `report.md` | Agents, issues, pull requests | The same text and numbers, with the query behind each of them |
+
+**Who will read it?** Make the one that fits. If the user didn't say, make both: the
+second costs nothing. Don't ask only for this.
+
+Finish the analysis first, for example with
 [investigate an agent run]($SKILL_ROOT/workflows/agentprof/investigate_agent_run.md)
 or [investigate a PyTorch span]($SKILL_ROOT/workflows/pytorch/investigate_pytorch_span.md).
 
@@ -83,6 +93,9 @@ SELECT id, output_tokens AS tokens, output_tokens * 1e3 / duration_ms AS speed
 FROM dev_agentprof_responses ORDER BY ts
 </ap-table>
 
+<h2>What to try next</h2>
+<p>Ask for shorter answers, record the run again, and compare the output tokens.</p>
+
 <h2>What this does not show</h2>
 <p>One run was recorded, so this is an observation, not a comparison.</p>
 ```
@@ -94,6 +107,11 @@ FROM dev_agentprof_responses ORDER BY ts
   claim: a heading that states it, a sentence or two, and its evidence.
 - Keep it short. A reader should get the point in a minute; three or four
   sections are usually enough. Leave out checks that changed nothing.
+- **Write for a reader who sees only the text.** Agents don't see the charts. Say in
+  the sentence what a chart shows, with its number, not "see below" or "the blue bar".
+- Say what to try next if the evidence supports it, and how to tell that it worked.
+  Put advice for an agent here too, where people can see it. Skip this section if you
+  have nothing to suggest.
 - End with what the evidence does not show: missing data, few samples, profiling
   overhead, untested causes. Word a likely cause as likely.
 - Every element needs a closing tag. SQL between the tags is taken as written, so
@@ -102,7 +120,7 @@ FROM dev_agentprof_responses ORDER BY ts
 ## 3. Make the report
 
 ```sh
-node "$SKILL_ROOT/bin/agentprof-report.mjs" --trace run.pftrace --out report.html page.html
+node "$SKILL_ROOT/bin/agentprof-report.mjs" --trace run.pftrace --out report.html --out report.md page.html
 ```
 
 On an error, the tool lists every problem with its line and writes nothing.
@@ -118,5 +136,5 @@ outputs and command lines. Names, paths in process or tool names, session IDs an
 anything your own queries select remain. Add `--include-content` only when the
 user asks for that text to be in the report.
 
-Tell the user where the file is and what it contains. Do not upload it without
+Tell the user where the files are, which one is for whom, and what they contain. Do not upload it without
 their permission.
