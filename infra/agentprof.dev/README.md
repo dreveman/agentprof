@@ -19,7 +19,7 @@ Or invoke the builder directly:
 node infra/agentprof.dev/build.mjs --serve --port 8088
 ```
 
-Built output is written to the gitignored `site/` directory and is ready for direct upload to Cloudflare Pages (matching `ui.agentprof.dev`).
+Built output is written to the gitignored `site/` directory and verified with `npm run check:site`. See [docs/deploy-site.md](../../docs/deploy-site.md) for Cloudflare Pages deployment (`https://agentprof.dev`).
 
 ## What it builds
 
