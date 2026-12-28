@@ -17,11 +17,12 @@ import {
   BUNDLED_EXAMPLES,
   DOC_SECTIONS,
   REPO_URL,
+  SITE_URL,
   UI_URL,
   buildDocLinkMap,
   scanStdlibModules,
 } from './pages.mjs';
-import { renderDocsPage, renderExamplesPage, renderHomePage } from './templates.mjs';
+import { renderDocsPage, renderExamplesPage, renderHomePage, renderNotFoundPage } from './templates.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../..');
@@ -168,13 +169,12 @@ export function buildSite(outDir) {
     }
   }
 
-  // 1. Landing page
+  // 1. Landing page, examples gallery, and branded 404 page
   writeOut(outDir, 'index.html', renderHomePage({ brand }));
-
-  // 2. Examples gallery
   writeOut(outDir, 'examples/index.html', renderExamplesPage({ brand }));
+  writeOut(outDir, '404.html', renderNotFoundPage({ brand }));
 
-  // 3. Docs pages + client-side search index
+  // 2. Docs pages + client-side search index
   const flatItems = [];
   for (const sec of DOC_SECTIONS) {
     for (const item of sec.items) {
@@ -184,6 +184,7 @@ export function buildSite(outDir) {
 
   const stdlibPackages = scanStdlibModules(REPO_ROOT);
   const searchDocs = [];
+  const sitemapPaths = ['/', '/examples/'];
 
   for (let idx = 0; idx < flatItems.length; idx++) {
     const item = flatItems[idx];
@@ -200,7 +201,10 @@ export function buildSite(outDir) {
     });
 
     const canonicalPath = item.slug ? `/docs/${item.slug}` : '/docs/';
-    const outFile = item.slug ? `docs/${item.slug}/index.html` : 'docs/index.html';
+    // Emit leaf docs as docs/<slug>.html so Cloudflare Pages serves /docs/<slug>
+    // directly with HTTP 200 (no trailing-slash redirect, matching canonical URLs).
+    const outFile = item.slug ? `docs/${item.slug}.html` : 'docs/index.html';
+    sitemapPaths.push(canonicalPath);
     const prev = idx > 0
       ? {
           title: flatItems[idx - 1].title,
@@ -228,10 +232,6 @@ export function buildSite(outDir) {
     });
 
     writeOut(outDir, outFile, pageHtml);
-    // Also emit flat .html alias for /docs/<slug> links on static file servers without clean-URL fallback
-    if (item.slug) {
-      writeOut(outDir, `docs/${item.slug}.html`, pageHtml);
-    }
 
     searchDocs.push({
       url: canonicalPath,
@@ -252,6 +252,17 @@ export function buildSite(outDir) {
   });
 
   writeOut(outDir, 'assets/search_index.json', JSON.stringify(searchDocs));
+
+  // 3. SEO metadata (robots.txt & sitemap.xml)
+  writeOut(outDir, 'robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+  const sitemapXml = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...sitemapPaths.map((p) => `  <url><loc>${SITE_URL}${p}</loc></url>`),
+    '</urlset>',
+    '',
+  ].join('\n');
+  writeOut(outDir, 'sitemap.xml', sitemapXml);
 
   // 4. Static assets (CSS, JS, icon, images, Cloudflare Pages headers)
   for (const file of fs.readdirSync(ASSETS_SRC)) {
@@ -277,6 +288,8 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -308,8 +321,14 @@ function startServer(outDir, port, host) {
       }
     }
     if (!filePath) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('404 Not Found');
+      const notFound = path.join(outDir, '404.html');
+      if (fs.existsSync(notFound)) {
+        res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+        fs.createReadStream(notFound).pipe(res);
+      } else {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('404 Not Found');
+      }
       return;
     }
     const ext = path.extname(filePath).toLowerCase();

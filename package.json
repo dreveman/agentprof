@@ -34,7 +34,8 @@
     "build:muse": "bun tools/build-muse-plugin.ts",
     "check:muse-plugin": "node tools/check-muse-plugin.mjs",
     "site:build": "node infra/agentprof.dev/build.mjs",
-    "site:serve": "node infra/agentprof.dev/build.mjs --serve"
+    "site:serve": "node infra/agentprof.dev/build.mjs --serve",
+    "check:site": "node tools/check-site.mjs"
   },
   "devDependencies": {
     "bun": "1.4.2"

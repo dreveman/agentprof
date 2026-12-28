@@ -39,6 +39,7 @@ function renderHead({ title, description, canonicalPath, brand }) {
   <meta property="og:type" content="website">
   <meta property="og:description" content="${escapeHtml(desc)}">
   <meta property="og:url" content="${escapeHtml(canonical)}">
+  <meta property="og:image" content="${SITE_URL}/assets/images/inference-kernels.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="${escapeHtml(canonical)}">
   <link rel="icon" type="image/svg+xml" href="/assets/agentprof-icon.svg">
@@ -1029,6 +1030,45 @@ ${renderHeader({ section: 'docs', brand })}
   </aside>
 </div>
 
+<script src="/assets/site.js" defer></script>
+</body>
+</html>`;
+}
+
+// ---------------------------------------------------------------------------
+// 404 Page (404.html, served automatically by Cloudflare Pages)
+// ---------------------------------------------------------------------------
+export function renderNotFoundPage({ brand }) {
+  return `${renderHead({
+    title: 'Page not found',
+    description: 'The requested page could not be found on agentprof.dev.',
+    canonicalPath: '/404',
+    brand,
+  })}
+<body class="page-not-found">
+${renderHeader({ section: 'home', brand })}
+
+<main class="site-content">
+  <div class="section-wrapper section-wrapper--hero">
+    <section class="hero">
+      <div class="hero__eyebrow">
+        <span class="hero__dot"></span>
+        <span>404 &middot; Page not found</span>
+      </div>
+      <h1>This page isn&rsquo;t in the <span>trace</span></h1>
+      <p class="hero__subtitle">
+        The link you followed may be outdated or moved. Jump back to the overview, browse the docs, or open the profiler UI directly.
+      </p>
+      <div class="hero__actions">
+        <a href="/" class="btn btn--primary">Back to Home</a>
+        <a href="/docs/" class="btn btn--secondary">Browse Docs</a>
+        <a href="${UI_URL}/" class="btn btn--ghost" target="_blank" rel="noopener">Open ui.agentprof.dev ↗</a>
+      </div>
+    </section>
+  </div>
+</main>
+
+${renderFooter({ brand })}
 <script src="/assets/site.js" defer></script>
 </body>
 </html>`;

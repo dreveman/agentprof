@@ -1,0 +1,52 @@
+name: Deploy Site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/agentprof.dev/**'
+      - 'docs/**'
+      - 'stdlib/**'
+      - 'third_party/overlays/perfetto/ui/src/assets/agentprof-icon.svg'
+      - 'third_party/overlays/perfetto/ui/src/core/embedder/agentprof_wordmark.ts'
+      - 'tools/check-site.mjs'
+      - 'package.json'
+      - '.github/workflows/deploy-site.yml'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Pages environment to deploy
+        type: choice
+        options: [preview, production]
+        default: preview
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build, verify and deploy agentprof.dev
+    if: github.event_name == 'workflow_dispatch' || vars.CLOUDFLARE_SITE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ github.event_name == 'push' && 'production' || inputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Apache-2.0 headers
+        run: node tools/check-licenses.mjs
+      - name: Build and verify site
+        run: npm run check:site
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=agentprof-site --branch=${{ github.event_name == 'push' && 'main' || inputs.target == 'production' && 'main' || 'preview' }}
