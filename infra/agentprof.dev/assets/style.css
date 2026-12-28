@@ -39,6 +39,32 @@
   --link-hover: #1454b8;
   --inline-code-bg: #eef3fb;
   --inline-code-border: #dbe5f3;
+
+  /* Inline SVG diagram tokens (light) */
+  --d-canvas: #f6f9fe;
+  --d-card: #ffffff;
+  --d-border: #dce4f0;
+  --d-visor: #17243d;
+  --d-visor-border: transparent;
+  --d-ink: #111c33;
+  --d-sub: #475569;
+  --d-muted: #64748b;
+  --d-track: #edf2fa;
+  --d-divider: #edf2f7;
+  --d-loop-bg: #ffffff;
+  --d-teal-bg: #f0fbf8;
+  --d-teal-badge: #e6f7f3;
+  --d-teal-border: #c3ebe1;
+  --d-teal-text: #0f766e;
+  --d-blue-bg: #f2f6ff;
+  --d-blue-badge: #e8f0fe;
+  --d-blue-border: #d0e0fb;
+  --d-blue-text: #1f6feb;
+  --d-violet-bg: #f3f0fc;
+  --d-violet-badge: #f3f0fc;
+  --d-violet-border: #ddd5f7;
+  --d-violet-text: #6347b8;
+  --d-code-bg: #f1f5fc;
 }
 
 [data-theme="dark"] {
@@ -59,6 +85,32 @@
   --link-hover: #93c5fd;
   --inline-code-bg: #1a2742;
   --inline-code-border: #293b5e;
+
+  /* Inline SVG diagram tokens (dark) */
+  --d-canvas: #0f172a;
+  --d-card: #162138;
+  --d-border: #263759;
+  --d-visor: #0a101e;
+  --d-visor-border: #263759;
+  --d-ink: #f1f5f9;
+  --d-sub: #b6c5dc;
+  --d-muted: #8295b3;
+  --d-track: #1f2e4d;
+  --d-divider: #223352;
+  --d-loop-bg: #162138;
+  --d-teal-bg: rgba(24, 163, 137, 0.14);
+  --d-teal-badge: rgba(24, 163, 137, 0.22);
+  --d-teal-border: rgba(88, 227, 188, 0.35);
+  --d-teal-text: #58e3bc;
+  --d-blue-bg: rgba(57, 121, 232, 0.15);
+  --d-blue-badge: rgba(57, 121, 232, 0.24);
+  --d-blue-border: rgba(96, 165, 250, 0.35);
+  --d-blue-text: #93c5fd;
+  --d-violet-bg: rgba(114, 89, 201, 0.18);
+  --d-violet-badge: rgba(114, 89, 201, 0.26);
+  --d-violet-border: rgba(196, 181, 253, 0.35);
+  --d-violet-text: #c4b5fd;
+  --d-code-bg: #10192c;
 }
 
 *,
@@ -989,7 +1041,11 @@ a {
   overflow: hidden;
 }
 
-.workflow-band__figure img {
+.workflow-band__figure img,
+.workflow-band__figure .ap-diagram-svg,
+.comparison-frame img,
+.comparison-frame .ap-diagram-svg,
+.md-figure--svg .ap-diagram-svg {
   width: 100%;
   height: auto;
   display: block;

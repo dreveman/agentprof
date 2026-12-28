@@ -53,7 +53,20 @@ function loadBrandAssets() {
     '<svg x="0" y="3" width="30" height="30" ',
   )}${wordmarkSvg.replace('<svg ', '<svg x="34" ')}</svg>`;
 
-  return { iconPath, iconRaw, logoSvg };
+  const diagrams = {
+    architecture: loadInlineSvg(path.join(REPO_ROOT, 'docs/images/architecture.svg')),
+    comparison: loadInlineSvg(path.join(REPO_ROOT, 'docs/images/comparison.svg')),
+  };
+
+  return { iconPath, iconRaw, logoSvg, diagrams };
+}
+
+function loadInlineSvg(svgPath) {
+  return fs
+    .readFileSync(svgPath, 'utf8')
+    .replace(/<!--[\s\S]*?-->\s*/g, '')
+    .replace('<svg ', '<svg data-inline="true" ')
+    .trim();
 }
 
 // Compact PerfettoSQL module index generated directly from stdlib/ headers.
@@ -128,6 +141,9 @@ function buildImageResolver(sourceFile, copiedImages) {
     if (fs.existsSync(abs)) {
       const name = path.basename(abs);
       copiedImages.set(`assets/images/${name}`, abs);
+      if (name.endsWith('.svg')) {
+        return { inlineSvg: loadInlineSvg(abs) };
+      }
       return `/assets/images/${name}`;
     }
     return src;

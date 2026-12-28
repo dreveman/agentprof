@@ -1,114 +1,152 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 278" width="920" height="278" role="img" aria-label="Agent-first profiling loop: 1. Record trace into a Perfetto file across harnesses, OS, and GPU; 2. Coding agent analyzes with PerfettoSQL in an optimize-and-re-record loop and produces dual evidence reports; 3. Verifying agent checks structured evidence first, while humans review the offline HTML report or ui.agentprof.dev when needed.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 278" width="920" height="278" class="ap-diagram-svg" role="img" aria-label="Agent-first profiling loop: 1. Record trace into a Perfetto file across harnesses, OS, and GPU; 2. Coding agent analyzes with Perfetto SQL skill in an optimize-and-re-record loop and produces dual evidence reports; 3. Verifying agent checks structured evidence first, while humans review the offline HTML report or ui.agentprof.dev when needed.">
+  <style>
+    .d-canvas { fill: var(--d-canvas, #f6f9fe); stroke: var(--d-border, #dce4f0); }
+    .d-card { fill: var(--d-card, #ffffff); stroke: var(--d-border, #dce4f0); }
+    .d-visor { fill: var(--d-visor, #17243d); stroke: var(--d-visor-border, transparent); }
+    .d-ink { fill: var(--d-ink, #111c33); }
+    .d-sub { fill: var(--d-sub, #475569); }
+    .d-muted { fill: var(--d-muted, #64748b); }
+    .d-loop-pill { fill: var(--d-loop-bg, #ffffff); stroke: var(--d-teal-border, #b6e5da); }
+    .d-teal-box { fill: var(--d-teal-bg, #f0fbf8); stroke: var(--d-teal-border, #c3ebe1); }
+    .d-teal-badge { fill: var(--d-teal-badge, #e6f7f3); }
+    .d-teal-text { fill: var(--d-teal-text, #0f766e); }
+    .d-blue-box { fill: var(--d-blue-bg, #f2f6ff); stroke: var(--d-blue-border, #d0e0fb); }
+    .d-blue-badge { fill: var(--d-blue-badge, #e8f0fe); }
+    .d-blue-text { fill: var(--d-blue-text, #1f6feb); }
+    .d-violet-box { fill: var(--d-violet-bg, #f3f0fc); stroke: var(--d-violet-border, #ddd5f7); }
+    .d-violet-badge { fill: var(--d-violet-badge, #f3f0fc); }
+    .d-violet-text { fill: var(--d-violet-text, #6347b8); }
+    .d-code-box { fill: var(--d-code-bg, #f1f5fc); stroke: var(--d-border, #dce4f0); }
+    @media (prefers-color-scheme: dark) {
+      svg:not([data-inline]) {
+        --d-canvas: #0f172a;
+        --d-card: #162138;
+        --d-border: #263759;
+        --d-visor: #0a101e;
+        --d-visor-border: #263759;
+        --d-ink: #f1f5f9;
+        --d-sub: #b6c5dc;
+        --d-muted: #8295b3;
+        --d-loop-bg: #162138;
+        --d-teal-bg: rgba(24, 163, 137, 0.14);
+        --d-teal-badge: rgba(24, 163, 137, 0.22);
+        --d-teal-border: rgba(88, 227, 188, 0.35);
+        --d-teal-text: #58e3bc;
+        --d-blue-bg: rgba(57, 121, 232, 0.15);
+        --d-blue-badge: rgba(57, 121, 232, 0.24);
+        --d-blue-border: rgba(96, 165, 250, 0.35);
+        --d-blue-text: #93c5fd;
+        --d-violet-bg: rgba(114, 89, 201, 0.18);
+        --d-violet-badge: rgba(114, 89, 201, 0.26);
+        --d-violet-border: rgba(196, 181, 253, 0.35);
+        --d-violet-text: #c4b5fd;
+        --d-code-bg: #10192c;
+      }
+    }
+  </style>
   <defs>
-    <linearGradient id="apBg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#f8fafd"/>
-      <stop offset="100%" stop-color="#f2f6fc"/>
-    </linearGradient>
-    <linearGradient id="apLine1" x1="292" y1="0" x2="338" y2="0" gradientUnits="userSpaceOnUse">
+    <linearGradient id="apArchLine1" x1="292" y1="0" x2="338" y2="0" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#3979e8"/>
       <stop offset="100%" stop-color="#18a389"/>
     </linearGradient>
-    <linearGradient id="apLine2" x1="582" y1="0" x2="628" y2="0" gradientUnits="userSpaceOnUse">
+    <linearGradient id="apArchLine2" x1="582" y1="0" x2="628" y2="0" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#18a389"/>
       <stop offset="100%" stop-color="#3979e8"/>
     </linearGradient>
-    <filter id="cardShadow" x="-4%" y="-6%" width="108%" height="118%">
-      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#111c33" flood-opacity="0.06"/>
+    <filter id="apArchShadow" x="-4%" y="-6%" width="108%" height="118%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#050a14" flood-opacity="0.10"/>
     </filter>
   </defs>
 
   <!-- Outer rounded container -->
-  <rect x="1" y="1" width="918" height="276" rx="14" fill="url(#apBg)" stroke="#dce4f0" stroke-width="1.2"/>
+  <rect x="1" y="1" width="918" height="276" rx="14" class="d-canvas" stroke-width="1.2"/>
 
   <!-- Optimization Loop (Card 2 back to Card 1) -->
   <path d="M460 76 L460 44 Q460 32 448 32 L172 32 Q160 32 160 44 L160 76"
         fill="none" stroke="#18a389" stroke-width="1.8" stroke-dasharray="5 4"/>
   <g font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
-    <rect x="176" y="20" width="268" height="24" rx="12" fill="#ffffff" stroke="#b6e5da" stroke-width="1.2"/>
-    <text x="310" y="36" text-anchor="middle" font-size="11" font-weight="600" fill="#0f766e">Optimize loop · apply fix &amp; re-record</text>
+    <rect x="176" y="20" width="268" height="24" rx="12" class="d-loop-pill" stroke-width="1.2"/>
+    <text x="310" y="36" text-anchor="middle" font-size="11" font-weight="600" class="d-teal-text">Optimize loop · apply fix &amp; re-record</text>
   </g>
 
   <!-- Horizontal spine connectors (arrowless lines with terminating dots) -->
-  <line x1="292" y1="164" x2="338" y2="164" stroke="url(#apLine1)" stroke-width="2"/>
-  <line x1="582" y1="164" x2="628" y2="164" stroke="url(#apLine2)" stroke-width="2"/>
+  <line x1="292" y1="164" x2="338" y2="164" stroke="url(#apArchLine1)" stroke-width="2"/>
+  <line x1="582" y1="164" x2="628" y2="164" stroke="url(#apArchLine2)" stroke-width="2"/>
 
   <!-- CARD 01: RECORD TRACE -->
-  <g filter="url(#cardShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
-    <rect x="28" y="76" width="264" height="174" rx="11" fill="#ffffff" stroke="#dce4f0" stroke-width="1.2"/>
+  <g filter="url(#apArchShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
+    <rect x="28" y="76" width="264" height="174" rx="11" class="d-card" stroke-width="1.2"/>
     <rect x="28" y="76" width="3.5" height="174" rx="1.75" fill="#3979e8"/>
 
-    <rect x="46" y="92" width="26" height="20" rx="5" fill="#e8f0fe"/>
-    <text x="59" y="106" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#1f6feb">01</text>
-    <text x="80" y="106" font-size="12" font-weight="700" letter-spacing="0.05em" fill="#111c33">RECORD TRACE</text>
+    <rect x="46" y="92" width="26" height="20" rx="5" class="d-blue-badge"/>
+    <text x="59" y="106" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" font-weight="700" class="d-blue-text">01</text>
+    <text x="80" y="106" font-size="12" font-weight="700" letter-spacing="0.05em" class="d-ink">RECORD TRACE</text>
 
     <!-- Perfetto trace pill -->
-    <rect x="46" y="122" width="228" height="32" rx="7" fill="#17243d"/>
+    <rect x="46" y="122" width="228" height="32" rx="7" class="d-visor" stroke-width="1"/>
     <text x="58" y="142" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#58e3bc">.pftrace</text>
     <text x="262" y="142" text-anchor="end" font-size="11" fill="#cbd5e1">Perfetto</text>
 
     <!-- 3 stacked layer chips -->
-    <text x="46" y="174" font-size="11.5" font-weight="600" fill="#111c33">One unified Perfetto timeline</text>
+    <text x="46" y="174" font-size="11.5" font-weight="600" class="d-ink">One unified Perfetto timeline</text>
     <g font-size="10.5" font-weight="600">
-      <rect x="46" y="185" width="76" height="22" rx="5" fill="#eef4ff" stroke="#d5e4fc" stroke-width="1"/>
-      <text x="84" y="200" text-anchor="middle" fill="#1f6feb">Harnesses</text>
+      <rect x="46" y="185" width="76" height="22" rx="5" class="d-blue-box" stroke-width="1"/>
+      <text x="84" y="200" text-anchor="middle" class="d-blue-text">Harnesses</text>
 
-      <rect x="128" y="185" width="54" height="22" rx="5" fill="#ebf9f5" stroke="#c3ebe1" stroke-width="1"/>
-      <text x="155" y="200" text-anchor="middle" fill="#0f766e">OS</text>
+      <rect x="128" y="185" width="54" height="22" rx="5" class="d-teal-box" stroke-width="1"/>
+      <text x="155" y="200" text-anchor="middle" class="d-teal-text">OS</text>
 
-      <rect x="188" y="185" width="86" height="22" rx="5" fill="#f3f0fc" stroke="#ddd5f7" stroke-width="1"/>
-      <text x="231" y="200" text-anchor="middle" fill="#6347b8">SGLang · GPU</text>
+      <rect x="188" y="185" width="86" height="22" rx="5" class="d-violet-box" stroke-width="1"/>
+      <text x="231" y="200" text-anchor="middle" class="d-violet-text">SGLang · GPU</text>
     </g>
-    <text x="46" y="229" font-size="11" fill="#64748b">Pi · Claude Code · Codex · Muse</text>
+    <text x="46" y="229" font-size="11" class="d-muted">Pi · Claude Code · Codex · Muse</text>
   </g>
 
   <!-- CARD 02: AGENT ANALYZES -->
-  <g filter="url(#cardShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
-    <rect x="338" y="76" width="244" height="174" rx="11" fill="#ffffff" stroke="#dce4f0" stroke-width="1.2"/>
+  <g filter="url(#apArchShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
+    <rect x="338" y="76" width="244" height="174" rx="11" class="d-card" stroke-width="1.2"/>
     <rect x="338" y="76" width="3.5" height="174" rx="1.75" fill="#18a389"/>
 
-    <rect x="356" y="92" width="26" height="20" rx="5" fill="#e6f7f3"/>
-    <text x="369" y="106" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#0f766e">02</text>
-    <text x="390" y="106" font-size="12" font-weight="700" letter-spacing="0.05em" fill="#111c33">AGENT ANALYZES</text>
+    <rect x="356" y="92" width="26" height="20" rx="5" class="d-teal-badge"/>
+    <text x="369" y="106" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" font-weight="700" class="d-teal-text">02</text>
+    <text x="390" y="106" font-size="12" font-weight="700" letter-spacing="0.05em" class="d-ink">AGENT ANALYZES</text>
 
-    <text x="356" y="136" font-size="14" font-weight="700" fill="#111c33">Perfetto SQL skill</text>
-    <text x="356" y="156" font-size="11.5" fill="#475569">Queries shared PerfettoSQL</text>
-    <text x="356" y="172" font-size="11.5" fill="#475569">modules to find bottlenecks,</text>
-    <text x="356" y="188" font-size="11.5" fill="#475569">iterate fixes, and build proof.</text>
+    <text x="356" y="136" font-size="14" font-weight="700" class="d-ink">Perfetto SQL skill</text>
+    <text x="356" y="156" font-size="11.5" class="d-sub">Queries shared PerfettoSQL</text>
+    <text x="356" y="172" font-size="11.5" class="d-sub">modules to find bottlenecks,</text>
+    <text x="356" y="188" font-size="11.5" class="d-sub">iterate fixes, and build proof.</text>
 
-    <rect x="356" y="206" width="208" height="26" rx="6" fill="#f1f5fc" stroke="#dce4f0" stroke-width="1"/>
-    <text x="460" y="223" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#1f6feb">dev.agentprof.* · org.pytorch.*</text>
+    <rect x="356" y="206" width="208" height="26" rx="6" class="d-code-box" stroke-width="1"/>
+    <text x="460" y="223" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" font-weight="600" class="d-blue-text">dev.agentprof.* · org.pytorch.*</text>
   </g>
 
   <!-- CARD 03: VERIFY EVIDENCE -->
-  <g filter="url(#cardShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
-    <rect x="628" y="76" width="264" height="174" rx="11" fill="#ffffff" stroke="#dce4f0" stroke-width="1.2"/>
+  <g filter="url(#apArchShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
+    <rect x="628" y="76" width="264" height="174" rx="11" class="d-card" stroke-width="1.2"/>
     <rect x="628" y="76" width="3.5" height="174" rx="1.75" fill="#7259c9"/>
 
-    <rect x="646" y="92" width="26" height="20" rx="5" fill="#f3f0fc"/>
-    <text x="659" y="106" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#6347b8">03</text>
-    <text x="680" y="106" font-size="12" font-weight="700" letter-spacing="0.05em" fill="#111c33">VERIFY EVIDENCE</text>
+    <rect x="646" y="92" width="26" height="20" rx="5" class="d-violet-badge"/>
+    <text x="659" y="106" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" font-weight="700" class="d-violet-text">03</text>
+    <text x="680" y="106" font-size="12" font-weight="700" letter-spacing="0.05em" class="d-ink">VERIFY EVIDENCE</text>
 
     <!-- Primary: Agent verification -->
-    <rect x="646" y="122" width="228" height="50" rx="8" fill="#f0fbf8" stroke="#c3ebe1" stroke-width="1"/>
-    <text x="658" y="141" font-size="12" font-weight="700" fill="#0f766e">Agent Report · verify first</text>
-    <text x="658" y="159" font-size="11" fill="#475569">Structured SQL proof for agents</text>
+    <rect x="646" y="122" width="228" height="50" rx="8" class="d-teal-box" stroke-width="1"/>
+    <text x="658" y="141" font-size="12" font-weight="700" class="d-teal-text">Agent Report · verify first</text>
+    <text x="658" y="159" font-size="11" class="d-sub">Structured SQL proof for agents</text>
 
     <!-- Secondary: Human report & UI -->
-    <rect x="646" y="182" width="228" height="52" rx="8" fill="#f2f6ff" stroke="#d0e0fb" stroke-width="1"/>
-    <text x="658" y="201" font-size="12" font-weight="700" fill="#1f6feb">Human Report (.html) + UI</text>
-    <text x="658" y="219" font-size="11" fill="#475569">Offline widgets · ui.agentprof.dev</text>
+    <rect x="646" y="182" width="228" height="52" rx="8" class="d-blue-box" stroke-width="1"/>
+    <text x="658" y="201" font-size="12" font-weight="700" class="d-blue-text">Human Report (.html) + UI</text>
+    <text x="658" y="219" font-size="11" class="d-sub">Offline widgets · ui.agentprof.dev</text>
   </g>
 
   <!-- Crisp terminating dots -->
   <g>
-    <!-- Optimization loop endpoints -->
     <circle cx="160" cy="76" r="3.5" fill="#18a389"/>
     <circle cx="460" cy="76" r="3.5" fill="#18a389"/>
-    <!-- Spine 1 -> 2 -->
     <circle cx="292" cy="164" r="3.5" fill="#3979e8"/>
     <circle cx="338" cy="164" r="3.5" fill="#18a389"/>
-    <!-- Spine 2 -> 3 -->
     <circle cx="582" cy="164" r="3.5" fill="#18a389"/>
     <circle cx="628" cy="164" r="3.5" fill="#3979e8"/>
   </g>

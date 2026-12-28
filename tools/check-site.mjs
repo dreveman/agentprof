@@ -86,6 +86,14 @@ function main() {
     if (escapedMatches) {
       doubleEscaped.push(`${relFile}: ${[...new Set(escapedMatches)].join(', ')}`);
     }
+
+    // Verify inlined SVGs are not corrupted by markdown emphasis/code passes.
+    for (const svgMatch of html.matchAll(/<svg\b[\s\S]*?<\/svg>/g)) {
+      assert.ok(
+        !/<(?:em|strong|del|code)\b/.test(svgMatch[0]),
+        `Inline SVG in ${relFile} contains unexpected markdown HTML tags`,
+      );
+    }
   }
 
   assert.deepEqual(deadRefs, [], `Broken internal links/assets:\n  ${deadRefs.join('\n  ')}`);
