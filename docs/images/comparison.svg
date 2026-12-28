@@ -1,116 +1,144 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 412" width="600" height="412" role="img" aria-label="Multi-trace comparison diagram: Baseline trace (Claude Code) and Candidate trace (Pi Codemode) merge via Perfetto multi-trace loading into side-by-side baseline comparison bars showing -26% recorded window, -33% model responses, -19% output tokens, and -33% tool calls.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 412" width="600" height="412" class="ap-diagram-svg" role="img" aria-label="Multi-trace comparison diagram: Baseline trace (Claude Code) and Candidate trace (Pi Codemode) merge via Perfetto multi-trace loading into side-by-side baseline comparison bars showing -26% recorded window, -33% model responses, -19% output tokens, and -33% tool calls.">
+  <style>
+    .d-canvas { fill: var(--d-canvas, #f6f9fe); stroke: var(--d-border, #dce4f0); }
+    .d-card { fill: var(--d-card, #ffffff); stroke: var(--d-border, #dce4f0); }
+    .d-visor { fill: var(--d-visor, #17243d); stroke: var(--d-visor-border, transparent); }
+    .d-ink { fill: var(--d-ink, #111c33); }
+    .d-sub { fill: var(--d-sub, #475569); }
+    .d-muted { fill: var(--d-muted, #64748b); }
+    .d-track { fill: var(--d-track, #edf2fa); }
+    .d-divider { stroke: var(--d-divider, #edf2f7); }
+    .d-teal-badge { fill: var(--d-teal-badge, #e6f7f3); }
+    .d-teal-text { fill: var(--d-teal-text, #0f766e); }
+    .d-blue-badge { fill: var(--d-blue-badge, #e8f0fe); }
+    .d-blue-text { fill: var(--d-blue-text, #1f6feb); }
+    @media (prefers-color-scheme: dark) {
+      svg:not([data-inline]) {
+        --d-canvas: #0f172a;
+        --d-card: #162138;
+        --d-border: #263759;
+        --d-visor: #0a101e;
+        --d-visor-border: #263759;
+        --d-ink: #f1f5f9;
+        --d-sub: #b6c5dc;
+        --d-muted: #8295b3;
+        --d-track: #1f2e4d;
+        --d-divider: #223352;
+        --d-teal-badge: rgba(24, 163, 137, 0.22);
+        --d-teal-text: #58e3bc;
+        --d-blue-badge: rgba(57, 121, 232, 0.24);
+        --d-blue-text: #93c5fd;
+      }
+    }
+  </style>
   <defs>
-    <linearGradient id="cmpBg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#f8fafd"/>
-      <stop offset="100%" stop-color="#f2f6fc"/>
-    </linearGradient>
-    <filter id="cmpShadow" x="-4%" y="-6%" width="108%" height="118%">
-      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#111c33" flood-opacity="0.06"/>
+    <filter id="apCmpShadow" x="-4%" y="-6%" width="108%" height="118%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#050a14" flood-opacity="0.10"/>
     </filter>
   </defs>
 
   <!-- Outer frame -->
-  <rect x="1" y="1" width="598" height="410" rx="14" fill="url(#cmpBg)" stroke="#dce4f0" stroke-width="1.2"/>
+  <rect x="1" y="1" width="598" height="410" rx="14" class="d-canvas" stroke-width="1.2"/>
 
   <!-- Top connector curves (Baseline + Candidate -> Comparison Card) -->
   <path d="M156 96 C156 122, 260 116, 260 140" fill="none" stroke="#18a389" stroke-width="2"/>
   <path d="M444 96 C444 122, 340 116, 340 140" fill="none" stroke="#3979e8" stroke-width="2"/>
 
   <!-- TOP LEFT: Baseline trace -->
-  <g filter="url(#cmpShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
-    <rect x="24" y="22" width="264" height="74" rx="10" fill="#ffffff" stroke="#dce4f0" stroke-width="1.2"/>
+  <g filter="url(#apCmpShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
+    <rect x="24" y="22" width="264" height="74" rx="10" class="d-card" stroke-width="1.2"/>
     <rect x="24" y="22" width="3.5" height="74" rx="1.75" fill="#18a389"/>
-    <rect x="40" y="34" width="66" height="18" rx="5" fill="#e6f7f3"/>
-    <text x="73" y="47" text-anchor="middle" font-size="10" font-weight="700" fill="#0f766e">BASELINE</text>
-    <text x="274" y="47" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" fill="#64748b">claude.pftrace</text>
-    <text x="40" y="69" font-size="13" font-weight="700" fill="#111c33">Claude Code</text>
-    <text x="40" y="84" font-size="11" fill="#64748b">Anthropic Haiku 4.5 · thinking off</text>
+    <rect x="40" y="34" width="66" height="18" rx="5" class="d-teal-badge"/>
+    <text x="73" y="47" text-anchor="middle" font-size="10" font-weight="700" class="d-teal-text">BASELINE</text>
+    <text x="274" y="47" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" class="d-muted">claude.pftrace</text>
+    <text x="40" y="69" font-size="13" font-weight="700" class="d-ink">Claude Code</text>
+    <text x="40" y="84" font-size="11" class="d-muted">Anthropic Haiku 4.5 · thinking off</text>
   </g>
 
   <!-- TOP RIGHT: Candidate trace -->
-  <g filter="url(#cmpShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
-    <rect x="312" y="22" width="264" height="74" rx="10" fill="#ffffff" stroke="#dce4f0" stroke-width="1.2"/>
+  <g filter="url(#apCmpShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
+    <rect x="312" y="22" width="264" height="74" rx="10" class="d-card" stroke-width="1.2"/>
     <rect x="312" y="22" width="3.5" height="74" rx="1.75" fill="#3979e8"/>
-    <rect x="328" y="34" width="76" height="18" rx="5" fill="#e8f0fe"/>
-    <text x="366" y="47" text-anchor="middle" font-size="10" font-weight="700" fill="#1f6feb">CANDIDATE</text>
-    <text x="562" y="47" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" fill="#64748b">pi.pftrace</text>
-    <text x="328" y="69" font-size="13" font-weight="700" fill="#111c33">Pi (codemode)</text>
-    <text x="328" y="84" font-size="11" fill="#64748b">Anthropic Haiku 4.5 · thinking off</text>
+    <rect x="328" y="34" width="76" height="18" rx="5" class="d-blue-badge"/>
+    <text x="366" y="47" text-anchor="middle" font-size="10" font-weight="700" class="d-blue-text">CANDIDATE</text>
+    <text x="562" y="47" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" class="d-muted">pi.pftrace</text>
+    <text x="328" y="69" font-size="13" font-weight="700" class="d-ink">Pi (codemode)</text>
+    <text x="328" y="84" font-size="11" class="d-muted">Anthropic Haiku 4.5 · thinking off</text>
   </g>
 
   <!-- Center pill on merge -->
   <g font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
-    <rect x="218" y="106" width="164" height="22" rx="11" fill="#17243d"/>
+    <rect x="218" y="106" width="164" height="22" rx="11" class="d-visor" stroke-width="1"/>
     <text x="300" y="121" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="10" font-weight="600" fill="#58e3bc">Multi-trace baseline</text>
   </g>
 
   <!-- MAIN COMPARISON CARD -->
-  <g filter="url(#cmpShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
-    <rect x="24" y="140" width="552" height="248" rx="12" fill="#ffffff" stroke="#dce4f0" stroke-width="1.2"/>
+  <g filter="url(#apCmpShadow)" font-family="Inter, Roboto, system-ui, -apple-system, sans-serif">
+    <rect x="24" y="140" width="552" height="248" rx="12" class="d-card" stroke-width="1.2"/>
 
     <!-- Card header + legend -->
-    <text x="44" y="166" font-size="13.5" font-weight="700" fill="#111c33">Session comparison vs. pinned baseline</text>
-    <g font-size="11" fill="#475569">
+    <text x="44" y="166" font-size="13.5" font-weight="700" class="d-ink">Session comparison vs. pinned baseline</text>
+    <g font-size="11" class="d-sub">
       <rect x="378" y="156" width="10" height="10" rx="2.5" fill="#18a389"/>
       <text x="394" y="165">Baseline</text>
       <rect x="458" y="156" width="10" height="10" rx="2.5" fill="#3979e8"/>
       <text x="474" y="165">Candidate</text>
     </g>
-    <line x1="44" y1="178" x2="556" y2="178" stroke="#e9eff7" stroke-width="1"/>
+    <line x1="44" y1="178" x2="556" y2="178" class="d-divider" stroke-width="1"/>
 
     <!-- Row 1: Recorded window -->
-    <text x="44" y="203" font-size="12" font-weight="600" fill="#111c33">Recorded window</text>
-    <rect x="172" y="191" width="236" height="8" rx="4" fill="#edf2fa"/>
-    <rect x="172" y="191" width="236" height="8" rx="4" fill="#18a389" opacity="0.82"/>
-    <rect x="172" y="203" width="236" height="8" rx="4" fill="#edf2fa"/>
+    <text x="44" y="203" font-size="12" font-weight="600" class="d-ink">Recorded window</text>
+    <rect x="172" y="191" width="236" height="8" rx="4" class="d-track"/>
+    <rect x="172" y="191" width="236" height="8" rx="4" fill="#18a389" opacity="0.85"/>
+    <rect x="172" y="203" width="236" height="8" rx="4" class="d-track"/>
     <rect x="172" y="203" width="174" height="8" rx="4" fill="#3979e8"/>
-    <text x="488" y="199" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" fill="#64748b">22.2 s</text>
-    <text x="488" y="213" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#111c33">16.4 s</text>
-    <rect x="502" y="194" width="54" height="20" rx="10" fill="#e6f7f3"/>
-    <text x="529" y="208" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" fill="#0f766e">-26%</text>
+    <text x="488" y="199" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">22.2 s</text>
+    <text x="488" y="213" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">16.4 s</text>
+    <rect x="502" y="194" width="54" height="20" rx="10" class="d-teal-badge"/>
+    <text x="529" y="208" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-26%</text>
 
-    <line x1="44" y1="226" x2="556" y2="226" stroke="#f1f5f9" stroke-width="1"/>
+    <line x1="44" y1="226" x2="556" y2="226" class="d-divider" stroke-width="1"/>
 
     <!-- Row 2: Model responses -->
-    <text x="44" y="250" font-size="12" font-weight="600" fill="#111c33">Model responses</text>
-    <rect x="172" y="238" width="236" height="8" rx="4" fill="#edf2fa"/>
-    <rect x="172" y="238" width="236" height="8" rx="4" fill="#18a389" opacity="0.82"/>
-    <rect x="172" y="250" width="236" height="8" rx="4" fill="#edf2fa"/>
+    <text x="44" y="250" font-size="12" font-weight="600" class="d-ink">Model responses</text>
+    <rect x="172" y="238" width="236" height="8" rx="4" class="d-track"/>
+    <rect x="172" y="238" width="236" height="8" rx="4" fill="#18a389" opacity="0.85"/>
+    <rect x="172" y="250" width="236" height="8" rx="4" class="d-track"/>
     <rect x="172" y="250" width="157" height="8" rx="4" fill="#3979e8"/>
-    <text x="488" y="246" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" fill="#64748b">9</text>
-    <text x="488" y="260" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#111c33">6</text>
-    <rect x="502" y="241" width="54" height="20" rx="10" fill="#e6f7f3"/>
-    <text x="529" y="255" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" fill="#0f766e">-33%</text>
+    <text x="488" y="246" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">9</text>
+    <text x="488" y="260" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">6</text>
+    <rect x="502" y="241" width="54" height="20" rx="10" class="d-teal-badge"/>
+    <text x="529" y="255" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-33%</text>
 
-    <line x1="44" y1="273" x2="556" y2="273" stroke="#f1f5f9" stroke-width="1"/>
+    <line x1="44" y1="273" x2="556" y2="273" class="d-divider" stroke-width="1"/>
 
     <!-- Row 3: Output tokens -->
-    <text x="44" y="297" font-size="12" font-weight="600" fill="#111c33">Output tokens</text>
-    <rect x="172" y="285" width="236" height="8" rx="4" fill="#edf2fa"/>
-    <rect x="172" y="285" width="236" height="8" rx="4" fill="#18a389" opacity="0.82"/>
-    <rect x="172" y="297" width="236" height="8" rx="4" fill="#edf2fa"/>
+    <text x="44" y="297" font-size="12" font-weight="600" class="d-ink">Output tokens</text>
+    <rect x="172" y="285" width="236" height="8" rx="4" class="d-track"/>
+    <rect x="172" y="285" width="236" height="8" rx="4" fill="#18a389" opacity="0.85"/>
+    <rect x="172" y="297" width="236" height="8" rx="4" class="d-track"/>
     <rect x="172" y="297" width="191" height="8" rx="4" fill="#3979e8"/>
-    <text x="488" y="293" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" fill="#64748b">2,023</text>
-    <text x="488" y="307" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#111c33">1,637</text>
-    <rect x="502" y="288" width="54" height="20" rx="10" fill="#e6f7f3"/>
-    <text x="529" y="302" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" fill="#0f766e">-19%</text>
+    <text x="488" y="293" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">2,023</text>
+    <text x="488" y="307" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">1,637</text>
+    <rect x="502" y="288" width="54" height="20" rx="10" class="d-teal-badge"/>
+    <text x="529" y="302" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-19%</text>
 
-    <line x1="44" y1="320" x2="556" y2="320" stroke="#f1f5f9" stroke-width="1"/>
+    <line x1="44" y1="320" x2="556" y2="320" class="d-divider" stroke-width="1"/>
 
     <!-- Row 4: Tool calls -->
-    <text x="44" y="344" font-size="12" font-weight="600" fill="#111c33">Tool calls</text>
-    <rect x="172" y="332" width="236" height="8" rx="4" fill="#edf2fa"/>
-    <rect x="172" y="332" width="236" height="8" rx="4" fill="#18a389" opacity="0.82"/>
-    <rect x="172" y="344" width="236" height="8" rx="4" fill="#edf2fa"/>
+    <text x="44" y="344" font-size="12" font-weight="600" class="d-ink">Tool calls</text>
+    <rect x="172" y="332" width="236" height="8" rx="4" class="d-track"/>
+    <rect x="172" y="332" width="236" height="8" rx="4" fill="#18a389" opacity="0.85"/>
+    <rect x="172" y="344" width="236" height="8" rx="4" class="d-track"/>
     <rect x="172" y="344" width="157" height="8" rx="4" fill="#3979e8"/>
-    <text x="488" y="340" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" fill="#64748b">9</text>
-    <text x="488" y="354" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#111c33">6</text>
-    <rect x="502" y="335" width="54" height="20" rx="10" fill="#e6f7f3"/>
-    <text x="529" y="349" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" fill="#0f766e">-33%</text>
+    <text x="488" y="340" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">9</text>
+    <text x="488" y="354" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">6</text>
+    <rect x="502" y="335" width="54" height="20" rx="10" class="d-teal-badge"/>
+    <text x="529" y="349" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-33%</text>
 
     <!-- Footer note -->
-    <text x="44" y="376" font-size="10.5" fill="#64748b">Same task &amp; model (bounded coding example) · Compare harnesses, models, or before/after optimizations</text>
+    <text x="44" y="376" font-size="10.5" class="d-muted">Same task &amp; model (bounded coding example) · Compare harnesses, models, or before/after optimizations</text>
   </g>
 
   <!-- Crisp terminating dots -->

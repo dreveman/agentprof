@@ -138,8 +138,15 @@ function renderInline(raw, ctx) {
   // Images: ![alt](src)
   text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, (_, alt, src, title) => {
     const resolved = ctx.resolveImage ? ctx.resolveImage(src) : src;
+    if (resolved && typeof resolved === 'object' && resolved.inlineSvg) {
+      const id = safeTags.length;
+      safeTags.push(resolved.inlineSvg);
+      return `<figure class="md-figure md-figure--svg">\u0000TAG${id}\u0000${alt ? `<figcaption>${alt}</figcaption>` : ''}</figure>`;
+    }
     const titleAttr = title ? ` title="${title}"` : '';
-    return `<figure class="md-figure"><img src="${escapeHtml(resolved)}" alt="${alt}"${titleAttr} loading="lazy">${alt ? `<figcaption>${alt}</figcaption>` : ''}</figure>`;
+    const id = safeTags.length;
+    safeTags.push(`<img src="${escapeHtml(resolved)}" alt="${alt}"${titleAttr} loading="lazy">`);
+    return `<figure class="md-figure">\u0000TAG${id}\u0000${alt ? `<figcaption>${alt}</figcaption>` : ''}</figure>`;
   });
 
   // Links: [text](href)
@@ -436,7 +443,7 @@ export function renderMarkdown(source, options = {}) {
     const paraText = paraLines.join(' ');
     const renderedPara = renderInline(paraText, ctx);
     // Standalone image figure shouldn't be wrapped in <p>
-    if (renderedPara.startsWith('<figure class="md-figure">') && renderedPara.endsWith('</figure>')) {
+    if (/^<figure class="md-figure\b/.test(renderedPara) && renderedPara.endsWith('</figure>')) {
       html.push(renderedPara);
     } else if (/^(NOTE|TIP|WARNING):\s*/.test(paraText)) {
       const kind = paraText.match(/^(NOTE|TIP|WARNING):/)[1].toLowerCase();

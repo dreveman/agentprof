@@ -401,7 +401,7 @@ ${renderHeader({ section: 'home', brand })}
       </div>
 
       <figure class="workflow-band__figure">
-        <img src="/assets/images/architecture.svg" alt="Agent-first profiling loop: record one Perfetto trace across harnesses, OS, and GPU; coding agent analyzes and optimizes via PerfettoSQL; verify paired agent and human evidence reports or drill into ui.agentprof.dev">
+        ${brand.diagrams.architecture}
       </figure>
 
       <div class="agent-first-grid">
@@ -563,7 +563,7 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
     <section class="home-section" id="comparison">
       <div class="home-section__visual">
         <div class="comparison-frame">
-          <img src="/assets/images/comparison.svg" alt="Multi-trace baseline comparison between Claude Code and Pi Codemode showing -26% recorded window, -33% responses, -19% output tokens, and -33% tool calls">
+          ${brand.diagrams.comparison}
         </div>
       </div>
 
