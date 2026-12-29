@@ -44,7 +44,6 @@ import * as overviewData from './overview_data';
 import {
   buildCudaGraphs,
   summarizeSteps,
-  aggregateTensorInputs,
   type CudaGraphNode,
   type CudaGraphSummary,
   type StepMarker,
@@ -422,40 +421,6 @@ test('acceleration summary uses recorded runtime and device identity rather than
   expect(root.textContent).toContain('HIP graphs');
   expect(root.textContent).toContain('1 graph ·');
   expect(root.textContent).not.toContain('CUDA');
-});
-
-test('tensor inputs preserve shape, dtype, strides, and call signatures', () => {
-  const fields = [1, 2].flatMap((id) => [
-    {
-      id,
-      name: 'aten::mm',
-      key: 'kineto.inputs[0].dtype',
-      value: 'SCALAR_TYPE_FLOAT',
-    },
-    {id, name: 'aten::mm', key: 'kineto.inputs[0].dims[0]', value: '512'},
-    {id, name: 'aten::mm', key: 'kineto.inputs[0].dims[1]', value: '512'},
-    {id, name: 'aten::mm', key: 'kineto.inputs[0].strides[0]', value: '512'},
-    {id, name: 'aten::mm', key: 'kineto.inputs[0].strides[1]', value: '1'},
-  ]);
-  expect(aggregateTensorInputs(fields)).toEqual([
-    {
-      operator: 'aten::mm',
-      input: '0',
-      dtype: 'FLOAT',
-      dims: ['512', '512'],
-      strides: ['512', '1'],
-      count: 2,
-    },
-  ]);
-  const longShape = aggregateTensorInputs([
-    {
-      id: 1,
-      name: 'aten::view',
-      key: 'kineto.inputs[0].dims[0]',
-      value: '9007199254740993',
-    },
-  ]);
-  expect(longShape[0]!.dims?.[0]).toBe('9007199254740993');
 });
 
 test('recorded functions and operators expand to show their sample call timeline and launched kernels', async () => {
@@ -1148,26 +1113,11 @@ test('detail tabs show top 10 items by default with a button to show all', async
 });
 
 test('missing tensor shape metadata is distinct from an explicitly recorded scalar shape', () => {
-  const inputs = aggregateTensorInputs([
-    {
-      id: 1,
-      name: 'dtype only',
-      key: 'kineto.inputs[0].dtype',
-      value: 'SCALAR_TYPE_FLOAT',
-    },
-    {
-      id: 2,
-      name: 'scalar',
-      key: 'kineto.inputs[0].dtype',
-      value: 'SCALAR_TYPE_FLOAT',
-    },
-    {id: 2, name: 'scalar', key: 'kineto.inputs[0].dims', value: '[]'},
-    {id: 2, name: 'scalar', key: 'kineto.inputs[0].strides', value: '[]'},
-  ]);
-  expect(
-    inputs.find((input) => input.operator === 'dtype only')?.dims,
-  ).toBeNull();
-  expect(inputs.find((input) => input.operator === 'scalar')?.dims).toEqual([]);
+  const recorded = {input: '0', dtype: 'FLOAT', count: 1};
+  const inputs = [
+    {...recorded, operator: 'dtype only', dims: null, strides: null},
+    {...recorded, operator: 'scalar', dims: [], strides: []},
+  ];
   m.render(root, m(TensorInputTable, {inputs}));
   const rows = [...root.querySelectorAll('tbody tr')];
   expect(

@@ -670,6 +670,36 @@ class PyTorchWorkflowSqlTest(unittest.TestCase):
         )
         self.assertIn("PYTORCH_SQL_OK", out, out[-1000:])
 
+    def test_tensor_shapes_group_the_inputs_of_calls(self):
+        fixture = ROOT / "artifacts/examples/pytorch-synthetic.pftrace"
+        if not fixture.is_file():
+            self.skipTest("run npm run trace:fixture to build pytorch-synthetic.pftrace")
+        # Calls 1 and 2 have the same inputs, in another order. Call 3 has a scalar,
+        # call 4 only a type, and call 5 a list of tensors.
+        out = self.query("""
+            INCLUDE PERFETTO MODULE org.pytorch.spans;
+            CREATE TEMP TABLE _org_pytorch_cpu_slices AS
+            SELECT 1 AS span_id, column1 AS id, 'cpu_op' AS category, column2 AS name, column1 AS arg_set_id
+            FROM (VALUES (1, 'mm'), (2, 'mm'), (3, 'mm'), (4, NULL), (5, 'cat'));
+            CREATE TEMP TABLE args AS
+            SELECT column1 AS arg_set_id, 'kineto.inputs[' || column2 AS key, column3 AS display_value, 'string' AS value_type
+            FROM (VALUES
+              (1, '10].dtype', 'SCALAR_TYPE_FLOAT'), (1, '10].dims[0]', '9007199254740993'), (1, '10].dims[1]', '5'),
+              (1, '10].strides[0]', '5'), (1, '10].strides[1]', '1'), (1, '10].present', 'true'),
+              (2, '10].dims[1]', '5'), (2, '10].dims[0]', '9007199254740993'), (2, '10].strides[1]', '1'),
+              (2, '10].strides[0]', '5'), (2, '10].dtype', 'SCALAR_TYPE_FLOAT'), (2, '1].scalar_value.int_value', '7'),
+              (3, '10].dtype', 'SCALAR_TYPE_FLOAT'), (3, '10].dims', '[]'), (3, '10].strides', '[]'),
+              (4, '0].dtype', 'SCALAR_TYPE_INT'),
+              (5, '0].tensor_list.tensors[11].dims[0]', '3'));
+            INCLUDE PERFETTO MODULE org.pytorch.tensor_shapes;
+            SELECT group_concat(line, ' ; ') AS result FROM (
+              SELECT concat_ws(' ', operator, input, ifnull(tensor, '-'), ifnull(dtype, '-'),
+                replace(ifnull(dims, '-'), '"', ''), replace(ifnull(strides, '-'), '"', ''), calls) AS line
+              FROM org_pytorch_tensor_shapes ORDER BY calls DESC, operator, input);
+        """, trace=fixture)
+        self.assertIn("mm 10 - FLOAT [9007199254740993,5] [5,1] 2 ; Unnamed operator 0 - INT - - 1 ; "
+                      "cat 0 11 - [3] - 1 ; mm 10 - FLOAT [] [] 1", out, out[-1000:])
+
     def test_rank_summary_splits_kernel_time(self):
         fixture = ROOT / "artifacts/examples/pytorch-synthetic.pftrace"
         if not fixture.is_file():
