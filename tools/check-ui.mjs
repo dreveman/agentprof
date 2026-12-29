@@ -1159,7 +1159,8 @@ try {
     await page.locator('#agentprof-profile').click();
     await openPopup().getByRole('menuitemradio', {name: profilePattern}).click();
     await page.locator('.ap-context-chart polygon').first().waitFor();
-    assert.ok(await page.locator('.ap-context-category').count() > 0, 'Every harness exposes measured composition');
+    // Every harness exposes measured composition. The new profile may still load.
+    await page.locator('.ap-context-category').first().waitFor();
     const selectedLabel = await page.getByLabel('Context session', {exact: true})
       .evaluate(el => el.selectedOptions[0]?.textContent?.trim() ?? '');
     assert.ok(selectedLabel.length > 0, 'Context session selector keeps an active option after profile switch');

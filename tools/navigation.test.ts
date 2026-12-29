@@ -180,6 +180,22 @@ test('restored layout survives temporary bare initial-route redraws before openi
   expect(isOverviewCollapsed()).toBe(false);
 });
 
+test('restored layout survives the initial route after the timeline was shown', () => {
+  const {trace, setRoute} = fakeTrace({engineId: 'reloaded-3', page: '/viewer', subpage: ''});
+  const state = traceState(trace);
+  state.write('agentprof.layout.route', '/agentprof/context');
+  restoreLayout(trace);
+
+  // The saved page is shown while the trace loads. Perfetto then goes to its
+  // initial page, and back once loading ends. A slow browser redraws in between.
+  for (const page of ['/viewer', '/agentprof', '/agentprof', '/agentprof', '/viewer']) {
+    setRoute(page, '');
+    expect(overviewSubpage(trace, '')).toBe('/context');
+    saveLayout(trace);
+    expect(state.read('agentprof.layout.route')).toBe('/agentprof/context');
+  }
+});
+
 test('explicit navigation or subpage clears pending restored route so bare /agentprof resets to Summary', () => {
   const {trace, setRoute} = fakeTrace({engineId: 'reloaded-2', page: '/agentprof', subpage: ''});
   traceState(trace).write('agentprof.layout.route', '/agentprof/context');

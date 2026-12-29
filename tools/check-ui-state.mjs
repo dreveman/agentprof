@@ -5,6 +5,7 @@ import {spawn} from 'node:child_process';
 import {mkdir, readdir, readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import assert from 'node:assert/strict';
+import {runParallel} from './run-parallel.mjs';
 
 const require = createRequire(resolve('third_party/src/perfetto/ui/package.json'));
 const {chromium} = require('@playwright/test');
@@ -19,6 +20,8 @@ try {
   }
   browser = await chromium.launch({headless: true});
   const errors = [];
+  // They run side by side at the end.
+  const checks = {};
   await mkdir('artifacts/screenshots', {recursive: true});
   const save = page => page.evaluate(() => window.app.commands.runCommand('dev.agentprof.SaveUiState', false));
   const open = (page, text) => page.evaluate(text => window.app.commands.runCommand('dev.agentprof.OpenUiState', text), text);
@@ -29,7 +32,7 @@ try {
   };
 
   // Save the state of the UI, and open it in a browser that hasn't seen the trace.
-  {
+  checks['saving and opening a file'] = async () => {
     const openExample = async route => {
       const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
       const statePage = await context.newPage();
@@ -136,11 +139,11 @@ try {
       return row !== undefined && row.height > 0 && row.top >= 0 && row.bottom <= window.innerHeight;
     });
     await again.context().close();
-  }
+  };
 
   // Links to the bundled UI states restore all of them. If a state differs after
   // a change to an example or to Perfetto, record it again with trace:states.
-  {
+  checks['links to the saved states of examples'] = async () => {
     const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
     const linked = await context.newPage();
     linked.setDefaultTimeout(120_000);
@@ -184,7 +187,7 @@ try {
     await linked.getByText('no saved UI state called “missing”').waitFor();
     assert.equal(await linked.evaluate(() => window.app.trace.traceInfo.traceTitle), 'glimmer-all-traces');
     await context.close();
-  }
+  };
 
   // What a user sets up on the overview pages looks the same after opening the
   // state in a new browser. Comparing the pages, not the files, shows that views
@@ -240,7 +243,10 @@ try {
     };
   });
   // With tabs, compares all of them, and not only the one that is open.
-  const roundTrip = async (name, link, setUp, tabs = []) => {
+  const roundTrip = (name, link, setUp, tabs = []) => {
+    checks[name] = () => checkRoundTrip(name, link, setUp, tabs);
+  };
+  const checkRoundTrip = async (name, link, setUp, tabs) => {
     const seenOnTabs = async page => {
       const seen = [await seenOn(page)];
       for (const title of tabs) {
@@ -250,7 +256,6 @@ try {
       }
       return seen;
     };
-    const started = performance.now();
     const page = await openPage(link);
     const start = await seenOn(page);
     await setUp(page);
@@ -269,7 +274,7 @@ try {
     assert.ok(await other.evaluate(() => window.loadScreens) - loaded <= 1, `${name} loads once`);
     assert.equal(withoutScroll(await save(other)), withoutScroll(saved), name);
     await other.context().close();
-    console.log(`  ${name}: ${saved.length} bytes, ${Math.round((performance.now() - started) / 1000)} s`);
+    return `${saved.length} bytes`;
   };
   const button = (page, name) => page.getByRole('button', {name}).first();
   const tab = (page, name) => page.locator('.pf-tab-strip__tab-title').getByText(name, {exact: true}).first().click();
@@ -304,23 +309,23 @@ try {
     await settle(page);
     await page.locator('.ap-baseline-bar__modes').getByRole('button', {name: '%', exact: true}).click();
   };
-  await roundTrip('comparing two profiles next to the timeline', '#!/agentprof/tools?agentprof_example=comparison', async page => {
+  roundTrip('comparing two profiles next to the timeline', '#!/agentprof/tools?agentprof_example=comparison', async page => {
     await compareProfiles(page);
     await button(page, 'Open timeline').click();
   });
-  await roundTrip('a collapsed overview', '#!/agentprof/context?agentprof_example=claude', page =>
+  roundTrip('a collapsed overview', '#!/agentprof/context?agentprof_example=claude', page =>
     button(page, 'Collapse overview').click());
-  await roundTrip('the steps of one response', '#!/agentprof/turns?agentprof_example=glimmer', async page => {
+  roundTrip('the steps of one response', '#!/agentprof/turns?agentprof_example=glimmer', async page => {
     await page.locator('.ap-disclosure-toggle').first().click();
     await page.getByText('Model response', {exact: true}).first().click();
     await page.getByRole('button', {name: /Explore inference for this response/}).first().click();
   });
-  await roundTrip('a PyTorch Profiler tab next to the timeline', '#!/pytorch?agentprof_example=sglang', async page => {
+  roundTrip('a PyTorch Profiler tab next to the timeline', '#!/pytorch?agentprof_example=sglang', async page => {
     await tab(page, 'Operators');
     await button(page, 'Open timeline').click();
   });
 
-  await roundTrip('an open turn on the second page', 'artifacts/examples/many-turns.pftrace', async page => {
+  roundTrip('an open turn on the second page', 'artifacts/examples/many-turns.pftrace', async page => {
     await tab(page, 'Turns');
     await button(page, 'Load more turns').click();
     await page.locator('.ap-turn').nth(200).waitFor();
@@ -339,7 +344,7 @@ try {
     ['comparison', ['Turns', 'Tools', 'Context', 'Sessions', 'Summary']],
     ['claude', ['Tools', 'System']],
   ]) {
-    await roundTrip(`open and sorted rows on all tabs of ${example}`, `#!/agentprof?agentprof_example=${example}`, everyTab(tabs, 100), tabs);
+    roundTrip(`open and sorted rows on all tabs of ${example}`, `#!/agentprof?agentprof_example=${example}`, everyTab(tabs, 100), tabs);
   }
 
   for (const [name, start, tabs] of [
@@ -348,9 +353,9 @@ try {
     ['four ranks', 'artifacts/examples/four-ranks.pftrace',
       ['Workload', 'Ranks', 'Functions', 'Operators', 'Tensors', 'Steps', 'Memory', 'Accelerator', 'Summary']],
   ]) {
-    await roundTrip(`open and sorted rows on all tabs of ${name}`, start, everyTab(tabs, 40), tabs);
+    roundTrip(`open and sorted rows on all tabs of ${name}`, start, everyTab(tabs, 40), tabs);
   }
-  await roundTrip('a zoomed and filtered CUDA graph', '#!/pytorch/accelerator?agentprof_example=sglang', async page => {
+  roundTrip('a zoomed and filtered CUDA graph', '#!/pytorch/accelerator?agentprof_example=sglang', async page => {
     await page.getByRole('button', {name: /CUDA graphs/}).first().click();
     await page.locator('.pf-pytorch-session-row button[aria-expanded]').first().click();
     await page.getByRole('button', {name: /Replay instances/}).first().click();
@@ -364,7 +369,7 @@ try {
   });
 
   // Scrolling, a tab that the assistant made, and reloading.
-  {
+  checks['scrolling, assistant tabs and reloading'] = async () => {
     const scrolled = page => page.evaluate(() => {
       const top = row => {
         let view = row?.parentElement;
@@ -462,11 +467,10 @@ try {
     sameScroll(await save(page), text, 'After reloading');
     assert.ok(await page.evaluate(() => window.loadScreens) <= 1, 'Reloading loads once');
     await page.context().close();
-    console.log('  scrolling, assistant tabs and reloading');
-  }
+  };
 
   // The front page links to moments in the examples.
-  {
+  checks['front page links'] = async () => {
     const page = await (await browser.newContext({viewport: {width: 1440, height: 1000}})).newPage();
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('http://127.0.0.1:10000/');
@@ -489,9 +493,9 @@ try {
     await page.getByRole('button', {name: 'More options'}).click();
     await page.getByRole('button', {name: 'Save UI state'}).waitFor();
     await page.context().close();
-    console.log('  front page links');
-  }
+  };
 
+  await runParallel(checks);
   assert.deepEqual(errors, []);
   console.log('PASS browser: UI state files');
 } finally {

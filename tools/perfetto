@@ -3,6 +3,7 @@
 """Manage the pinned upstream Perfetto checkout without discarding local work."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -181,6 +183,34 @@ def setup():
     print(f"Perfetto ready: {CHECKOUT}")
 
 
+def check_in_browser(existing_server):
+    """Runs the browser checks side by side, two at a time with 4 processors."""
+    server = None if existing_server else subprocess.Popen(
+        [sys.executable, "-m", "http.server", "10000", "--bind", "127.0.0.1", "--directory", str(OUT / "ui/dist")],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def check(script):
+        started = time.monotonic()
+        result = subprocess.run(["node", str(ROOT / "tools" / script), "--existing-server"], cwd=ROOT,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        print(f"== {script}: {time.monotonic() - started:.0f} s\n{result.stdout}", end="", flush=True)
+        return result.returncode
+
+    try:
+        time.sleep(1)
+        if server is not None and server.poll() is not None:
+            sys.exit("The test server failed; check whether port 10000 is occupied.")
+        # The longest first, so that nothing long is left for the end.
+        with ThreadPoolExecutor(max_workers=max(1, min(6, (os.cpu_count() or 1) // 2))) as pool:
+            codes = list(pool.map(check, ("check-ui-state.mjs", "check-ui.mjs", "check-report-links.mjs",
+                                          "check-report.mjs", "check-drive.mjs", "check-turns-ui.mjs")))
+    finally:
+        if server is not None:
+            server.terminate()
+    if any(codes):
+        sys.exit("A browser check failed.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["setup", "capture", "wasm-cache-key", "build-ui", "build-tracebox", "build-report", "dev-server", "check-ui", "test-ui", "check-skills-format", "smoke-ui"])
@@ -219,17 +249,7 @@ def main():
                 os.environ["PLAYWRIGHT_HOST_PLATFORM_OVERRIDE"] = f"ubuntu24.04-{arch}"
         run("ui/node_modules/.bin/playwright", "install", "chromium")
         run("ui/node", ROOT / "tools/build-report.mjs")
-        run("node", ROOT / "tools/check-report.mjs", cwd=ROOT)
-        run("node", ROOT / "tools/check-turns-ui.mjs",
-            *(["--existing-server"] if args.existing_server else []), cwd=ROOT)
-        run("node", ROOT / "tools/check-ui.mjs",
-            *(["--existing-server"] if args.existing_server else []), cwd=ROOT)
-        run("node", ROOT / "tools/check-ui-state.mjs",
-            *(["--existing-server"] if args.existing_server else []), cwd=ROOT)
-        run("node", ROOT / "tools/check-drive.mjs",
-            *(["--existing-server"] if args.existing_server else []), cwd=ROOT)
-        run("node", ROOT / "tools/check-report-links.mjs",
-            *(["--existing-server"] if args.existing_server else []), cwd=ROOT)
+        check_in_browser(args.existing_server)
         return
     if args.command == "build-tracebox":
         if platform.system() != "Linux":
