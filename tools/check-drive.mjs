@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
+import {encode} from '../third_party/overlays/perfetto/ui/src/agentprof_report/codec.ts';
 import {FakeGoogle} from './fake-google.mjs';
 
 const require = createRequire(resolve('third_party/src/perfetto/ui/package.json'));
@@ -467,6 +468,94 @@ try {
       await context.close();
     }
     console.log('  links from a report');
+  }
+
+  // Evidence reports in Drive open directly in the UI using trusted element renderers (no untrusted script execution).
+  {
+    const google = new FakeGoogle();
+    const traceId = google.add({name: 'coding.pftrace', data: TRACE, owner: 'ann@example.com', permissions: [ANYONE]});
+    const traceUrl = linkTo([traceId]);
+    const reportData = encode({
+      items: {
+        e1: {
+          name: 'value',
+          request: {params: {digits: '1', unit: ' s'}, body: 'SELECT 42.5'},
+          data: 42.5,
+        },
+      },
+      tables: new Map(),
+      links: {
+        ui: URL_ROOT,
+        recording: {id: 'coding', file: 'coding.pftrace', drive: new URL(traceUrl).search},
+        events: '',
+      },
+    });
+    const reportHtml = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:">
+<script type="text/markdown" id="agent-report"># Drive report summary</script>
+<title>Drive Evidence Report</title>
+</head>
+<body>
+<main class="report">
+<p class="report-note" id="report-needs-script">Needs script</p>
+<h1>Drive Evidence Report</h1>
+<p>Measured duration: <span data-ap="e1">42.5 s</span>.</p>
+<img src="https://evil.example/tracker.png" alt="blocked">
+<script>window.__untrustedReportScript = true;</script>
+<footer class="report-source"><a class="report-link" href="${traceUrl.replace(/&/g, '&amp;')}" target="_blank" rel="noopener">Open recording</a></footer>
+</main>
+<script type="application/json" id="report-data">${reportData}</script>
+<script>window.__untrustedReportScript = true;</script>
+</body>
+</html>`;
+    const reportId = google.add({name: 'evidence.html', data: reportHtml, owner: 'ann@example.com', permissions: [ANYONE]});
+    const privateReportId = google.add({name: 'private-report.html', data: reportHtml, owner: 'ann@example.com', permissions: []});
+    const fakeHtmlId = google.add({name: 'not-a-report.html', data: '<!doctype html><html><body><h1>Not a report</h1></body></html>', owner: 'ann@example.com', permissions: [ANYONE]});
+
+    // Public report link opens directly in #!/report, renders trusted elements, strips untrusted tags, and survives reload.
+    const {page, context, outside} = await person(google, 'bob@example.com');
+    await page.goto(linkTo([reportId]));
+    await click(page, 'Continue');
+    await page.locator('.ap-report-viewer__body .report-value').getByText('42.5 s').waitFor();
+    await page.locator('.ap-report-viewer__title').getByText('Drive Evidence Report').waitFor();
+    await page.getByRole('button', {name: 'Open recording'}).waitFor();
+    await page.getByRole('button', {name: 'Download HTML'}).waitFor();
+    assert.equal(await page.evaluate(() => window.__untrustedReportScript), undefined, 'Untrusted scripts must never run');
+    assert.equal(await page.locator('.ap-report-viewer__body img, .ap-report-viewer__body script, #report-needs-script').count(), 0);
+    assert.ok(new URL(page.url()).search.includes('state='), 'Report link stays in the address bar so reload re-opens it');
+    await page.reload();
+    await page.locator('.ap-report-viewer__body .report-value').getByText('42.5 s').waitFor();
+    await click(page, 'Close');
+    await page.locator('.ap-report-viewer__body').waitFor({state: 'hidden'});
+    assert.equal(new URL(page.url()).search, '', 'Closing the report clears the Drive link');
+
+    // Arbitrary non-report HTML files are rejected.
+    await page.goto(linkTo([fakeHtmlId]));
+    await page.getByText('not an Agent Profiler evidence report').waitFor();
+    await click(page, 'OK');
+    assert.equal(await page.locator('.ap-report-viewer__body').isVisible(), false);
+    assert.deepEqual(outside, []);
+    await context.close();
+
+    // Private report picked via "Open from Google Drive" opens directly in the viewer.
+    const ann = await person(google, 'ann@example.com', {browse: [privateReportId]});
+    await ann.page.goto(URL_ROOT);
+    await ready(ann.page);
+    await ann.page.evaluate(([clientId, apiKey]) => {
+      const {settings, raf} = window.app;
+      settings.get('dev.agentprof.Agentprof#DriveClientId').set(clientId);
+      settings.get('dev.agentprof.Agentprof#DriveApiKey').set(apiKey);
+      raf.scheduleFullRedraw();
+    }, [CLIENT_ID, API_KEY]);
+    await ann.page.locator('.ap-home__open-drive').click();
+    await click(ann.page, 'Select files');
+    await ann.page.locator('.ap-report-viewer__body .report-value').getByText('42.5 s').waitFor();
+    assert.deepEqual(ann.outside, []);
+    await ann.context.close();
+    console.log('  evidence reports');
   }
 
   assert.deepEqual(errors, []);

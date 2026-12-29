@@ -365,6 +365,13 @@ export async function uploadBytesToDrive(
   };
 }
 
+export function inferDriveMimeType(name: string): string {
+  if (/\.html?$/i.test(name)) return 'text/html';
+  if (/\.json$/i.test(name)) return 'application/json';
+  if (/\.(md|markdown)$/i.test(name)) return 'text/markdown';
+  return 'application/octet-stream';
+}
+
 export async function uploadFileToDrive(
   filePath: string,
   options: {
@@ -378,7 +385,7 @@ export async function uploadFileToDrive(
 ): Promise<UploadedDriveFile> {
   const bytes = readFileSync(filePath);
   const name = options.name ?? basename(filePath);
-  const mimeType = options.mimeType ?? (name.endsWith('.json') ? 'application/json' : 'application/octet-stream');
+  const mimeType = options.mimeType ?? inferDriveMimeType(name);
   return uploadBytesToDrive(bytes, {
     name,
     mimeType,

@@ -3,7 +3,7 @@
 Evidence reports package a coding agent’s performance findings as verifiable artifacts backed directly by PerfettoSQL queries. From one authored report source, the framework produces two outputs from the exact same query results:
 
 - **`report.md`** — For verifying agents (or pasting into an issue). Contains the same findings, numbers, and tables behind the charts (up to 20 rows per table with total counts), with every number and table citing the exact SQL query listed at the end and the recording’s SHA-256 at the top. An agent with the [AI skill](ai-skills.md) knows how to verify claims in a report against the recording.
-- **`report.html`** — For humans. A single self-contained offline HTML file rendered with interactive Agent Profiler charts and tables. Rows still expand, tables still sort, hovering any computed number reveals its SQL query, and the findings are also embedded as text at the top of the file so an agent given only the HTML can still read them cleanly.
+- **`report.html`** — For humans. A single self-contained offline HTML file rendered with interactive Agent Profiler charts and tables. Rows still expand, tables still sort, hovering any computed number reveals its SQL query, and the findings are also embedded as text at the top of the file so an agent given only the HTML can still read them cleanly. When [Google Drive](google-drive.md) is connected, `report.html` can also be uploaded to Drive (`--drive-upload` or `agentprof-drive upload report.html`) and opened directly in `ui.agentprof.dev` without downloading (rendered with the UI’s own components, without executing any script from the file).
 
 When deeper exploration is needed, you can jump straight into [ui.agentprof.dev](https://ui.agentprof.dev/).
 

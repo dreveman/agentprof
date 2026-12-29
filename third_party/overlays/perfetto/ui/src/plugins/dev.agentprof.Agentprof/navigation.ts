@@ -178,8 +178,20 @@ export function navigate(trace: Trace, route: string): void {
 export const traceHost = createTraceHosts(navigate);
 
 export function navigateHome(app: {navigate(uri: string): void}): void {
-  if (typeof window !== 'undefined' && window.location.hash.includes('local_cache_key=')) {
-    window.history.replaceState(null, '', '#!/');
+  if (typeof window !== 'undefined') {
+    const hasCacheKey = window.location.hash.includes('local_cache_key=');
+    const hasDriveParams =
+      window.location.search.includes('state=') ||
+      window.location.search.includes('drive_client=') ||
+      window.location.search.includes('drive_key=');
+    if (hasCacheKey || hasDriveParams) {
+      const url = new URL(window.location.href);
+      for (const name of ['state', 'drive_client', 'drive_key']) {
+        url.searchParams.delete(name);
+      }
+      if (hasCacheKey) url.hash = '#!/';
+      window.history.replaceState(null, '', url.toString());
+    }
   }
   app.navigate('#!/');
 }

@@ -98,14 +98,21 @@ export class UiTab {
   private waitingFor?: string;
   private timer?: ReturnType<typeof setInterval>;
 
+  private readonly onMessage = ({data, source, origin}: MessageEvent) => {
+    if (source !== this.tab || origin !== this.origin) return;
+    const answer = data?.agentprof;
+    if (answer?.type === 'received' && answer.id === this.waitingFor) this.stop();
+  };
+
   constructor(private readonly links: UiLinks) {
     this.origin = new URL(links.ui).origin;
     this.times = unpackTimes(links.events);
-    window.addEventListener('message', ({data, source, origin}: MessageEvent) => {
-      if (source !== this.tab || origin !== this.origin) return;
-      const answer = data?.agentprof;
-      if (answer?.type === 'received' && answer.id === this.waitingFor) this.stop();
-    });
+    window.addEventListener('message', this.onMessage);
+  }
+
+  dispose(): void {
+    this.stop();
+    window.removeEventListener('message', this.onMessage);
   }
 
   /** The event with this ID, or undefined if the report doesn't know when it was. */
