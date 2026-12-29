@@ -10,6 +10,7 @@ import {browseDrive, openDriveLink} from './drive_open';
 import {
   DriveSettings,
   parseDriveLink,
+  parseProject,
   withoutDriveLink,
 } from './drive_project';
 import {showSetup} from './drive_setup';
@@ -18,6 +19,18 @@ import './drive.scss';
 
 export const OPEN_FROM_DRIVE_COMMAND = 'dev.agentprof.OpenFromGoogleDrive';
 export const SHARE_COMMAND = 'dev.agentprof.ShareWithGoogleDrive';
+
+/** Whether Google Drive is configured in the user's UI settings. */
+export function isDriveEnabled(app: App): boolean {
+  if (!app.commands.hasCommand(OPEN_FROM_DRIVE_COMMAND)) return false;
+  const clientId =
+    app.settings.get<string>('dev.agentprof.Agentprof#DriveClientId')?.get() ??
+    '';
+  const apiKey =
+    app.settings.get<string>('dev.agentprof.Agentprof#DriveApiKey')?.get() ??
+    '';
+  return parseProject({clientId, apiKey}) !== undefined;
+}
 
 export function registerDrive(app: App): void {
   const settings = new DriveSettings(app);

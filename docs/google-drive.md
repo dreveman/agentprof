@@ -23,8 +23,8 @@ choose **Test connection**.
 
 ## Share a recording
 
-Open the recording and set up the view. Then choose **More options → Share with
-Google Drive**. This uploads the recording and [what you
+Open the recording and set up the view. Then choose **Share with Google Drive**
+in the top bar. This uploads the recording and [what you
 see](investigating-agents.md#save-the-state-of-the-ui) to your Drive, and gives you
 a link. Check what is in the recording first: it can contain prompts, replies,
 file paths and tool output.
@@ -43,8 +43,8 @@ A link contains your project's client ID and API key, so the people you share
 with don't have to set anything up. They are asked before Agent Profiler uses
 your project.
 
-To open files that are in your Drive already, choose **More options → Open from
-Google Drive**.
+To open files that are in your Drive already, choose **Open from Google Drive**
+on the home page (once configured) or **More options → Open from Google Drive**.
 
 ## Automatic trace uploads & Evidence Report deep links
 

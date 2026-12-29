@@ -222,19 +222,22 @@ try {
     console.log('  problems');
   }
 
-  // Choosing files in Drive, in any order.
+  // Choosing files in Drive, in any order. Home page gains a button once Drive is enabled.
   {
     const {google, ids} = shared([]);
     const {page, context} = await person(google, 'ann@example.com', {browse: [...ids].reverse()});
     await page.goto(URL_ROOT);
     await ready(page);
+    assert.equal(await page.locator('.ap-home__open-drive').count(), 0, 'Home Drive button is hidden before setup');
     await page.getByRole('button', {name: 'More options'}).click();
     await page.getByRole('button', {name: 'Open from Google Drive'}).click();
     const dialog = page.locator('.ap-drive');
     await dialog.getByLabel('Client ID').fill(CLIENT_ID);
     await dialog.getByLabel('API key').fill(API_KEY);
     await click(page, 'Done');
-    await run(page, 'dev.agentprof.OpenFromGoogleDrive');
+    const homeDriveButton = page.locator('.ap-home__open-drive');
+    await homeDriveButton.waitFor();
+    await homeDriveButton.click();
     await click(page, 'Select files');
     await looksSaved(page);
     await context.close();
@@ -259,8 +262,7 @@ try {
     await page.locator('.ap-disclosure-toggle').first().click();
     await page.locator('.ap-turn-event').first().waitFor();
     const share = async setUp => {
-      await page.getByRole('button', {name: 'More options'}).click();
-      await page.getByRole('button', {name: 'Share with Google Drive'}).click();
+      await page.locator('.ap-navigation-actions > button[aria-label="Share with Google Drive"]').click();
       const dialog = page.locator('.ap-drive');
       await dialog.getByText('It can contain prompts').waitFor();
       await setUp?.(dialog);
@@ -335,8 +337,7 @@ try {
 
     // A failed upload says why, and can be tried again.
     google.problem = {status: 403, reason: 'storageQuotaExceeded'};
-    await page.getByRole('button', {name: 'More options'}).click();
-    await page.getByRole('button', {name: 'Share with Google Drive'}).click();
+    await page.locator('.ap-navigation-actions > button[aria-label="Share with Google Drive"]').click();
     dialog = page.locator('.ap-drive');
     await dialog.getByRole('button', {name: 'Upload and create link'}).click();
     await dialog.getByRole('alert').getByText('storageQuotaExceeded').waitFor();
