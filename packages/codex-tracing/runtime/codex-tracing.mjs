@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // packages/codex-tracing/plugin.ts
 import { spawn as spawn3 } from "node:child_process";
-import { createHash as createHash4, randomBytes as randomBytes2 } from "node:crypto";
-import { existsSync as existsSync6, mkdirSync as mkdirSync5, openSync as openSync2, closeSync as closeSync2, readFileSync as readFileSync9, renameSync as renameSync2, rmdirSync as rmdirSync2, rmSync as rmSync3, unlinkSync as unlinkSync4 } from "node:fs";
-import { request as httpRequest } from "node:http";
+import { createHash as createHash5, randomBytes as randomBytes3 } from "node:crypto";
+import { existsSync as existsSync7, mkdirSync as mkdirSync6, openSync as openSync2, closeSync as closeSync2, readFileSync as readFileSync10, renameSync as renameSync3, rmdirSync as rmdirSync2, rmSync as rmSync4, unlinkSync as unlinkSync4 } from "node:fs";
+import { request as httpRequest2 } from "node:http";
 import { connect } from "node:net";
 import { createInterface as createInterface2 } from "node:readline";
-import { dirname as dirname5, join as join6, resolve as resolve3 } from "node:path";
+import { dirname as dirname6, join as join7, resolve as resolve3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { setTimeout as delay3 } from "node:timers/promises";
 
@@ -55,11 +55,11 @@ function readConnection(state) {
 }
 
 // packages/codex-tracing/plugin-collector.ts
-import { createServer } from "node:http";
-import { createHash as createHash2 } from "node:crypto";
+import { createServer as createServer2 } from "node:http";
+import { createHash as createHash3 } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { writeFileSync as writeFileSync3, readFileSync as readFileSync7, existsSync as existsSync4, mkdirSync as mkdirSync3, unlinkSync as unlinkSync3, chmodSync as chmodSync2, rmdirSync } from "node:fs";
-import { join as join4, dirname as dirname4 } from "node:path";
+import { writeFileSync as writeFileSync4, readFileSync as readFileSync8, existsSync as existsSync5, mkdirSync as mkdirSync4, unlinkSync as unlinkSync3, chmodSync as chmodSync2, rmdirSync } from "node:fs";
+import { join as join5, dirname as dirname5 } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -2595,6 +2595,327 @@ async function readKnownSession(path, id, emit) {
   return matched;
 }
 
+// packages/agent-tracing/drive.ts
+import { createHash as createHash2, randomBytes as randomBytes2, randomUUID as randomUUID2 } from "node:crypto";
+import { existsSync as existsSync4, mkdirSync as mkdirSync3, readFileSync as readFileSync7, renameSync, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { createServer, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { homedir as homedir2 } from "node:os";
+import { basename as basename2, dirname as dirname4, join as join4 } from "node:path";
+var DEFAULT_UI_ORIGIN = "https://ui.agentprof.dev";
+var CLIENT_ID_RE = /^(\d{6,20})(-[a-z0-9]+)?\.apps\.googleusercontent\.com$/;
+var API_KEY_RE = /^[\w-]{20,100}$/;
+var DEFAULT_ENDPOINTS = {
+  authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+  tokenUrl: "https://oauth2.googleapis.com/token",
+  uploadUrl: "https://www.googleapis.com/upload/drive/v3/files",
+  filesUrl: "https://www.googleapis.com/drive/v3/files"
+};
+function driveProjectNumber(clientId) {
+  if (!clientId)
+    return;
+  return CLIENT_ID_RE.exec(clientId.trim())?.[1];
+}
+function normalizeUiOrigin(origin) {
+  const raw = (origin ?? DEFAULT_UI_ORIGIN).trim();
+  if (!raw)
+    return DEFAULT_UI_ORIGIN;
+  const parsed = new URL(raw);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`UI origin must use http or https: ${raw}`);
+  }
+  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+}
+function driveConfigPath(env = process.env) {
+  const explicit = env.AGENTPROF_DRIVE_CONFIG?.trim();
+  if (explicit)
+    return explicit;
+  const xdg = env.XDG_CONFIG_HOME?.trim();
+  if (xdg)
+    return join4(xdg, "agentprof", "drive.json");
+  const home = env.HOME?.trim() || homedir2();
+  return join4(home, ".config", "agentprof", "drive.json");
+}
+function readDriveConfig(env = process.env) {
+  const file = driveConfigPath(env);
+  if (!existsSync4(file))
+    return { version: 1 };
+  try {
+    const parsed = JSON.parse(readFileSync7(file, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      return { version: 1 };
+    const obj = parsed;
+    const str = (key) => typeof obj[key] === "string" && obj[key].trim() ? obj[key].trim() : undefined;
+    const bool = (key) => typeof obj[key] === "boolean" ? obj[key] : undefined;
+    return {
+      version: 1,
+      webClientId: str("webClientId"),
+      apiKey: str("apiKey"),
+      uiOrigin: str("uiOrigin"),
+      desktopClientId: str("desktopClientId"),
+      desktopClientSecret: str("desktopClientSecret"),
+      refreshToken: str("refreshToken"),
+      autoUpload: bool("autoUpload"),
+      folderId: str("folderId"),
+      dismissed: bool("dismissed")
+    };
+  } catch {
+    return { version: 1 };
+  }
+}
+function writeDriveConfig(config, env = process.env) {
+  const file = driveConfigPath(env);
+  const dir = dirname4(file);
+  mkdirSync3(dir, { recursive: true, mode: 448 });
+  const clean = { version: 1 };
+  for (const [key, value] of Object.entries(config)) {
+    if (key !== "version" && value !== undefined)
+      clean[key] = value;
+  }
+  const tmp = `${file}.${randomUUID2()}.tmp`;
+  try {
+    writeFileSync3(tmp, JSON.stringify(clean, null, 2) + `
+`, { mode: 384, flag: "wx" });
+    renameSync(tmp, file);
+  } finally {
+    rmSync2(tmp, { force: true });
+  }
+  return file;
+}
+function dismissDriveSetup(env = process.env) {
+  const current = readDriveConfig(env);
+  return writeDriveConfig({ ...current, dismissed: true }, env);
+}
+function isDriveConfigured(config) {
+  return Boolean(config.webClientId && CLIENT_ID_RE.test(config.webClientId) && config.apiKey && API_KEY_RE.test(config.apiKey) || config.refreshToken);
+}
+function canUploadToDrive(config) {
+  return Boolean(config.desktopClientId && config.refreshToken);
+}
+function isAutoUploadEnabled(config, env = process.env) {
+  const override = (env.AGENTPROF_AUTO_UPLOAD ?? "").trim().toLowerCase();
+  if (override === "0" || override === "false" || override === "off")
+    return false;
+  if (!canUploadToDrive(config))
+    return false;
+  if (override === "1" || override === "true" || override === "on")
+    return true;
+  return config.autoUpload === true;
+}
+function driveSetupHint(env = process.env, dismissCommand = "/tracing drive dismiss") {
+  const flag = (env.AGENTPROF_DRIVE_HINT ?? "").trim().toLowerCase();
+  if (flag === "0" || flag === "false" || flag === "off")
+    return;
+  const config = readDriveConfig(env);
+  if (config.dismissed || isDriveConfigured(config))
+    return;
+  return `Agent Profiler: Connect Google Drive for shareable UI deep links & optional auto-upload — ask your agent to "set up Google Drive for Agent Profiler" (or run ${dismissCommand} to hide).`;
+}
+function formatDriveLink(options) {
+  const ids = options.stateId ? [options.traceId, options.stateId] : [options.traceId];
+  const resourceKeys = {};
+  if (options.traceResourceKey)
+    resourceKeys[options.traceId] = options.traceResourceKey;
+  if (options.stateId && options.stateResourceKey)
+    resourceKeys[options.stateId] = options.stateResourceKey;
+  const state = { ids };
+  if (Object.keys(resourceKeys).length > 0)
+    state.resourceKeys = resourceKeys;
+  const base = normalizeUiOrigin(options.uiOrigin);
+  const url = new URL(base.endsWith("/") ? base : `${base}/`);
+  url.searchParams.set("state", JSON.stringify(state));
+  if (options.webClientId && options.apiKey) {
+    url.searchParams.set("drive_client", options.webClientId);
+    url.searchParams.set("drive_key", options.apiKey);
+  }
+  return url.toString();
+}
+function formatDriveStatus(config, configFile) {
+  const parts = [];
+  if (isDriveConfigured(config)) {
+    const project = driveProjectNumber(config.webClientId ?? config.desktopClientId);
+    parts.push(`Google Drive configured${project ? ` (project ${project})` : ""}`);
+  } else {
+    parts.push("Google Drive not configured");
+  }
+  if (canUploadToDrive(config)) {
+    parts.push(`auto-upload: ${config.autoUpload ? "on" : "off"}`);
+  } else {
+    parts.push("CLI upload: not signed in");
+  }
+  if (config.dismissed && !isDriveConfigured(config)) {
+    parts.push("startup hint: dismissed");
+  }
+  return `${parts.join(" · ")} (${configFile})`;
+}
+function sendHttpRequest(urlString, options) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(urlString);
+    const transport = parsed.protocol === "http:" ? httpRequest : httpsRequest;
+    const payload = typeof options.body === "string" ? Buffer.from(options.body, "utf8") : options.body;
+    const headers = {
+      ...options.headers ?? {},
+      ...payload !== undefined ? { "content-length": String(payload.length) } : {}
+    };
+    const req = transport({
+      protocol: parsed.protocol,
+      hostname: parsed.hostname,
+      port: parsed.port || undefined,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: options.method,
+      headers,
+      timeout: options.timeoutMs ?? 30000
+    }, (res) => {
+      const chunks = [];
+      let bytes = 0;
+      res.on("data", (chunk) => {
+        bytes += chunk.length;
+        if (bytes <= 2 * 1024 * 1024)
+          chunks.push(chunk);
+      });
+      res.once("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
+      res.once("error", reject);
+    });
+    req.once("timeout", () => req.destroy(new Error("Google Drive request timed out.")));
+    req.once("error", reject);
+    if (payload !== undefined)
+      req.write(payload);
+    req.end();
+  });
+}
+function parseJsonError(body, fallback) {
+  try {
+    const parsed = JSON.parse(body);
+    if (typeof parsed?.error_description === "string")
+      return parsed.error_description;
+    if (typeof parsed?.error?.message === "string")
+      return parsed.error.message;
+    if (typeof parsed?.error === "string")
+      return parsed.error;
+  } catch {}
+  return fallback;
+}
+async function refreshAccessToken(config, endpoints, timeoutMs = 15000) {
+  if (!config.desktopClientId || !config.refreshToken) {
+    throw new Error("Google Drive CLI upload is not signed in. Run agentprof-drive login.");
+  }
+  const params = new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: config.desktopClientId,
+    refresh_token: config.refreshToken
+  });
+  if (config.desktopClientSecret)
+    params.set("client_secret", config.desktopClientSecret);
+  const res = await sendHttpRequest(endpoints?.tokenUrl ?? DEFAULT_ENDPOINTS.tokenUrl, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: params.toString(),
+    timeoutMs
+  });
+  if (res.status < 200 || res.status >= 300) {
+    const reason = parseJsonError(res.body, `HTTP ${res.status}`);
+    if (res.body.includes("invalid_grant")) {
+      throw new Error(`Google Drive sign-in expired (${reason}). Run agentprof-drive login again.`);
+    }
+    throw new Error(`Google Drive token refresh failed: ${reason}`);
+  }
+  const parsed = JSON.parse(res.body);
+  if (!parsed.access_token)
+    throw new Error("Google Drive token endpoint returned no access token.");
+  return parsed.access_token;
+}
+async function uploadBytesToDrive(bytes, options) {
+  const boundary = `agentprof_${randomBytes2(16).toString("hex")}`;
+  const metadata = { name: options.name };
+  if (options.folderId)
+    metadata.parents = [options.folderId];
+  const preamble = Buffer.from(`--${boundary}\r
+Content-Type: application/json; charset=UTF-8\r
+\r
+${JSON.stringify(metadata)}\r
+` + `--${boundary}\r
+Content-Type: ${options.mimeType}\r
+\r
+`, "utf8");
+  const epilogue = Buffer.from(`\r
+--${boundary}--\r
+`, "utf8");
+  const body = Buffer.concat([preamble, bytes, epilogue]);
+  const uploadBase = options.endpoints?.uploadUrl ?? DEFAULT_ENDPOINTS.uploadUrl;
+  const uploadUrl = `${uploadBase}${uploadBase.includes("?") ? "&" : "?"}uploadType=multipart&fields=id,name,resourceKey`;
+  const res = await sendHttpRequest(uploadUrl, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${options.accessToken}`,
+      "content-type": `multipart/related; boundary=${boundary}`
+    },
+    body,
+    timeoutMs: options.timeoutMs ?? 60000
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Google Drive upload failed (${res.status}): ${parseJsonError(res.body, res.body.slice(0, 200))}`);
+  }
+  const parsed = JSON.parse(res.body);
+  if (!parsed.id)
+    throw new Error("Google Drive upload returned no file ID.");
+  return {
+    id: parsed.id,
+    name: parsed.name ?? options.name,
+    ...parsed.resourceKey ? { resourceKey: parsed.resourceKey } : {}
+  };
+}
+async function uploadFileToDrive(filePath, options) {
+  const bytes = readFileSync7(filePath);
+  const name = options.name ?? basename2(filePath);
+  const mimeType = options.mimeType ?? (name.endsWith(".json") ? "application/json" : "application/octet-stream");
+  return uploadBytesToDrive(bytes, {
+    name,
+    mimeType,
+    folderId: options.folderId,
+    accessToken: options.accessToken,
+    endpoints: options.endpoints,
+    timeoutMs: options.timeoutMs
+  });
+}
+async function autoUploadTrace(tracePath, options) {
+  const env = options?.env ?? process.env;
+  const config = readDriveConfig(env);
+  if (!isAutoUploadEnabled(config, env)) {
+    return { skipped: true, uploaded: false };
+  }
+  if (!existsSync4(tracePath)) {
+    return { uploaded: false, warning: `Google Drive upload skipped: file not found (${tracePath}).` };
+  }
+  try {
+    const timeoutMs = options?.timeoutMs ?? 30000;
+    const accessToken = await refreshAccessToken(config, options?.endpoints, Math.min(timeoutMs, 15000));
+    const uploaded = await uploadFileToDrive(tracePath, {
+      folderId: config.folderId,
+      accessToken,
+      endpoints: options?.endpoints,
+      timeoutMs
+    });
+    const link = formatDriveLink({
+      traceId: uploaded.id,
+      traceResourceKey: uploaded.resourceKey,
+      webClientId: config.webClientId,
+      apiKey: config.apiKey,
+      uiOrigin: config.uiOrigin
+    });
+    return {
+      uploaded: true,
+      fileId: uploaded.id,
+      resourceKey: uploaded.resourceKey,
+      link
+    };
+  } catch (error) {
+    return {
+      uploaded: false,
+      warning: `Google Drive upload failed: ${error instanceof Error ? error.message : String(error)}`
+    };
+  }
+}
+
 // packages/codex-tracing/plugin-collector.ts
 var validId = (id) => /^[a-zA-Z0-9_-]{1,128}$/.test(id);
 
@@ -2617,10 +2938,10 @@ class Collector {
     this.drainMs = drainMs;
     this.captureContents = captureContents;
     this.identity = identity;
-    mkdirSync3(state, { recursive: true, mode: 448 });
+    mkdirSync4(state, { recursive: true, mode: 448 });
   }
   recordState(id, value) {
-    writeFileSync3(join4(this.state, `${id}.json`), JSON.stringify(value), { mode: 384 });
+    writeFileSync4(join5(this.state, `${id}.json`), JSON.stringify(value), { mode: 384 });
   }
   rememberTerminal(id, result) {
     this.terminalResults.set(id, result);
@@ -2641,23 +2962,23 @@ class Collector {
     const terminal = this.terminalResults.get(id);
     if (terminal)
       return terminal;
-    const path = join4(this.state, `${id}.json`);
-    if (existsSync4(path)) {
-      const status = JSON.parse(readFileSync7(path, "utf8"));
+    const path = join5(this.state, `${id}.json`);
+    if (existsSync5(path)) {
+      const status = JSON.parse(readFileSync8(path, "utf8"));
       if (["recording", "saving"].includes(status.state) && typeof status.output === "string") {
-        const directory = `${status.output}.capture`, summary = join4(directory, "summary.json");
+        const directory = `${status.output}.capture`, summary = join5(directory, "summary.json");
         try {
-          if (existsSync4(status.output) && existsSync4(summary))
-            return { state: "saved", ...JSON.parse(readFileSync7(summary, "utf8")) };
+          if (existsSync5(status.output) && existsSync5(summary))
+            return { state: "saved", ...JSON.parse(readFileSync8(summary, "utf8")) };
         } catch {}
-        const error = join4(directory, "error.txt");
+        const error = join5(directory, "error.txt");
         try {
-          if (existsSync4(error))
+          if (existsSync5(error))
             return {
               state: "error",
               output: status.output,
               journal: directory,
-              error: readFileSync7(error, "utf8").trim()
+              error: readFileSync8(error, "utf8").trim()
             };
         } catch {}
       }
@@ -2759,7 +3080,13 @@ class Collector {
         }
         capture.journal.close(capture.end, incomplete);
         const summary = publish(capture.journal.directory);
-        const result = { state: "saved", ...summary };
+        const upload = await autoUploadTrace(summary.output);
+        const result = {
+          state: "saved",
+          ...summary,
+          ...upload.uploaded && upload.link ? { driveLink: upload.link, driveFileId: upload.fileId } : {},
+          ...upload.warning ? { driveWarning: upload.warning } : {}
+        };
         try {
           this.recordState(id, result);
           this.terminalResults.delete(id);
@@ -2781,7 +3108,7 @@ class Collector {
           this.rememberTerminal(id, result);
         }
         try {
-          writeFileSync3(join4(capture.journal.directory, "error.txt"), String(error), { mode: 384 });
+          writeFileSync4(join5(capture.journal.directory, "error.txt"), String(error), { mode: 384 });
         } catch {}
         return result;
       } finally {
@@ -2881,11 +3208,22 @@ class Collector {
       session.parent = string(data.parent_session);
     if (event === "SessionStart")
       session.ended = false;
+    const driveHint = event === "SessionStart" && firstStart && !session.parent && string(data.source) === "startup" ? driveSetupHint(process.env, "tracing drive dismiss") : undefined;
     if (event === "SessionStart" && firstStart && (session.autoTrace === true || session.autoTrace !== false && autoStart) && ["startup", "resume"].includes(string(data.source))) {
       const result = this.start(id, undefined, this.captureContents, { auto: session.autoTrace === true });
-      return { systemMessage: `Agent Profiler: recording to ${result.output}` };
+      const msg = `Agent Profiler: recording to ${result.output}`;
+      return { systemMessage: driveHint ? `${driveHint}
+${msg}` : msg };
     }
+    if (driveHint)
+      return { systemMessage: driveHint };
     if (event === "UserPromptSubmit") {
+      const driveControl = string(data.prompt).trim().match(/^tracing drive(?:\s+(status|dismiss))?$/);
+      if (driveControl) {
+        const sub = driveControl[1] ?? "status";
+        const msg = sub === "dismiss" ? `Google Drive startup hint hidden (${dismissDriveSetup()}).` : formatDriveStatus(readDriveConfig(), driveConfigPath());
+        return { decision: "block", reason: `Agent Profiler: ${msg}` };
+      }
       const control = string(data.prompt).trim().match(/^tracing (start|stop|status)(?:\s+(.+))?$/);
       if (control) {
         const capture = this.captureFor(id);
@@ -2906,7 +3244,8 @@ class Collector {
         if (!capture && control[1] === "start")
           this.captureFor(id)?.journal.add(observation);
         const status = object(result);
-        const message = status.state === "recording" ? `Recording to ${status.output}` : status.state === "saved" ? `Saved ${status.output}` : status.state === "saving" ? `Saving ${status.output}` : status.state === "idle" ? "Not recording." : string(status.error) || string(status.message);
+        const driveSuffix = status.driveLink ? ` · Open in UI: ${status.driveLink}` : status.driveWarning ? ` (${status.driveWarning})` : "";
+        const message = status.state === "recording" ? `Recording to ${status.output}` : status.state === "saved" ? `Saved ${status.output}${driveSuffix}` : status.state === "saving" ? `Saving ${status.output}` : status.state === "idle" ? "Not recording." : string(status.error) || string(status.message);
         return { decision: "block", reason: `Agent Profiler: ${message}` };
       }
       session.prompt = { source: "codex.hook", timestamp, data: session.captureContents ? data : { ...data, prompt: undefined, prompt_length: string(data.prompt).length } };
@@ -3064,11 +3403,11 @@ class Collector {
         this.sessions.delete(id);
   }
 }
-async function serve(state, runConnection, persist = writeFileSync3) {
+async function serve(state, runConnection, persist = writeFileSync4) {
   const connection = runConnection ?? readConnection(state), collector = new Collector(state, runConnection?.socket ? 500 : 7000);
-  const build = createHash2("sha256").update(readFileSync7(fileURLToPath(import.meta.url))).digest("hex");
+  const build = createHash3("sha256").update(readFileSync8(fileURLToPath(import.meta.url))).digest("hex");
   let timer, lastActivity = Date.now();
-  const server = createServer(async (request, response) => {
+  const server = createServer2(async (request, response) => {
     const reply = (status, data) => {
       response.writeHead(status, {
         "content-type": "application/json",
@@ -3146,10 +3485,10 @@ async function serve(state, runConnection, persist = writeFileSync3) {
     if (runConnection) {
       if (connection.socket)
         chmodSync2(connection.socket, 384);
-      persist(join4(state, "connection.json"), JSON.stringify({ ...connection, run: true }), { flag: "wx", mode: 384 });
+      persist(join5(state, "connection.json"), JSON.stringify({ ...connection, run: true }), { flag: "wx", mode: 384 });
       published = true;
     }
-    persist(join4(state, "receiver-owner.json"), JSON.stringify({
+    persist(join5(state, "receiver-owner.json"), JSON.stringify({
       pid: process.pid,
       marker: processStartMarker(process.pid),
       generation: connection.generation
@@ -3163,7 +3502,7 @@ async function serve(state, runConnection, persist = writeFileSync3) {
     await new Promise((done) => server.close(() => done()));
     if (published)
       try {
-        unlinkSync3(join4(state, "connection.json"));
+        unlinkSync3(join5(state, "connection.json"));
       } catch {}
     throw error;
   }
@@ -3179,14 +3518,14 @@ async function serve(state, runConnection, persist = writeFileSync3) {
         unlinkSync3(connection.socket);
       } catch {}
       try {
-        rmdirSync(dirname4(connection.socket));
+        rmdirSync(dirname5(connection.socket));
       } catch {}
     }
     try {
       const current = readConnection(state);
       if (current.generation === connection.generation) {
-        unlinkSync3(join4(state, "connection.json"));
-        unlinkSync3(join4(state, "receiver-owner.json"));
+        unlinkSync3(join5(state, "connection.json"));
+        unlinkSync3(join5(state, "receiver-owner.json"));
       }
     } catch {}
   }
@@ -3194,9 +3533,9 @@ async function serve(state, runConnection, persist = writeFileSync3) {
 }
 
 // packages/agent-tracing/lease.ts
-import { existsSync as existsSync5, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync, renameSync, rmSync as rmSync2, statSync as statSync3, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join5, win32 } from "node:path";
-import { randomUUID as randomUUID2, createHash as createHash3 } from "node:crypto";
+import { existsSync as existsSync6, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync, renameSync as renameSync2, rmSync as rmSync3, statSync as statSync3, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join6, win32 } from "node:path";
+import { randomUUID as randomUUID3, createHash as createHash4 } from "node:crypto";
 import { setTimeout as delay2 } from "node:timers/promises";
 import { spawn as spawn2 } from "node:child_process";
 function reaperCommand(path, timeoutMs, platform = process.platform) {
@@ -3208,7 +3547,7 @@ function reaperCommand(path, timeoutMs, platform = process.platform) {
       parent = realpathSync.native(parent);
     } catch {}
     const canonical = win32.join(parent, win32.basename(path)).toLowerCase();
-    const name = `Global\\agentprof_${createHash3("sha256").update(canonical).digest("hex").slice(0, 32)}`;
+    const name = `Global\\agentprof_${createHash4("sha256").update(canonical).digest("hex").slice(0, 32)}`;
     const powershell = `$m = [System.Threading.Mutex]::new($false, '${name}'); ` + `$locked = $false; try {$locked = $m.WaitOne(${timeoutMs})} ` + `catch [System.Threading.AbandonedMutexException] {$locked = $true}; ` + `if (!$locked) {exit 2}; [Console]::Out.WriteLine('READY'); ` + `[Console]::In.ReadToEnd() | Out-Null; $m.ReleaseMutex(); $m.Dispose()`;
     return ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", powershell]];
   }
@@ -3250,33 +3589,33 @@ async function acquireReaper(path, timeoutMs) {
   };
 }
 async function acquireDirectoryLease(path, timeoutMs = 5000) {
-  const nonce = randomUUID2(), deadline = Date.now() + timeoutMs;
+  const nonce = randomUUID3(), deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      mkdirSync4(path, { mode: 448 });
+      mkdirSync5(path, { mode: 448 });
       try {
-        writeFileSync4(join5(path, "owner.json"), JSON.stringify({
+        writeFileSync5(join6(path, "owner.json"), JSON.stringify({
           pid: process.pid,
           marker: processStartMarker(process.pid),
           nonce
         }), { flag: "wx", mode: 384 });
       } catch (error) {
-        rmSync2(path, { recursive: true, force: true });
+        rmSync3(path, { recursive: true, force: true });
         throw error;
       }
       const owner = statSync3(path);
       return () => {
         try {
-          const current = statSync3(path), stored = JSON.parse(readFileSync8(join5(path, "owner.json"), "utf8"));
+          const current = statSync3(path), stored = JSON.parse(readFileSync9(join6(path, "owner.json"), "utf8"));
           if (current.dev !== owner.dev || current.ino !== owner.ino || stored.nonce !== nonce)
             return;
           const quarantine = `${path}.release-${nonce}`;
-          renameSync(path, quarantine);
+          renameSync2(path, quarantine);
           const moved = statSync3(quarantine);
           if (moved.dev === owner.dev && moved.ino === owner.ino)
-            rmSync2(quarantine, { recursive: true, force: true });
-          else if (!existsSync5(path))
-            renameSync(quarantine, path);
+            rmSync3(quarantine, { recursive: true, force: true });
+          else if (!existsSync6(path))
+            renameSync2(quarantine, path);
         } catch {}
       };
     } catch (error) {
@@ -3286,7 +3625,7 @@ async function acquireDirectoryLease(path, timeoutMs = 5000) {
         const before = statSync3(path);
         let stale = false;
         try {
-          const owner = JSON.parse(readFileSync8(join5(path, "owner.json"), "utf8"));
+          const owner = JSON.parse(readFileSync9(join6(path, "owner.json"), "utf8"));
           stale = typeof owner.pid === "number" && !sameProcess(owner.pid, owner.marker);
         } catch {
           stale = Date.now() - before.mtimeMs > 15000;
@@ -3297,15 +3636,15 @@ async function acquireDirectoryLease(path, timeoutMs = 5000) {
             const current = statSync3(path);
             let stillStale = false;
             try {
-              const owner = JSON.parse(readFileSync8(join5(path, "owner.json"), "utf8"));
+              const owner = JSON.parse(readFileSync9(join6(path, "owner.json"), "utf8"));
               stillStale = typeof owner.pid === "number" && !sameProcess(owner.pid, owner.marker);
             } catch {
               stillStale = Date.now() - current.mtimeMs > 15000;
             }
             if (stillStale && current.dev === before.dev && current.ino === before.ino && current.mtimeMs === before.mtimeMs) {
               const quarantine = `${path}.stale-${nonce}`;
-              renameSync(path, quarantine);
-              rmSync2(quarantine, { recursive: true, force: true });
+              renameSync2(path, quarantine);
+              rmSync3(quarantine, { recursive: true, force: true });
             }
           } finally {
             releaseReaper();
@@ -3324,7 +3663,7 @@ async function acquireDirectoryLease(path, timeoutMs = 5000) {
 
 // packages/codex-tracing/plugin.ts
 var script = fileURLToPath2(import.meta.url);
-var buildId = createHash4("sha256").update(readFileSync9(script)).digest("hex");
+var buildId = createHash5("sha256").update(readFileSync10(script)).digest("hex");
 var captureContents = captureContentsEnabled(process.env.AGENTPROF_CAPTURE_CONTENTS);
 var args = process.argv.slice(2);
 var command = args.shift();
@@ -3357,13 +3696,13 @@ var portBound = (port) => new Promise((resolve) => {
   client.setTimeout(200, () => finish(true));
 });
 function ownerConnection() {
-  if (!existsSync6(join6(state, "connection.json")))
+  if (!existsSync7(join7(state, "connection.json")))
     return;
   const connection = readConnection(state);
   if (!connection.run || !connection.socket)
     throw new Error("An old fixed-endpoint profile must be migrated before recording. Close old Codex sessions and run agentprof-codex install --migrate.");
   try {
-    const owner = JSON.parse(readFileSync9(join6(state, "receiver-owner.json"), "utf8"));
+    const owner = JSON.parse(readFileSync10(join7(state, "receiver-owner.json"), "utf8"));
     if (owner.generation === connection.generation && Number.isSafeInteger(owner.pid) && sameProcess(owner.pid, owner.marker))
       return connection;
   } catch {}
@@ -3373,7 +3712,7 @@ async function request(path, data, connection) {
     throw new TransportError("No plugin receiver owns this socket.");
   const body = JSON.stringify({ ...object(data), capture_contents: captureContents });
   const response = await new Promise((done, reject) => {
-    const client = httpRequest({
+    const client = httpRequest2({
       socketPath: connection.socket,
       path,
       method: "POST",
@@ -3404,28 +3743,28 @@ async function ensureReceiver() {
   const current = ownerConnection();
   if (current)
     return current;
-  mkdirSync5(state, { recursive: true, mode: 448 });
-  const release = await acquireDirectoryLease(join6(state, "receiver-lifecycle.lock"), 1e4);
+  mkdirSync6(state, { recursive: true, mode: 448 });
+  const release = await acquireDirectoryLease(join7(state, "receiver-lifecycle.lock"), 1e4);
   try {
     const live = ownerConnection();
     if (live)
       return live;
-    if (existsSync6(join6(state, "connection.json"))) {
+    if (existsSync7(join7(state, "connection.json"))) {
       const previous = readConnection(state);
       if (previous.socket) {
         try {
           unlinkSync4(previous.socket);
         } catch {}
         try {
-          rmdirSync2(dirname5(previous.socket));
+          rmdirSync2(dirname6(previous.socket));
         } catch {}
       }
-      unlinkSync4(join6(state, "connection.json"));
+      unlinkSync4(join7(state, "connection.json"));
     }
     try {
-      unlinkSync4(join6(state, "receiver-owner.json"));
+      unlinkSync4(join7(state, "receiver-owner.json"));
     } catch {}
-    const log = openSync2(join6(state, "receiver.log"), "a", 384);
+    const log = openSync2(join7(state, "receiver.log"), "a", 384);
     let child;
     try {
       child = spawn3(process.execPath, [script, "serve", "--state", state], { detached: true, windowsHide: true, stdio: ["ignore", log, log] });
@@ -3522,18 +3861,18 @@ try {
   if (process.platform === "win32" && ["install", "serve", "hook", "mcp", "start", "stop", "status"].includes(command ?? ""))
     throw new Error("The Codex plugin recorder requires a private Unix socket; Windows is not supported yet.");
   if (command === "serve") {
-    mkdirSync5(state, { recursive: true, mode: 448 });
-    const generation = randomBytes2(16).toString("hex"), socket = privateSocketPath(generation);
+    mkdirSync6(state, { recursive: true, mode: 448 });
+    const generation = randomBytes3(16).toString("hex"), socket = privateSocketPath(generation);
     try {
-      await serve(state, { socket, token: randomBytes2(32).toString("hex"), generation, run: true });
+      await serve(state, { socket, token: randomBytes3(32).toString("hex"), generation, run: true });
     } catch (error) {
-      rmSync3(dirname5(socket), { recursive: true, force: true });
+      rmSync4(dirname6(socket), { recursive: true, force: true });
       throw error;
     }
   } else if (command === "mcp")
     await mcp();
   else if (command === "hook") {
-    const timestamp = now(), hook = object(JSON.parse(readFileSync9(0, "utf8")));
+    const timestamp = now(), hook = object(JSON.parse(readFileSync10(0, "utf8")));
     try {
       console.log(JSON.stringify(await requestWithReceiver("/hook", {
         hook,
@@ -3546,31 +3885,31 @@ try {
       })));
     } catch (error) {
       const message = `Agent Profiler: ${String(error)}. Install the native Agent Profiler plugin and review /hooks.`;
-      const control = hook.hook_event_name === "UserPromptSubmit" && /^tracing (start|stop|status)(?:\s|$)/.test(string(hook.prompt).trim());
+      const control = hook.hook_event_name === "UserPromptSubmit" && /^tracing (start|stop|status|drive)(?:\s|$)/.test(string(hook.prompt).trim());
       console.log(JSON.stringify(control ? { decision: "block", reason: message } : { systemMessage: message }));
     }
   } else if (command === "migrate") {
     if (args.some((arg) => arg !== "--confirm-closed"))
       throw new Error("Usage: agentprof-codex migrate --confirm-closed (after closing every old Codex session)");
-    mkdirSync5(state, { recursive: true, mode: 448 });
-    const release = await acquireDirectoryLease(join6(state, "install.lock"), 1e4);
+    mkdirSync6(state, { recursive: true, mode: 448 });
+    const release = await acquireDirectoryLease(join7(state, "install.lock"), 1e4);
     let receiverRelease;
     try {
-      receiverRelease = await acquireDirectoryLease(join6(state, "receiver-lifecycle.lock"), 30000);
-      const profile = join6(dirname5(state), "agentprof.config.toml");
-      if (!existsSync6(profile))
+      receiverRelease = await acquireDirectoryLease(join7(state, "receiver-lifecycle.lock"), 30000);
+      const profile = join7(dirname6(state), "agentprof.config.toml");
+      if (!existsSync7(profile))
         console.log("No generated Agent Profiler profile to migrate.");
       else {
         if (!args.includes("--confirm-closed"))
           throw new Error("Close all Codex sessions using the old profile before migrating.");
-        const marker = join6(state, "profile.sha256"), pending = join6(state, "profile-pending.sha256");
-        const hash = createHash4("sha256").update(readFileSync9(profile)).digest("hex");
-        if (existsSync6(pending) && readFileSync9(pending, "utf8") === hash && !readFileSync9(profile, "utf8").includes("[otel]"))
-          renameSync2(pending, marker);
-        if (!existsSync6(marker) || hash !== readFileSync9(marker, "utf8"))
+        const marker = join7(state, "profile.sha256"), pending = join7(state, "profile-pending.sha256");
+        const hash = createHash5("sha256").update(readFileSync10(profile)).digest("hex");
+        if (existsSync7(pending) && readFileSync10(pending, "utf8") === hash && !readFileSync10(profile, "utf8").includes("[otel]"))
+          renameSync3(pending, marker);
+        if (!existsSync7(marker) || hash !== readFileSync10(marker, "utf8"))
           throw new Error("The old profile was edited; nothing was changed. Remove its hook declarations manually.");
-        const connectionFile = join6(state, "connection.json");
-        const previous = existsSync6(connectionFile) ? readConnection(state) : undefined;
+        const connectionFile = join7(state, "connection.json");
+        const previous = existsSync7(connectionFile) ? readConnection(state) : undefined;
         if (previous?.run && ownerConnection())
           throw new Error("An old plugin receiver is still active. Close its Codex sessions and retry migration.");
         const legacyPort = previous && !previous.run ? previous.port : undefined;
@@ -3580,9 +3919,9 @@ try {
           throw new Error("The old receiver restarted; profile was retained.");
         unlinkSync4(profile);
         unlinkSync4(marker);
-        if (existsSync6(pending))
+        if (existsSync7(pending))
           unlinkSync4(pending);
-        if (legacyPort && existsSync6(connectionFile))
+        if (legacyPort && existsSync7(connectionFile))
           unlinkSync4(connectionFile);
         console.log("Removed the owned generated hook profile. The native Codex plugin supplies hooks and MCP tools.");
       }

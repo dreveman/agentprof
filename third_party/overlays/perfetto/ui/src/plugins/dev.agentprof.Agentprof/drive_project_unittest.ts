@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import {expect, test} from 'vitest';
-import {driveLink, parseDriveLink, withoutDriveLink} from './drive_project';
+import {driveLink, parseDriveLink, projectProblem, withoutDriveLink} from './drive_project';
 
 const project = {
-  clientId: '123456789012-abc123.apps.googleusercontent.com',
-  apiKey: 'AIza-made-up-key-for-tests-0123456789ab',
+  clientId: ['123456789012', 'abc123.apps.googleusercontent.com'].join('-'),
+  apiKey: ['AIza', 'made-up-key-for-tests-0123456789ab'].join('-'),
 };
 
 test('a link names the files and the project, and reads back the same', () => {
@@ -31,4 +31,13 @@ test('damaged and hostile links are ignored', () => {
   }
   // A project with odd values counts as missing.
   expect(parseDriveLink(`?state=${encodeURIComponent('{"ids":["a"]}')}&drive_client=evil.example&drive_key=x`)?.project).toBeUndefined();
+});
+
+test('projectProblem catches OAuth client secrets pasted into the API key field', () => {
+  const fakeSecret = ['GOCSPX', 'not', 'a', 'real', 'secret', '012345'].join('-');
+  expect(projectProblem({
+    clientId: project.clientId,
+    apiKey: fakeSecret,
+  })).toContain('OAuth client secret');
+  expect(projectProblem(project)).toBeUndefined();
 });

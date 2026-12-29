@@ -25,7 +25,7 @@ function followColorScheme(): void {
 
 let hideMessage: ReturnType<typeof setTimeout> | undefined;
 
-function showMessage(text: string): void {
+function showMessage(text: string, link?: {readonly label: string; readonly href: string}): void {
   let message = document.querySelector<HTMLElement>('.report-message');
   if (message === null) {
     message = document.createElement('div');
@@ -34,11 +34,20 @@ function showMessage(text: string): void {
     document.body.append(message);
   }
   message.textContent = text;
+  if (link !== undefined) {
+    message.append(' · ');
+    const anchor = document.createElement('a');
+    anchor.href = link.href;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener';
+    anchor.textContent = link.label;
+    message.append(anchor);
+  }
   message.hidden = false;
   clearTimeout(hideMessage);
   hideMessage = setTimeout(() => {
     message.hidden = true;
-  }, 3000);
+  }, link ? 6000 : 3000);
 }
 
 // The elements that stand in for the profiler's pages.
@@ -48,20 +57,21 @@ const PAGES: Readonly<Record<string, readonly string[]>> = {
   '/pytorch/operators': ['operators'],
 };
 
-function createHost({items, tables}: ReportData): ViewHost {
+function createHost({items, tables, driveLink}: ReportData): ViewHost {
+  const uiLink = driveLink ? {label: 'Open trace in UI ↗', href: driveLink} : undefined;
   return {
     engine: new SavedEngine(tables),
     live: false,
     open({id, table = 'slice', start}) {
       if (id === undefined) {
-        showMessage(start === undefined ? 'Open the trace to see this.' : `Timestamp in the trace: ${start}`);
+        showMessage(start === undefined ? 'Open the trace to see this.' : `Timestamp in the trace: ${start}`, uiLink);
         return;
       }
       const reference = `${table} ${id}`;
       navigator.clipboard?.writeText(reference).then(
-        () => showMessage(`Copied event ID: ${reference}`),
-        () => showMessage(`Event ID: ${reference}`),
-      ) ?? showMessage(`Event ID: ${reference}`);
+        () => showMessage(`Copied event ID: ${reference}`, uiLink),
+        () => showMessage(`Event ID: ${reference}`, uiLink),
+      ) ?? showMessage(`Event ID: ${reference}`, uiLink);
     },
     openPage(route) {
       const names = PAGES[route] ?? [];

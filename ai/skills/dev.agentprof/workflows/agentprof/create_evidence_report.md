@@ -55,6 +55,7 @@ Only when none of these shows the claim, use your own query:
 | Two to four parts per row on one scale, such as step time and GPU work | `<ap-compare>` |
 | One value per row | `<ap-bars>` |
 | Exact rows | `<ap-table>`, with at most about six columns |
+| Deep link to the trace or a saved UI state | `<ap-link label="..." state="path.json"></ap-link>` (enabled with `--drive-link`) |
 
 `--elements` lists all elements with their attributes. `--profiles` lists the
 profiles of a trace: the number for `profile="…"` and `span="…"`, and the capture
@@ -121,6 +122,16 @@ FROM dev_agentprof_responses ORDER BY ts
 
 ```sh
 node "$SKILL_ROOT/bin/agentprof-report.mjs" --trace run.pftrace --out report.html --out report.md page.html
+```
+
+If Google Drive is configured (`node "$SKILL_ROOT/bin/agentprof-drive.mjs" status`)
+and the user wants clickable `ui.agentprof.dev` deep links in the report (for the
+whole trace or for `<ap-link state="saved-state.json" label="...">` elements),
+pass `--drive-link` (or `--drive-trace-id <FILE_ID>` if the trace was already
+auto-uploaded to Drive):
+
+```sh
+node "$SKILL_ROOT/bin/agentprof-report.mjs" --trace run.pftrace --drive-link --out report.html --out report.md page.html
 ```
 
 On an error, the tool lists every problem with its line and writes nothing.

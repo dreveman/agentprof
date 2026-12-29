@@ -31,8 +31,11 @@ export function projectProblem({
   if (!CLIENT_ID.test(clientId)) {
     return 'The client ID should look like 123456789012-abc123.apps.googleusercontent.com.';
   }
+  if (/^GOCSPX-/i.test(apiKey)) {
+    return 'That looks like an OAuth client secret (GOCSPX-...), not an API key (AIza...). Copy the API key from APIs & Services → Credentials.';
+  }
   if (!API_KEY.test(apiKey)) {
-    return 'The API key should be about 39 letters, digits, dashes and underscores.';
+    return 'The API key should start with AIza... (about 39 letters, digits, dashes and underscores).';
   }
   return undefined;
 }

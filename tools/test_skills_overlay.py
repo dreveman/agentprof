@@ -166,8 +166,8 @@ class PackagedSkillTest(unittest.TestCase):
                     self.assertTrue(text.startswith("# "))
                     self.assertNotIn("---\nname:", text)
                     for target in re.findall(r"\$SKILL_ROOT/([\w./-]+)", text):
-                        # The release builder adds the report tool to this package.
-                        if target != "bin/agentprof-report.mjs":
+                        # The release builder adds the report and Drive tools to this package.
+                        if target not in ("bin/agentprof-report.mjs", "bin/agentprof-drive.mjs"):
                             self.assertTrue((skill / target).exists(), target)
             for dest_prefix, src_root in skill_builder.stdlib_packages():
                 sql_files = sorted(src_root.rglob("*.sql"))

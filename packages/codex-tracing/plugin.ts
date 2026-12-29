@@ -177,7 +177,7 @@ try {
         tracing_dir: process.env.AGENTPROF_TRACING_DIR?.trim() || undefined})));
     } catch (error) {
       const message = `Agent Profiler: ${String(error)}. Install the native Agent Profiler plugin and review /hooks.`;
-      const control = hook.hook_event_name === 'UserPromptSubmit' && /^tracing (start|stop|status)(?:\s|$)/.test(string(hook.prompt).trim());
+      const control = hook.hook_event_name === 'UserPromptSubmit' && /^tracing (start|stop|status|drive)(?:\s|$)/.test(string(hook.prompt).trim());
       console.log(JSON.stringify(control ? {decision: 'block', reason: message} : {systemMessage: message}));
     }
   } else if (command === 'migrate') {

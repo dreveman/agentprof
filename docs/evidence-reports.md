@@ -40,6 +40,7 @@ Write PerfettoSQL between the tags to compute inline values, tables, or comparis
 | Element | What it renders |
 | --- | --- |
 | `<ap-value>` | One number from the trace inline inside a sentence (hover reveals its SQL query) |
+| `<ap-link>` | Deep link to the trace or a saved `agentprof-ui-state` JSON file in `ui.agentprof.dev` when built with `--drive-link` (see [Google Drive setup](google-drive.md)) |
 | `<ap-table>` | Query rows with client-side sorting and column filters |
 | `<ap-bars>` | One horizontal bar per query row |
 | `<ap-metrics>` | Headline metric cards from a single-row or label/value query |

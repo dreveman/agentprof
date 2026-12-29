@@ -45,3 +45,21 @@ your project.
 
 To open files that are in your Drive already, choose **More options → Open from
 Google Drive**.
+
+## Automatic trace uploads & Evidence Report deep links
+
+During setup, the `agentprof` skill also offers **optional automatic uploads**
+for local harness plugins (**Pi**, **Claude Code**, **Codex**, and **Muse Code**):
+
+- Settings are stored privately in `~/.config/agentprof/drive.json` (`0600`
+  permissions, honoring `XDG_CONFIG_HOME`).
+- When enabled, finishing a recording uploads the `.pftrace` privately to your
+  Google Drive and prints a direct `https://ui.agentprof.dev/?state=...` link
+  next to the local file path. Override per run with `AGENTPROF_AUTO_UPLOAD=0`.
+- Until Drive is configured, harness plugins show a one-line setup hint at
+  startup. Hide it anytime with `/tracing drive dismiss` (Claude Code / Pi) or
+  `tracing drive dismiss` (Codex / Muse Code).
+- Evidence Reports can reuse the same config with `--drive-link` (or
+  `--drive-trace-id <id>`) and `<ap-link state="saved-state.json" label="..."></ap-link>`
+  to include clickable `ui.agentprof.dev` deep links inside `report.html` and
+  `report.md`.

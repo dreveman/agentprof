@@ -13,7 +13,9 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const CHECKOUT = path.join(ROOT, 'third_party/src/perfetto');
 const UI = path.join(CHECKOUT, 'ui');
 const SOURCE = path.join(UI, 'src/agentprof_report');
+const DRIVE_CLI = path.join(ROOT, 'packages/agent-tracing/drive-cli.ts');
 const OUT = path.join(ROOT, 'artifacts/report/agentprof-report.mjs');
+const DRIVE_OUT = path.join(ROOT, 'artifacts/report/agentprof-drive.mjs');
 
 // The UI's configuration resolves the linked sources; only the output differs.
 Object.assign(process.env, {BUNDLE: 'engine', NO_SOURCE_MAPS: 'true', MINIFY_JS: 'preserve_comments'});
@@ -35,7 +37,7 @@ async function bundle(entry, name, outDir, node, plugins = []) {
     outDir,
     ...(node && {ssr: true, commonjsOptions: undefined}),
     rolldownOptions: {
-      input: {[name]: path.join(SOURCE, entry)},
+      input: {[name]: path.isAbsolute(entry) ? entry : path.join(SOURCE, entry)},
       output: {
         format: node ? 'es' : 'iife',
         ...(!node && {name}),
@@ -78,6 +80,9 @@ try {
   mkdirSync(path.dirname(OUT), {recursive: true});
   writeFileSync(OUT, `#!/usr/bin/env node\n// SPDX-License-Identifier: Apache-2.0\n${readFileSync(path.join(work, 'cli.js'), 'utf8')}`, {mode: 0o755});
   console.log(`Report tool ready: ${OUT}`);
+  await bundle(DRIVE_CLI, 'drive-cli', work, true);
+  writeFileSync(DRIVE_OUT, `#!/usr/bin/env node\n// SPDX-License-Identifier: Apache-2.0\n${readFileSync(path.join(work, 'drive-cli.js'), 'utf8')}`, {mode: 0o755});
+  console.log(`Drive CLI ready: ${DRIVE_OUT}`);
 } finally {
   rmSync(work, {recursive: true, force: true});
 }

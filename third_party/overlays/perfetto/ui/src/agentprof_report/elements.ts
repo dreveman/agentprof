@@ -96,6 +96,7 @@ export class ReportSource {
   constructor(
     readonly engine: QueryEngine,
     readonly includeContent = false,
+    readonly resolveDriveLink?: (stateFile?: string) => Promise<string | undefined>,
   ) {
     this.saving = new RecordingEngine(engine);
   }
@@ -613,6 +614,31 @@ const VALUE: ReportElement = {
   view: (value: Row[string], _page, request) => m('span.report-value', {title: request.body}, valueText(value, request)),
 };
 
+interface LinkData {
+  readonly label: string;
+  readonly url?: string;
+}
+
+const LINK: ReportElement = {
+  about: 'Deep link into ui.agentprof.dev (trace or saved UI state when Google Drive is connected)',
+  inline: true,
+  params: {
+    state: 'Path to a saved agentprof-ui-state JSON file (relative to the page, optional)',
+    label: 'Link text (default: Open in Agent Profiler UI)',
+  },
+  async load(source, request): Promise<LinkData> {
+    const label = request.params.label?.trim() || 'Open in Agent Profiler UI';
+    const state = request.params.state?.trim() || undefined;
+    const url = source.resolveDriveLink ? await source.resolveDriveLink(state) : undefined;
+    return {label, ...(url ? {url} : {})};
+  },
+  text: ({label, url}: LinkData) => (url ? `[${label}](${url})` : label),
+  view: ({label, url}: LinkData) =>
+    url
+      ? m('a.report-drive-link', {href: url, target: '_blank', rel: 'noopener'}, `${label} ↗`)
+      : m('span.report-drive-link.report-drive-link--offline', {title: 'Build with --drive-link after setting up Google Drive to enable clickable UI links.'}, label),
+};
+
 /** All elements, by the name after `ap-`. */
 export const ELEMENTS: Readonly<Record<string, ReportElement>> = {
   'value': VALUE,
@@ -620,6 +646,7 @@ export const ELEMENTS: Readonly<Record<string, ReportElement>> = {
   'bars': cardElement('bars', 'One bar per row of a query'),
   'metrics': cardElement('metrics', 'Large numbers from a query with one row, or label and value columns'),
   'compare': COMPARE,
+  'link': LINK,
 
   'summary': profileElement('Speed, duration and the session of an agent profile',
     ['headline', 'runs', 'session_activity'], (views) => views.overviewCard()),

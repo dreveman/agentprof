@@ -218,7 +218,7 @@ send({hook_event_name:'UserPromptSubmit',prompt:'tracing start crash.pftrace'});
 console.log('CAPTURE_STARTED');
 setInterval(()=>{},1000);
 `);
-    host = spawn('node', [script], {cwd: home, env: {...process.env, AGENTPROF_RUNTIME: runtime},
+    host = spawn('node', [script], {cwd: home, env: {...process.env, AGENTPROF_RUNTIME: runtime, AGENTPROF_DRIVE_HINT: '0'},
       stdio: ['ignore', 'pipe', 'pipe']});
     let output = '', error = '';
     host.stdout!.on('data', data => {output += data;}); host.stderr!.on('data', data => {error += data;});

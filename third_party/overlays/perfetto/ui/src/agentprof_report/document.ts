@@ -15,6 +15,7 @@ export interface ReportData {
     readonly data: unknown;
   }>>;
   readonly tables: ReadonlyMap<string, SavedTable>;
+  readonly driveLink?: string;
 }
 
 export interface ReportAssets {
@@ -26,6 +27,7 @@ export interface Provenance {
   readonly trace: string;
   readonly sha256: string;
   readonly created: string;
+  readonly driveLink?: string;
 }
 
 interface Found {
@@ -177,9 +179,16 @@ export async function buildReport(
   body += page.slice(last);
   agentBody += page.slice(last);
   const markdown = agentReport(agentBody, shown, provenance, source.includeContent);
-  const data: ReportData = {items, tables: source.saving.tables};
+  const data: ReportData = {
+    items,
+    tables: source.saving.tables,
+    ...(provenance.driveLink ? {driveLink: provenance.driveLink} : {}),
+  };
   // "<" is escaped so that no recorded text can end the script element.
   const json = encode(data, source.shared).replace(/</g, '\\u003c');
+  const driveFooter = provenance.driveLink
+    ? `\n<p><a class="report-drive-link" href="${escapeHtml(provenance.driveLink)}" target="_blank" rel="noopener">Open recording in Agent Profiler UI ↗</a></p>`
+    : '';
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -196,7 +205,7 @@ ${markdown.replace(/<(?=\/script|script|!--)/gi, '<\\')}</script>
 <p class="report-note" id="report-needs-script">The charts and tables of this report need JavaScript. If this page is a preview, download the file and open it in a browser.</p>
 ${body}
 <footer class="report-source">
-Data from ${escapeHtml(provenance.trace)} (SHA-256 ${provenance.sha256}), collected ${escapeHtml(provenance.created)} with AgentProf.
+Data from ${escapeHtml(provenance.trace)} (SHA-256 ${provenance.sha256}), collected ${escapeHtml(provenance.created)} with AgentProf.${driveFooter}
 ${source.includeContent
     ? 'This report can contain recorded prompts, replies, arguments and outputs.'
     : 'Recorded prompts, replies, arguments and outputs were left out.'}
