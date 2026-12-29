@@ -179,4 +179,6 @@ can answer, and NULL is not zero or healthy.
 
 Then continue in the investigation workflow with the verified capture scope.
 Report the harness and version, content policy, output path, capture window,
-and any coverage limits alongside the trace.
+any coverage limits, and—if Google Drive auto-upload returned an
+`Open in UI: https://ui.agentprof.dev/?state=...` link—include that clickable
+URL directly alongside the trace path.

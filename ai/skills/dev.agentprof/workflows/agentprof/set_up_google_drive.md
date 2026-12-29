@@ -136,6 +136,8 @@ offer this default, non-sensitive check (or use a trace they already have):
    ```bash
    node "$SKILL_ROOT/bin/agentprof-drive.mjs" upload path/to/run.pftrace
    ```
+   Always include the full `https://ui.agentprof.dev/?state=...` link directly
+   in your reply so the user can open it with one click.
 2. **Test Evidence Report deep links (optional):** build a minimal report with
    `--drive-link` (or `--drive-trace-id <FILE_ID>` from step 1) and verify the
    clickable `ui.agentprof.dev` link opens the trace in the browser.

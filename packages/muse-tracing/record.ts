@@ -287,7 +287,7 @@ export async function hook(data: string, payload: Record<string, any>, pid = pro
     if (result.state === 'recording') await onWatcherNeeded?.();
     const driveLink = typeof result.summary?.driveLink === 'string' ? result.summary.driveLink : undefined;
     const driveWarning = typeof result.summary?.driveWarning === 'string' ? result.summary.driveWarning : undefined;
-    const driveNote = driveLink ? ` · Open in UI: ${driveLink}` : driveWarning ? ` (${driveWarning})` : '';
+    const driveNote = driveLink ? `\nOpen in UI: ${driveLink}` : driveWarning ? `\n${driveWarning}` : '';
     const message = `Agent Profiler: ${result.state}${result.output_path ? ` — ${result.output_path}` : ''}${driveNote}`;
     return {decision: 'block', reason: message, systemMessage: message};
   }
@@ -311,7 +311,7 @@ export async function hook(data: string, payload: Record<string, any>, pid = pro
     if (result.state === 'saved') {
       const driveLink = typeof result.summary?.driveLink === 'string' ? result.summary.driveLink : undefined;
       const driveWarning = typeof result.summary?.driveWarning === 'string' ? result.summary.driveWarning : undefined;
-      const driveNote = driveLink ? ` · Open in UI: ${driveLink}` : driveWarning ? ` (${driveWarning})` : '';
+      const driveNote = driveLink ? `\nOpen in UI: ${driveLink}` : driveWarning ? `\n${driveWarning}` : '';
       return {systemMessage: `Agent Profiler trace saved: ${result.output_path}${driveNote}`};
     }
   }
@@ -344,7 +344,10 @@ export async function watch(data: string, id: string) {
     if (record?.capture?.id !== captureId) return;
     if (!sameProcess(owner.pid, owner.marker)) {
       const result = await control(data, id, 'finish');
-      console.log(`Agent Profiler trace saved: ${result.output_path}`); return;
+      const driveLink = typeof result.summary?.driveLink === 'string' ? result.summary.driveLink : undefined;
+      const driveWarning = typeof result.summary?.driveWarning === 'string' ? result.summary.driveWarning : undefined;
+      const driveNote = driveLink ? `\nOpen in UI: ${driveLink}` : driveWarning ? `\n${driveWarning}` : '';
+      console.log(`Agent Profiler trace saved: ${result.output_path}${driveNote}`); return;
     }
     await delay(1000);
   }

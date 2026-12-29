@@ -586,3 +586,21 @@ test('configured automatic start survives native startup ordering and does not r
   expect((await reloaded.tool('status')).result).toMatchObject({recording: false, published: true});
   expect(reloaded.processes).toHaveLength(0);
 });
+
+test('/trace, /tracing stop, and /tracing status print the Google Drive UI URL when uploaded', async () => {
+  const driveLink = 'https://ui.agentprof.dev/?state=%7B%22ids%22%3A%5B%22file-1%22%5D%7D';
+  const r = await recorder({});
+  const origRun = r.$.process.run;
+  r.$.process.run = async args => {
+    if (args[2] === 'finish') return {exitCode: 0, stdout: JSON.stringify({output: '/project/run.pftrace', driveLink}), stderr: ''};
+    return origRun(args);
+  };
+  await r.call('turn.start', {turnId: 't1', text: '/trace quick check'});
+  await r.call('turn.complete', {turnId: 't1', reason: 'end_turn'});
+  expect(r.logs.at(-1)).toContain(`Open in UI: ${driveLink}`);
+  expect((await r.call('command.run', {command: 'tracing', args: 'status'})).text).toContain(`Open in UI: ${driveLink}`);
+
+  await r.call('command.run', {command: 'tracing', args: 'start'});
+  const stopped = await r.call('command.run', {command: 'tracing', args: 'stop'});
+  expect(stopped.text).toContain(`Open in UI: ${driveLink}`);
+});

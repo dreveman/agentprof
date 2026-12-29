@@ -166,9 +166,15 @@ const retain = async ($, c = capture) => {
 const status = () => ({state: transition !== 'idle' ? transition : capture?.error ? 'error' : capture?.active ? 'recording' : 'idle',
   recording: capture?.active === true, published: capture?.published === true,
   ...(capture ? {path: capture.output, capture_id: capture.captureId, capture_directory: capture.directory,
+    ...(capture.driveLink ? {drive_link: capture.driveLink} : {}),
+    ...(capture.driveWarning ? {drive_warning: capture.driveWarning} : {}),
     ...(capture.error ? {error: capture.error} : {})} : {})});
+const driveSuffix = value => value?.driveLink ? `\nOpen in UI: ${value.driveLink}` :
+  value?.drive_link ? `\nOpen in UI: ${value.drive_link}` :
+  value?.driveWarning ? `\n${value.driveWarning}` :
+  value?.drive_warning ? `\n${value.drive_warning}` : '';
 const statusText = value => value.error ? `Tracing failed: ${value.error}${value.capture_directory ? `\nSaved observations: ${value.capture_directory}` : ''}` :
-  value.recording ? `Recording: ${value.path}` : value.published ? `Tracing is idle. Last saved trace: ${value.path}` : 'Tracing is idle.';
+  value.recording ? `Recording: ${value.path}` : value.published ? `Tracing is idle. Last saved trace: ${value.path}${driveSuffix(value)}` : 'Tracing is idle.';
 
 // Default output inside AGENTPROF_TRACING_DIR when it is set. Auto-trace
 // files carry the full session id (claude-<id>-<YYYYMMDD-HHMMSS>-<unique>);
@@ -238,6 +244,8 @@ const save = async ($, reason, keepRecording = false, background = false) => {
     if (result.exitCode !== 0) throw new Error(result.stderr.trim());
     const summary = JSON.parse(result.stdout);
     c.published = !background;
+    c.driveLink = summary.driveLink;
+    c.driveWarning = summary.driveWarning;
     await checkpoint($);
     return {...status(), state: 'idle', stopped: true, saving: background, summary,
       ...(summary.incompleteOperations ? {warning: `Recording includes ${summary.incompleteOperations} incomplete operations. See the trace for details.`} : {})};
@@ -290,8 +298,7 @@ const command = async ($, args) => {
     path = path.slice(1, -1);
   }
   const result = await control($, action, path);
-  const driveLine = result.summary?.driveLink ? `\nOpen in UI: ${result.summary.driveLink}` :
-    result.summary?.driveWarning ? `\n${result.summary.driveWarning}` : '';
+  const driveLine = driveSuffix(result.summary ?? result);
   return {text: result.error ? `${result.error}${result.path ? `\nTrace: ${result.path}` : ''}` : result.started ? `Recording started: ${result.path}` :
     result.stopped ? `Saved trace: ${result.path}${driveLine}` : statusText(result), exitCode: result.error ? 1 : 0};
 };
@@ -439,7 +446,7 @@ export function register(on, options) {
     if (!e.agentId && traceTurnId === e.turnId) {
       traceTurnId = null;
       const result = await control($, 'stop', undefined, 'trace');
-      await $.ui.log(result.stopped ? `Saved trace: ${result.path}` :
+      await $.ui.log(result.stopped ? `Saved trace: ${result.path}${driveSuffix(result.summary ?? result)}` :
         `Agent Profiler: the /trace recording did not save: ${result.error ?? 'unknown error'}`);
     }
     return next(e);

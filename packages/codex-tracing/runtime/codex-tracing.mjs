@@ -3244,8 +3244,11 @@ ${msg}` : msg };
         if (!capture && control[1] === "start")
           this.captureFor(id)?.journal.add(observation);
         const status = object(result);
-        const driveSuffix = status.driveLink ? ` · Open in UI: ${status.driveLink}` : status.driveWarning ? ` (${status.driveWarning})` : "";
-        const message = status.state === "recording" ? `Recording to ${status.output}` : status.state === "saved" ? `Saved ${status.output}${driveSuffix}` : status.state === "saving" ? `Saving ${status.output}` : status.state === "idle" ? "Not recording." : string(status.error) || string(status.message);
+        const driveSuffix = status.driveLink ? `
+Open in UI: ${status.driveLink}` : status.driveWarning ? `
+${status.driveWarning}` : "";
+        const savingDriveNote = status.state === "saving" && isAutoUploadEnabled(readDriveConfig()) ? " (uploading to Google Drive; run tracing status for the UI link)" : "";
+        const message = status.state === "recording" ? `Recording to ${status.output}` : status.state === "saved" ? `Saved ${status.output}${driveSuffix}` : status.state === "saving" ? `Saving ${status.output}${savingDriveNote}` : status.state === "idle" ? "Not recording." : string(status.error) || string(status.message);
         return { decision: "block", reason: `Agent Profiler: ${message}` };
       }
       session.prompt = { source: "codex.hook", timestamp, data: session.captureContents ? data : { ...data, prompt: undefined, prompt_length: string(data.prompt).length } };

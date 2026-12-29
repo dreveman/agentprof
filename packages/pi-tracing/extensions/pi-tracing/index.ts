@@ -158,6 +158,9 @@ interface SessionState {
   compaction: {span: number | null; beforeTokens: number | undefined; at: bigint} | null;
   /** A `/trace` turn is in flight: stop and publish when it settles. */
   traceTurnPending: boolean;
+  /** Most recent Google Drive UI link / warning from auto-upload. */
+  lastDriveLink?: string;
+  lastDriveWarning?: string;
   toolSpans: Map<string, number>;
   toolLastPartialBytes: Map<string, number>;
   /** toolCallId -> flow linkage: the id shared by the main-thread issue event
@@ -519,9 +522,9 @@ export default function (pi: ExtensionAPI) {
             ? await autoUploadTrace(manifest.path, {timeoutMs: 15_000})
             : undefined;
           const driveNote = upload?.uploaded && upload.link
-            ? ` · Open in UI: ${upload.link}`
+            ? `\nOpen in UI: ${upload.link}`
             : upload?.warning
-              ? ` (${upload.warning})`
+              ? `\n${upload.warning}`
               : "";
           // Pi may already have stopped its terminal UI. Write synchronously
           // so the path survives process.exit(), also keeping JSON stdout clean.
@@ -1289,6 +1292,8 @@ export default function (pi: ExtensionAPI) {
     const last = session.recorder.getLastTrace();
     if (last !== null) {
       lines.push(`last trace: ${last.recordingPath ?? last.path} packets=${last.packets} dropped=${last.droppedEvents}${last.shutdownTruncated ? " TRUNCATED" : ""} (${last.reason})`);
+      if (session.lastDriveLink) lines.push(`Open in UI: ${session.lastDriveLink}`);
+      else if (session.lastDriveWarning) lines.push(session.lastDriveWarning);
     }
     const launches = session.recorder.getChildLaunches();
     if (launches.length > 0) {
@@ -1338,14 +1343,16 @@ export default function (pi: ExtensionAPI) {
     const upload = !manifest.recordingPath && !manifest.shutdownTruncated && !manifest.error
       ? await autoUploadTrace(manifest.path)
       : undefined;
+    session.lastDriveLink = upload?.uploaded ? upload.link : undefined;
+    session.lastDriveWarning = upload?.warning;
     const driveNote = upload?.uploaded && upload.link
-      ? ` · Open in UI: ${upload.link}`
+      ? `\nOpen in UI: ${upload.link}`
       : upload?.warning
-        ? ` (${upload.warning})`
+        ? `\n${upload.warning}`
         : "";
-    const head = `pi-tracing: ${manifest.recordingPath ? "contributed to" : manifest.shutdownTruncated ? "retained" : "published"} ${manifest.recordingPath ?? manifest.path} (${manifest.packets} packets, ${manifest.droppedEvents} dropped${manifest.systemTracePath ? `, system trace: ${manifest.systemTracePath}` : ""}${manifest.error ? `, error: ${manifest.error}` : ""})${driveNote}`;
+    const head = `pi-tracing: ${manifest.recordingPath ? "contributed to" : manifest.shutdownTruncated ? "retained" : "published"} ${manifest.recordingPath ?? manifest.path} (${manifest.packets} packets, ${manifest.droppedEvents} dropped${manifest.systemTracePath ? `, system trace: ${manifest.systemTracePath}` : ""}${manifest.error ? `, error: ${manifest.error}` : ""})`;
     const detail = manifest.incompleteProcesses ? " Some child processes could not flush before stop; their available events are included and open spans are marked incomplete." : "";
-    notify(ctx, head + detail, manifest.shutdownTruncated || manifest.error || manifest.incompleteProcesses || Boolean(upload?.warning) ? "warning" : "info");
+    notify(ctx, head + detail + driveNote, manifest.shutdownTruncated || manifest.error || manifest.incompleteProcesses || Boolean(upload?.warning) ? "warning" : "info");
   };
 
   const startCapture = async (ctx: ExtensionContext, name?: string, outputPath?: string) => {
@@ -1407,13 +1414,17 @@ export default function (pi: ExtensionAPI) {
       const successful = !manifest.shutdownTruncated && manifest.error === undefined;
       const published = !manifest.shutdownTruncated && manifest.recordingPath === undefined;
       const upload = successful && published ? await autoUploadTrace(path) : undefined;
+      if (session !== null) {
+        session.lastDriveLink = upload?.uploaded ? upload.link : undefined;
+        session.lastDriveWarning = upload?.warning;
+      }
       const warning = manifest.error ?? (manifest.incompleteProcesses ? "some child processes did not flush completely" : undefined);
       const driveSuffix = upload?.uploaded && upload.link
-        ? `; Drive UI link: ${upload.link}`
+        ? `\nOpen in UI: ${upload.link}`
         : upload?.warning
-          ? `; ${upload.warning}`
+          ? `\n${upload.warning}`
           : "";
-      return {content: [{type: "text", text: `${manifest.shutdownTruncated ? "Retained" : manifest.recordingPath ? "Contributed to" : "Published"} trace: ${path}${manifest.systemTracePath ? `; system trace: ${manifest.systemTracePath}` : ""}${driveSuffix}${warning ? `; warning: ${warning}` : ""}`}],
+      return {content: [{type: "text", text: `${manifest.shutdownTruncated ? "Retained" : manifest.recordingPath ? "Contributed to" : "Published"} trace: ${path}${manifest.systemTracePath ? `; system trace: ${manifest.systemTracePath}` : ""}${warning ? `; warning: ${warning}` : ""}${driveSuffix}`}],
         details: {stopped: true, path, ...(manifest.systemTracePath ? {systemTracePath: manifest.systemTracePath} : {}), ...(upload?.uploaded && upload.link ? {driveLink: upload.link, driveFileId: upload.fileId} : {}), ...(upload?.warning ? {driveWarning: upload.warning} : {}), published, contributed: manifest.recordingPath !== undefined, packets: manifest.packets,
           droppedEvents: manifest.droppedEvents, incompleteProcesses: manifest.incompleteProcesses ?? false,
           warning}, isError: !successful};
