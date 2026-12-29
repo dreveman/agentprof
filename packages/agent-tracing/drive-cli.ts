@@ -31,7 +31,7 @@ Usage:
                             [--desktop-client ID] [--desktop-secret SECRET]
                             [--folder-id ID] [--auto-upload | --no-auto-upload]
   agentprof-drive login [--no-browser] [--timeout SECONDS]
-  agentprof-drive upload <trace.pftrace> [--state <ui-state.json>] [--json]
+  agentprof-drive upload <trace.pftrace|report.html> [--state <ui-state.json>] [--json]
   agentprof-drive dismiss
 `;
 
@@ -303,13 +303,16 @@ async function main(): Promise<void> {
   if (command === 'upload') {
     const stateFile = readFlag(args, '--state');
     const asJson = takeFlag(args, '--json');
-    const traceFile = args.shift();
-    if (!traceFile || args.length > 0) throw new Error('Usage: agentprof-drive upload <trace.pftrace> [--state <ui-state.json>] [--json]');
-    if (!existsSync(traceFile)) throw new Error(`Trace file not found: ${traceFile}`);
+    const targetFile = args.shift();
+    if (!targetFile || args.length > 0) throw new Error('Usage: agentprof-drive upload <trace.pftrace|report.html> [--state <ui-state.json>] [--json]');
+    if (!existsSync(targetFile)) throw new Error(`File not found: ${targetFile}`);
+    if (stateFile && /\.html?$/i.test(targetFile)) {
+      throw new Error('--state is only supported for trace recordings, not HTML reports.');
+    }
     if (stateFile && !existsSync(stateFile)) throw new Error(`UI state file not found: ${stateFile}`);
     const config = readDriveConfig();
     const accessToken = await refreshAccessToken(config);
-    const trace = await uploadFileToDrive(traceFile, {folderId: config.folderId, accessToken});
+    const trace = await uploadFileToDrive(targetFile, {folderId: config.folderId, accessToken});
     const state = stateFile
       ? await uploadFileToDrive(stateFile, {folderId: config.folderId, mimeType: 'application/json', accessToken})
       : undefined;

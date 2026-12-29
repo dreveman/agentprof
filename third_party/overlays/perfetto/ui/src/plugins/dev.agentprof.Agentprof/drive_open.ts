@@ -21,11 +21,19 @@ import {
 import {
   type DriveFile,
   type DriveLink,
+  driveLink,
   type DriveProject,
   type DriveSettings,
   projectNumber,
 } from './drive_project';
 import {rememberDriveFile} from './drive_share';
+import {
+  extractReportDriveLink,
+  extractReportTitle,
+  isEvidenceReportHtml,
+  MAX_REPORT_BYTES,
+  openEvidenceReport,
+} from './report_viewer';
 import {openRoute, showMissingUiState} from './ui_state_commands';
 
 const BUSY = 'AgentprofDriveBusy';
@@ -39,8 +47,8 @@ export async function openDriveLink(
   settings: DriveSettings,
 ): Promise<void> {
   await tellProblems(async () => {
-    const answers = await readLink(link, settings);
-    if (answers !== undefined) await openAnswers(answers);
+    const resolved = await readLink(link, settings);
+    if (resolved !== undefined) await openAnswers(resolved.answers, resolved.project);
   });
 }
 
@@ -54,7 +62,8 @@ export async function downloadRecording(
   settings: DriveSettings,
 ): Promise<((perfetto?: SerializedAppState) => Promise<TraceImpl>) | undefined> {
   try {
-    const [recording] = (await readLink({trace, project}, settings)) ?? [];
+    const resolved = await readLink({trace, project}, settings);
+    const [recording] = resolved?.answers ?? [];
     if (recording === undefined) return undefined;
     if (!recording.ok) throw new Stopped(recording.error.message);
     return (perfetto) => openDownload(recording.value, perfetto);
@@ -67,7 +76,7 @@ export async function downloadRecording(
 async function readLink(
   link: DriveLink,
   settings: DriveSettings,
-): Promise<Answer[] | undefined> {
+): Promise<{readonly answers: Answer[]; readonly project: DriveProject} | undefined> {
   const project = link.project ?? (await settings.project());
   if (project === undefined) {
     throw new Stopped(
@@ -84,7 +93,7 @@ async function readLink(
   const access: Access = {apiKey: project.apiKey};
   busy('Opening from Google Drive…');
   const answers = await readAll(access, files);
-  if (answers.every(({ok}) => ok)) return answers;
+  if (answers.every(({ok}) => ok)) return {answers, project};
 
   busy('Connecting to Google Drive…');
   const drive = await GoogleDrive.load(project).catch(() => {
@@ -95,10 +104,10 @@ async function readLink(
   const token = await signIn(drive);
   if (token === undefined) return undefined;
   busy('Opening from Google Drive…');
-  return readWithPicker(drive, token, files);
+  return {answers: await readWithPicker(drive, token, files), project};
 }
 
-/** Lets the user choose a trace, and optionally a UI state, in Drive. */
+/** Lets the user choose a trace (with optional UI state) or evidence report in Drive. */
 export async function browseDrive(drive: GoogleDrive): Promise<void> {
   await tellProblems(async () => {
     // This runs right after a click, so sign-in can open its window.
@@ -107,7 +116,7 @@ export async function browseDrive(drive: GoogleDrive): Promise<void> {
     const picked = await drive.pick(signedIn.value);
     if (picked === undefined) return;
     if (picked.length > 2) {
-      throw new Stopped('Select one trace, or a trace and its UI state.');
+      throw new Stopped('Select one recording (with optional UI state), or one evidence report.');
     }
     busy('Opening from Google Drive…');
     const answers = await readAll({token: signedIn.value}, picked);
@@ -118,9 +127,9 @@ export async function browseDrive(drive: GoogleDrive): Promise<void> {
     const order = [isState.indexOf(false), isState.indexOf(true)];
     const files = order.filter((index) => index >= 0);
     if (order[0] === -1 || files.length !== picked.length) {
-      throw new Stopped('Select one trace, or a trace and its UI state.');
+      throw new Stopped('Select one recording (with optional UI state), or one evidence report.');
     }
-    await openAnswers(files.map((index) => answers[index]!));
+    await openAnswers(files.map((index) => answers[index]!), drive.project);
   });
 }
 
@@ -310,12 +319,49 @@ async function openDownload(
   return trace;
 }
 
-async function openAnswers([
-  trace,
-  savedState,
-]: ReadonlyArray<Answer>): Promise<void> {
+async function looksLikeHtml(file: Blob, name?: string): Promise<boolean> {
+  if (name !== undefined && /\.html?$/i.test(name)) return true;
+  if (file.type && /^text\/html\b/i.test(file.type)) return true;
+  const head = (await file.slice(0, 512).text()).replace(/^\uFEFF/, '').trimStart();
+  return /^<!doctype\s+html\b/i.test(head) || /^<html[\s>]/i.test(head);
+}
+
+async function openAnswers(
+  [trace, savedState]: ReadonlyArray<Answer>,
+  project?: DriveProject,
+): Promise<void> {
   if (trace === undefined || !trace.ok) {
     throw new Stopped(trace?.error.message ?? 'The recording is missing.');
+  }
+  const {content: file, name, file: driveFile} = trace.value;
+  if (await looksLikeHtml(file, name)) {
+    if (savedState !== undefined) {
+      throw new Stopped(
+        'Select either a recording (with optional UI state) or a single evidence report.',
+      );
+    }
+    if (file.size > MAX_REPORT_BYTES) {
+      throw new Stopped(
+        'This HTML file is too large to open as an evidence report.',
+      );
+    }
+    const html = await file.text();
+    if (!isEvidenceReportHtml(html)) {
+      throw new Stopped(
+        'This HTML file is not an Agent Profiler evidence report.',
+      );
+    }
+    closeModal(BUSY);
+    const fileName = name || 'evidence-report.html';
+    openEvidenceReport(AppImpl.instance, {
+      title: extractReportTitle(html, fileName),
+      fileName,
+      html,
+      driveFile,
+      driveLink: extractReportDriveLink(html),
+      reportUrl: driveLink({trace: driveFile, project}),
+    });
+    return;
   }
   const open = (perfetto?: SerializedAppState) =>
     openDownload(trace.value, perfetto);

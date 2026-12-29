@@ -138,9 +138,11 @@ offer this default, non-sensitive check (or use a trace they already have):
    ```
    Always include the full `https://ui.agentprof.dev/?state=...` link directly
    in your reply so the user can open it with one click.
-2. **Test Evidence Report deep links (optional):** build a minimal report with
-   `--drive-link` (or `--drive-trace-id <FILE_ID>` from step 1) and verify the
-   clickable `ui.agentprof.dev` link opens the trace in the browser.
+2. **Test Evidence Report deep links and in-browser viewing (optional):** build a
+   minimal report with `--drive-upload` (plus `--drive-trace-id <FILE_ID>` from
+   step 1 to reuse the uploaded trace) and verify the printed `Open report in UI:`
+   URL renders the report directly in `ui.agentprof.dev` without downloading and
+   that its recording link opens the trace.
 
 Print the Web client ID and API key (`AIza...` — **not** the `GOCSPX-...`
 client secret) for the user to enter in the browser UI as well. In Agent

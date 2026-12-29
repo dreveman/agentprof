@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {script, style} from './assets';
 import {buildReport, ReportError} from './document';
-import {recordingInDrive} from './drive';
+import {recordingInDrive, uploadReportToDrive} from './drive';
 import {ELEMENTS, listProfiles, ReportSource} from './elements';
 import {RpcEngine} from './engine';
 import {readLinkedState, readRecordingId} from './ui_state';
@@ -30,6 +30,9 @@ Usage: node agentprof-report.mjs --trace TRACE --out REPORT.html --out REPORT.md
                           readers don't need the file
   --drive-link            Upload the trace to your Google Drive, for the links in
                           the report. Only you can open it until you share it
+  --drive-upload          Upload the generated HTML report privately to Google Drive
+                          (implies --drive-link) and print a ui.agentprof.dev URL
+                          to view it directly in the browser without downloading
   --drive-trace-id ID     The trace is in Google Drive already, with this file ID.
                           Links to it like --drive-link, without another upload
   --drive-config FILE     Path to drive.json (default: ~/.config/agentprof/drive.json)
@@ -93,6 +96,7 @@ async function main(): Promise<void> {
       'ui': {type: 'string'},
       'example': {type: 'string'},
       'drive-link': {type: 'boolean', default: false},
+      'drive-upload': {type: 'boolean', default: false},
       'drive-trace-id': {type: 'string'},
       'drive-config': {type: 'string'},
       'trace-processor': {type: 'string'},
@@ -113,6 +117,10 @@ async function main(): Promise<void> {
     if (!existsSync(file)) throw new ReportError([`File not found: ${file}`]);
   }
   if (making && out.some((file) => path.resolve(page) === path.resolve(file))) throw new ReportError(['--out must not be the page itself.']);
+  const htmlOuts = out.filter((file) => !/\.(md|markdown)$/i.test(file));
+  if (values['drive-upload'] && htmlOuts.length === 0) {
+    throw new ReportError(['--drive-upload requires an HTML --out file (for example --out report.html).']);
+  }
 
   if (values.ui !== undefined && !/^https?:\/\/[^/\s]+/i.test(values.ui)) {
     throw new ReportError([`--ui must be a web address such as https://ui.agentprof.dev, not ${values.ui}.`]);
@@ -160,7 +168,7 @@ async function main(): Promise<void> {
     }, async () => {
       const recording = {id: recordingId, file: path.basename(trace), example: values.example};
       const traceId = values['drive-trace-id']?.trim() || undefined;
-      if (!values['drive-link'] && traceId === undefined) return {ui: values.ui ?? 'https://ui.agentprof.dev', recording};
+      if (!values['drive-link'] && !values['drive-upload'] && traceId === undefined) return {ui: values.ui ?? 'https://ui.agentprof.dev', recording};
       const {id, ui, drive} = await recordingInDrive({tracePath: trace, traceId, ui: values.ui, configPath: values['drive-config']});
       if (traceId === undefined) console.log(`Uploaded ${recording.file} to Google Drive. To make this report again, use --drive-trace-id ${id} instead of --drive-link.`);
       return {ui, recording: {...recording, drive}};
@@ -171,6 +179,17 @@ async function main(): Promise<void> {
       const text = /\.(md|markdown)$/i.test(file) ? report.markdown : report.html;
       writeFileSync(file, text);
       console.log(`Wrote ${file} (${size(Buffer.byteLength(text))})`);
+    }
+    if (values['drive-upload']) {
+      for (const file of htmlOuts) {
+        const uploaded = await uploadReportToDrive({
+          reportPath: file,
+          ui: values.ui,
+          configPath: values['drive-config'],
+        });
+        console.log(`Uploaded ${uploaded.file.name} (${uploaded.file.id}) to Google Drive`);
+        console.log(`Open report in UI: ${uploaded.link}`);
+      }
     }
   } finally {
     clearTimeout(timer);

@@ -43,8 +43,9 @@ A link contains your project's client ID and API key, so the people you share
 with don't have to set anything up. They are asked before Agent Profiler uses
 your project.
 
-To open files that are in your Drive already, choose **Open from Google Drive**
-on the home page (once configured) or **More options → Open from Google Drive**.
+To open files that are in your Drive already (recordings, UI states, or HTML
+evidence reports), choose **Open from Google Drive** on the home page (once
+configured) or **More options → Open from Google Drive**.
 
 ## Automatic trace uploads & Evidence Report deep links
 
@@ -63,4 +64,9 @@ for local harness plugins (**Pi**, **Claude Code**, **Codex**, and **Muse Code**
   `--drive-trace-id <id>` for a recording that is in Drive already. All [links in
   the report](evidence-reports.md#links-to-agent-profiler) then open the recording
   from there. Without Drive, readers need the file. Share the recording in Google
-  Drive with the people who get the report: they can't open it otherwise.
+  Drive with the people who get the report: they can't open it otherwise. Pass
+  `--drive-upload` (or run `agentprof-drive upload report.html`) to also upload
+  `report.html` privately to Drive and get a `ui.agentprof.dev` URL that renders
+  the interactive report directly in the browser without downloading it first
+  (using the UI’s own element renderers without executing any script from the
+  file).

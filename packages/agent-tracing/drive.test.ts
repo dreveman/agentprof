@@ -10,8 +10,10 @@ import {
   driveConfigPath,
   driveSetupHint,
   formatDriveLink,
+  inferDriveMimeType,
   loginWithLoopbackOAuth,
   readDriveConfig,
+  uploadFileToDrive,
   validateApiKey,
   writeDriveConfig,
 } from './drive.ts';
@@ -196,5 +198,20 @@ describe('agent-tracing Google Drive helper', () => {
     const fakeSecret = ['GOCSPX', 'not', 'a', 'real', 'secret', '012345'].join('-');
     expect(validateApiKey(fakeSecret)).toContain('OAuth client secret');
     expect(validateApiKey(API_KEY)).toBeUndefined();
+  });
+
+  test('uploadFileToDrive infers text/html for HTML evidence reports', async () => {
+    expect(inferDriveMimeType('report.html')).toBe('text/html');
+    expect(inferDriveMimeType('report.md')).toBe('text/markdown');
+    expect(inferDriveMimeType('state.ui-state.json')).toBe('application/json');
+    expect(inferDriveMimeType('run.pftrace')).toBe('application/octet-stream');
+
+    const dir = tempDir();
+    const reportPath = join(dir, 'evidence.html');
+    writeFileSync(reportPath, '<!doctype html><html><title>Report</title></html>');
+    const mock = await startMockGoogle();
+    await uploadFileToDrive(reportPath, {accessToken: 'tok-1', endpoints: mock});
+    expect(mock.requests[0]?.body).toContain('Content-Type: text/html');
+    expect(mock.requests[0]?.body).toContain('"name":"evidence.html"');
   });
 });

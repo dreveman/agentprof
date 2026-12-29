@@ -182,10 +182,19 @@ Profiler themselves, pass its address to both tools with `--ui`.
 To let readers open the recording without having the file, it must be in Google
 Drive. If Drive is configured (`node "$SKILL_ROOT/bin/agentprof-drive.mjs" status`)
 and the user wants that, pass `--drive-link` (or `--drive-trace-id <FILE_ID>` if
-the recording is in Drive already). All links in the report then open it from there:
+the recording is in Drive already). All links in the report then open it from
+there. To also upload `report.html` privately to Google Drive and print a
+`ui.agentprof.dev` URL that renders the report directly in the browser without
+downloading, pass `--drive-upload` (which implies `--drive-link`):
 
 ```sh
-node "$SKILL_ROOT/bin/agentprof-report.mjs" --trace run.pftrace --drive-link --out report.html --out report.md page.html
+node "$SKILL_ROOT/bin/agentprof-report.mjs" --trace run.pftrace --drive-upload --out report.html --out report.md page.html
+```
+
+Or upload an already-generated `report.html` later:
+
+```sh
+node "$SKILL_ROOT/bin/agentprof-drive.mjs" upload report.html
 ```
 
 This uploads the recording and prints its file ID. **To make the report again, use
@@ -205,5 +214,6 @@ outputs and command lines. Names, paths in process or tool names, session IDs an
 anything your own queries select remain. Add `--include-content` only when the
 user asks for that text to be in the report.
 
-Tell the user where the files are, which one is for whom, and what they contain. Do not upload it without
-their permission.
+Tell the user where the files are, which one is for whom, and what they contain.
+If `--drive-upload` was used, print the `Open report in UI:` URL prominently on
+its own line. Do not upload reports without the user's permission.

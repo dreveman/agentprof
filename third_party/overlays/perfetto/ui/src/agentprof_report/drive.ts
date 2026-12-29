@@ -188,3 +188,24 @@ export async function recordingInDrive(options: {
   const link = new URL(formatUiDriveLink(trace, {...config, uiOrigin: ui ?? config.uiOrigin}));
   return {id: trace.id, ui: `${link.origin}${link.pathname}`, drive: link.search};
 }
+
+/** Uploads an HTML evidence report to Google Drive and returns its UI link. */
+export async function uploadReportToDrive(options: {
+  readonly reportPath: string;
+  /** Instead of the address in the settings. */
+  readonly ui?: string;
+  readonly configPath?: string;
+  readonly endpoints?: DriveEndpoints;
+}): Promise<{readonly file: UploadedFile; readonly link: string}> {
+  const {reportPath, ui, configPath, endpoints} = options;
+  const config = readSavedDriveConfig(configPath);
+  const file = await uploadFile(
+    reportPath,
+    'text/html',
+    await fetchAccessToken(config, endpoints),
+    config.folderId,
+    endpoints,
+  );
+  const link = formatUiDriveLink(file, {...config, uiOrigin: ui ?? config.uiOrigin});
+  return {file, link};
+}

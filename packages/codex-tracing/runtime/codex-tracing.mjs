@@ -2864,10 +2864,19 @@ Content-Type: ${options.mimeType}\r
     ...parsed.resourceKey ? { resourceKey: parsed.resourceKey } : {}
   };
 }
+function inferDriveMimeType(name) {
+  if (/\.html?$/i.test(name))
+    return "text/html";
+  if (/\.json$/i.test(name))
+    return "application/json";
+  if (/\.(md|markdown)$/i.test(name))
+    return "text/markdown";
+  return "application/octet-stream";
+}
 async function uploadFileToDrive(filePath, options) {
   const bytes = readFileSync7(filePath);
   const name = options.name ?? basename2(filePath);
-  const mimeType = options.mimeType ?? (name.endsWith(".json") ? "application/json" : "application/octet-stream");
+  const mimeType = options.mimeType ?? inferDriveMimeType(name);
   return uploadBytesToDrive(bytes, {
     name,
     mimeType,

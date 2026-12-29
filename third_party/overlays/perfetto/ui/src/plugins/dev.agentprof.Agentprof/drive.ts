@@ -15,6 +15,7 @@ import {
 } from './drive_project';
 import {showSetup} from './drive_setup';
 import {showShare} from './drive_share';
+import {registerReportViewer} from './report_viewer';
 import './drive.scss';
 
 export const OPEN_FROM_DRIVE_COMMAND = 'dev.agentprof.OpenFromGoogleDrive';
@@ -34,6 +35,7 @@ export function isDriveEnabled(app: App): boolean {
 
 export function registerDrive(app: App): DriveSettings {
   const settings = new DriveSettings(app);
+  registerReportViewer(app, OPEN_FROM_DRIVE_COMMAND);
   app.commands.registerCommand({
     id: 'dev.agentprof.SetUpGoogleDrive',
     name: 'Agent Profiler: Set up Google Drive',
@@ -99,7 +101,7 @@ async function openFromDrive(settings: DriveSettings): Promise<void> {
     title: 'Open from Google Drive',
     content: m(
       'p',
-      'Select a recording. To see it as someone saved it, select its .ui-state.json file too.',
+      'Select a recording or an evidence report. To see a recording as someone saved it, select its .ui-state.json file too.',
     ),
     buttons: [
       {text: 'Select files', value: 'select', primary: true},
