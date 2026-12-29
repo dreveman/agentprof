@@ -35,6 +35,7 @@ In `report.html`, events in charts and tables link to Agent Profiler, and `<ap-l
 
 The report doesn't contain the recording. Agent Profiler uses the one that is open, or one that the browser still has from before. Otherwise it asks the reader for the file, by name, and checks that it's the right one. The file isn't uploaded.
 
+- **Agents save the views themselves.** `agentprof-ui.mjs` in the skill opens the recording in an installed Chrome, Chromium or Edge without a window, and calls the tools that Agent Profiler offers through [WebMCP](https://github.com/webmachinelearning/webmcp). You can also save a view in the UI and give it to the agent.
 - The report builder checks every saved view: it must be from this recording, and its selected event must exist.
 - Notes, custom tabs and the scroll position of the overview are left out of saved views, because readers can't see that text in the report. `--include-content` keeps them.
 - `--ui` sets the address of an Agent Profiler that you host yourself.

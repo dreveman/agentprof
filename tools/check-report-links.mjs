@@ -212,13 +212,18 @@ try {
     await context.close();
   }
 
-  // The example report. Its links show what they say, and need no file.
-  {
-    const file = path.join(work, 'example.html');
+  const makeReport = (page, ...args) => {
+    const file = path.join(work, 'made.html');
     const made = spawnSync(process.execPath, ['artifacts/report/agentprof-report.mjs', '--stdlib', 'stdlib',
       '--trace-processor', process.env.PERFETTO_TRACE_PROCESSOR ?? 'third_party/src/perfetto/tools/trace_processor',
-      '--ui', UI, '--example', 'glimmer', '--trace', RECORDING, '--out', file, 'examples/glimmer/report.html'], {encoding: 'utf8'});
+      '--ui', UI, ...args, '--trace', RECORDING, '--out', file, page], {encoding: 'utf8'});
     assert.equal(made.status, 0, made.stderr);
+    return file;
+  };
+
+  // The example report. Its links show what they say, and need no file.
+  {
+    const file = makeReport('examples/glimmer/report.html', '--example', 'glimmer');
     const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
     const report = await context.newPage();
     report.on('pageerror', error => errors.push(error.message));
@@ -240,6 +245,50 @@ try {
     assert.equal(await ui.getByRole('dialog').count(), 0);
     assert.equal(context.pages().length, 2);
     assert.equal(await report.locator('.report-message').count(), 0);
+    await context.close();
+  }
+
+  // An agent saves views without a window, and links to them.
+  {
+    const views = path.join(work, 'views.json');
+    const save = async (steps, ...args) => {
+      await writeFile(views, JSON.stringify(steps));
+      return spawnSync(process.execPath, ['artifacts/report/agentprof-ui.mjs', '--ui', UI, '--browser', chromium.executablePath(),
+        '--no-sandbox', '--trace', RECORDING, ...args], {encoding: 'utf8', timeout: 180_000});
+    };
+    const bad = await save({'missing.json': [['select_sql_event', {table: 'slice', id: 99_999_999}]],
+      'unknown.json': [['navigate', {page: '/agentprof/turns'}], ['click', 'Expand turn 9']]}, views);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stdout, /missing\.json\n {2}Not saved: Event 99999999 is not in the timeline/);
+    assert.match(bad.stdout, /unknown\.json\n {2}navigate: OK\n {2}Not saved: Nothing to click has the name "Expand turn 9"\. These have one: .*Expand turn 1/);
+    await assert.rejects(readFile(path.join(work, 'missing.json')));
+    const tools = await save({}, '--tools');
+    assert.match(tools.stdout, /^select_sql_event: [\s\S]*^save_ui_state: /m);
+
+    const good = await save({
+      'turn.json': [['navigate', {page: '/agentprof/turns'}], ['click', 'Expand turn 1'], ['click', 'Model response', 2]],
+      'slowest.json': [['navigate', {page: '/viewer'}], ['select_sql_event', {table: 'slice', id: slowest.id}]],
+    }, views);
+    assert.equal(good.status, 0, good.stdout + good.stderr);
+    assert.match(good.stdout, /Shows \/agentprof\/turns\. Saved, with turn\.png[\s\S]*Shows \/viewer, event 42410 selected\. Saved, with slowest\.png/);
+    assert.equal((await readFile(path.join(work, 'turn.png'))).subarray(1, 4).toString(), 'PNG');
+    // Every view starts from the beginning, so the second has no open turn.
+    const rows = async name => JSON.parse(await readFile(path.join(work, name), 'utf8')).perfetto.store[0].state['agentprof.profile.turns.responses'];
+    assert.deepEqual([await rows('turn.json'), await rows('slowest.json')], [[slowest.id], undefined]);
+
+    const page = path.join(work, 'page.html');
+    await writeFile(page, '<h1>Views</h1><p><ap-link state="turn.json" label="Its turn"></ap-link> <ap-link state="slowest.json" label="The slowest"></ap-link></p>');
+    const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+    const report = await context.newPage();
+    await report.goto(pathToFileURL(makeReport(page, '--example', 'glimmer')).href);
+    const [ui] = await Promise.all([context.waitForEvent('page'), report.getByRole('button', {name: 'Its turn'}).click()]);
+    ui.setDefaultTimeout(60_000);
+    ui.on('pageerror', error => errors.push(error.message));
+    await ui.getByText('944 output tokens').waitFor();
+    await ui.getByText('Prefill (EXTEND) #2039').waitFor();
+    await report.getByRole('button', {name: 'The slowest'}).click();
+    await seesEvent(ui, slowest.id);
+    assert.equal(await ui.getByRole('dialog').count(), 0);
     await context.close();
   }
 

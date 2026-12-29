@@ -11,6 +11,7 @@ import {
 import type {TraceImpl} from '../../core/trace_impl';
 import type {Trace} from '../../public/trace';
 import {showModal} from '../../widgets/modal';
+import type {IntellettoToolRegistrar} from '../dev.perfetto.Intelletto';
 import {traceHref} from './navigation';
 
 export const SAVE_UI_STATE_COMMAND = 'dev.agentprof.SaveUiState';
@@ -63,6 +64,24 @@ export function registerUiStateCommands(trace: Trace): void {
         showUiStateError(message);
         return [message];
       }
+    },
+  });
+}
+
+/** Lets agents save the state, in the UI's assistant and through WebMCP. */
+export function registerUiStateTool(registrar: IntellettoToolRegistrar): void {
+  registrar.registerTool({
+    name: 'save_ui_state',
+    description:
+      'Save what the UI shows now: the page, open rows, the selected event, ' +
+      'track groups, zoom, pins and notes. Returns the text of a UI state ' +
+      'file. Write it to a .json file unchanged. "Open UI state" opens it ' +
+      'again, and evidence reports can link to it.',
+    mutating: false,
+    shape: {},
+    callback: async () => {
+      const {trace} = AppImpl.instance;
+      return trace === undefined ? 'No recording is open.' : captureUiState(trace);
     },
   });
 }

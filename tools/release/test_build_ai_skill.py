@@ -28,10 +28,13 @@ class ReleaseSkillTest(unittest.TestCase):
         self.report_tool.write_text("// report tool\n")
         self.drive_tool = self.root / "drive-tool.mjs"
         self.drive_tool.write_text("// drive tool\n")
+        self.ui_tool = self.root / "ui-tool.mjs"
+        self.ui_tool.write_text("// UI tool\n")
         self.archive = self.build(self.root / "out")
 
     def build(self, out, **options):
-        return builder.build(out, REVISION, EPOCH, report_tool=self.report_tool, drive_tool=self.drive_tool, **options)
+        return builder.build(out, REVISION, EPOCH, report_tool=self.report_tool, drive_tool=self.drive_tool,
+                             ui_tool=self.ui_tool, **options)
 
     def extract(self):
         return builder.extract_verified(self.archive, self.root / "extracted")
@@ -44,6 +47,7 @@ class ReleaseSkillTest(unittest.TestCase):
         drive_tool = skill / "bin/agentprof-drive.mjs"
         self.assertEqual("// drive tool\n", drive_tool.read_text())
         self.assertTrue(drive_tool.stat().st_mode & stat.S_IXUSR)
+        self.assertEqual("// UI tool\n", (skill / "bin/agentprof-ui.mjs").read_text())
         self.report_tool.unlink()
         with self.assertRaisesRegex(ValueError, "build-report"):
             self.build(self.root / "missing")
