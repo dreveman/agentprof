@@ -176,4 +176,5 @@ and do not upload artifacts without the user's authorization.
 ## Related workflows
 
 - No recording yet, or install the recording integrations: [capture_an_agent_run.md]($SKILL_ROOT/workflows/agentprof/capture_an_agent_run.md)
+- You were given a report about the run, as report.md or report.html: [act_on_evidence_report.md]($SKILL_ROOT/workflows/agentprof/act_on_evidence_report.md)
 - The user wants a file to share, with charts and numbers from the trace: [create_evidence_report.md]($SKILL_ROOT/workflows/agentprof/create_evidence_report.md)

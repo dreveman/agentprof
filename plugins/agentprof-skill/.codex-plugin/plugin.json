@@ -1,6 +1,6 @@
 {
   "name": "agentprof-skill",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Analyze recordings of coding agents and PyTorch workloads",
   "author": {
     "name": "Agent Profiler"

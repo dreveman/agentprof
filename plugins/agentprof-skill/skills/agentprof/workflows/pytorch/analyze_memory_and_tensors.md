@@ -22,15 +22,27 @@ SELECT * FROM org_pytorch_memory_timeline ORDER BY span_id, device_type, device_
 
 ## 2. Inspect operator tensor input shapes, dtypes, and strides
 
-Load `org.pytorch.tensors` (mirrors the **Tensors** tab):
+Load `org.pytorch.tensor_shapes` (mirrors the **Tensors** tab):
+
+```sql
+INCLUDE PERFETTO MODULE org.pytorch.tensor_shapes;
+SELECT span_id, operator, input, tensor, dtype, dims, strides, calls
+FROM org_pytorch_tensor_shapes
+ORDER BY calls DESC LIMIT 200;
+```
+
+- One row per operator, input and shape, with the number of calls that had it.
+  `tensor` is the position in an input that is a list of tensors.
+- `dims` of `[]` is a scalar. `NULL` means that it was not recorded.
+
+For the inputs of single calls, also those that are not tensors:
 
 ```sql
 INCLUDE PERFETTO MODULE org.pytorch.tensors;
-SELECT * FROM org_pytorch_tensor_input_fields LIMIT 200;
+SELECT * FROM org_pytorch_tensor_input_fields ORDER BY id, key LIMIT 200;
 ```
 
-- Rows are keyed by `(span_id, id, name, key, value)` where `id` is the `cpu_op`
-  slice ID and `key` encodes
+- `id` is the `cpu_op` slice ID and `key` encodes
   `kineto.inputs[<i>].(dtype|type_name|dims[<d>]|strides[<s>])`.
 - `dtype` is a `ScalarType` enum name, such as `SCALAR_TYPE_BFLOAT16`; an input
   whose type the enum does not have, such as a non-tensor `Scalar`, has

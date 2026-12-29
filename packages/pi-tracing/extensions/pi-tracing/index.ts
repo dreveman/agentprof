@@ -21,6 +21,14 @@ import {
 import { formatProbe, runProbe } from "./probe.ts";
 import { assistantAnnotations, correlationId, headerValue, promptAnnotations, reportedTokenUsage, responseTextAnnotations, responseTextLimit, scriptAnnotations, tokenCount, toolArgumentAnnotations, toolOutputAnnotations, toolOutputLimit, TRACE_VERSION, traceIdFromTraceparent } from "./annotations.ts";
 import {captureContentsEnabled} from '../../../agent-tracing/content.ts';
+import {
+  autoUploadTrace,
+  dismissDriveSetup,
+  driveConfigPath,
+  driveSetupHint,
+  formatDriveStatus,
+  readDriveConfig,
+} from '../../../agent-tracing/drive.ts';
 import { defaultOutDir, describeBytes, Recorder, sanitizeArgv0, sanitizeSessionTag } from "./tracer.ts";
 import type { TraceManifest } from "./tracer.ts";
 import type { TrackSet } from "./tracks.ts";
@@ -150,6 +158,9 @@ interface SessionState {
   compaction: {span: number | null; beforeTokens: number | undefined; at: bigint} | null;
   /** A `/trace` turn is in flight: stop and publish when it settles. */
   traceTurnPending: boolean;
+  /** Most recent Google Drive UI link / warning from auto-upload. */
+  lastDriveLink?: string;
+  lastDriveWarning?: string;
   toolSpans: Map<string, number>;
   toolLastPartialBytes: Map<string, number>;
   /** toolCallId -> flow linkage: the id shared by the main-thread issue event
@@ -487,6 +498,16 @@ export default function (pi: ExtensionAPI) {
       }
       if (!started.started) recorder.setConfigError(`autostart failed: ${started.message}`);
     }
+    if (childRole === null) {
+      const hint = driveSetupHint(process.env, "/tracing drive dismiss");
+      if (hint !== undefined) {
+        try {
+          notify(ctx, hint, "info");
+        } catch {
+          // ignore headless notify failures
+        }
+      }
+    }
     refreshWidget(ctx);
   });
 
@@ -497,9 +518,17 @@ export default function (pi: ExtensionAPI) {
       const manifest = await session.recorder.shutdownFinalize(event.reason);
       if (manifest !== null) {
         try {
+          const upload = !manifest.recordingPath && !manifest.shutdownTruncated && !manifest.error
+            ? await autoUploadTrace(manifest.path, {timeoutMs: 15_000})
+            : undefined;
+          const driveNote = upload?.uploaded && upload.link
+            ? `\nOpen in UI: ${upload.link}`
+            : upload?.warning
+              ? `\n${upload.warning}`
+              : "";
           // Pi may already have stopped its terminal UI. Write synchronously
           // so the path survives process.exit(), also keeping JSON stdout clean.
-          const message = `pi-tracing: ${manifest.recordingPath ? "contributed to" : manifest.shutdownTruncated ? "retained" : "finalized"} ${manifest.recordingPath ?? manifest.path} (${manifest.packets} packets${manifest.systemTracePath ? `, system trace: ${manifest.systemTracePath}` : ""}${manifest.incompleteProcesses ? ", incomplete child capture" : ""}${manifest.error ? `, ${manifest.error}` : ""})`;
+          const message = `pi-tracing: ${manifest.recordingPath ? "contributed to" : manifest.shutdownTruncated ? "retained" : "finalized"} ${manifest.recordingPath ?? manifest.path} (${manifest.packets} packets${manifest.systemTracePath ? `, system trace: ${manifest.systemTracePath}` : ""}${manifest.incompleteProcesses ? ", incomplete child capture" : ""}${manifest.error ? `, ${manifest.error}` : ""})${driveNote}`;
           if (event.reason === "quit") {
             writeSync(2, `${message}\n`);
           } else {
@@ -1263,6 +1292,8 @@ export default function (pi: ExtensionAPI) {
     const last = session.recorder.getLastTrace();
     if (last !== null) {
       lines.push(`last trace: ${last.recordingPath ?? last.path} packets=${last.packets} dropped=${last.droppedEvents}${last.shutdownTruncated ? " TRUNCATED" : ""} (${last.reason})`);
+      if (session.lastDriveLink) lines.push(`Open in UI: ${session.lastDriveLink}`);
+      else if (session.lastDriveWarning) lines.push(session.lastDriveWarning);
     }
     const launches = session.recorder.getChildLaunches();
     if (launches.length > 0) {
@@ -1309,9 +1340,19 @@ export default function (pi: ExtensionAPI) {
       notify(ctx, "pi-tracing: nothing recording", "warning");
       return;
     }
+    const upload = !manifest.recordingPath && !manifest.shutdownTruncated && !manifest.error
+      ? await autoUploadTrace(manifest.path)
+      : undefined;
+    session.lastDriveLink = upload?.uploaded ? upload.link : undefined;
+    session.lastDriveWarning = upload?.warning;
+    const driveNote = upload?.uploaded && upload.link
+      ? `\nOpen in UI: ${upload.link}`
+      : upload?.warning
+        ? `\n${upload.warning}`
+        : "";
     const head = `pi-tracing: ${manifest.recordingPath ? "contributed to" : manifest.shutdownTruncated ? "retained" : "published"} ${manifest.recordingPath ?? manifest.path} (${manifest.packets} packets, ${manifest.droppedEvents} dropped${manifest.systemTracePath ? `, system trace: ${manifest.systemTracePath}` : ""}${manifest.error ? `, error: ${manifest.error}` : ""})`;
     const detail = manifest.incompleteProcesses ? " Some child processes could not flush before stop; their available events are included and open spans are marked incomplete." : "";
-    notify(ctx, head + detail, manifest.shutdownTruncated || manifest.error || manifest.incompleteProcesses ? "warning" : "info");
+    notify(ctx, head + detail + driveNote, manifest.shutdownTruncated || manifest.error || manifest.incompleteProcesses || Boolean(upload?.warning) ? "warning" : "info");
   };
 
   const startCapture = async (ctx: ExtensionContext, name?: string, outputPath?: string) => {
@@ -1372,16 +1413,26 @@ export default function (pi: ExtensionAPI) {
       const path = manifest.shutdownTruncated ? manifest.path : manifest.recordingPath ?? manifest.path;
       const successful = !manifest.shutdownTruncated && manifest.error === undefined;
       const published = !manifest.shutdownTruncated && manifest.recordingPath === undefined;
+      const upload = successful && published ? await autoUploadTrace(path) : undefined;
+      if (session !== null) {
+        session.lastDriveLink = upload?.uploaded ? upload.link : undefined;
+        session.lastDriveWarning = upload?.warning;
+      }
       const warning = manifest.error ?? (manifest.incompleteProcesses ? "some child processes did not flush completely" : undefined);
-      return {content: [{type: "text", text: `${manifest.shutdownTruncated ? "Retained" : manifest.recordingPath ? "Contributed to" : "Published"} trace: ${path}${manifest.systemTracePath ? `; system trace: ${manifest.systemTracePath}` : ""}${warning ? `; warning: ${warning}` : ""}`}],
-        details: {stopped: true, path, ...(manifest.systemTracePath ? {systemTracePath: manifest.systemTracePath} : {}), published, contributed: manifest.recordingPath !== undefined, packets: manifest.packets,
+      const driveSuffix = upload?.uploaded && upload.link
+        ? `\nOpen in UI: ${upload.link}`
+        : upload?.warning
+          ? `\n${upload.warning}`
+          : "";
+      return {content: [{type: "text", text: `${manifest.shutdownTruncated ? "Retained" : manifest.recordingPath ? "Contributed to" : "Published"} trace: ${path}${manifest.systemTracePath ? `; system trace: ${manifest.systemTracePath}` : ""}${warning ? `; warning: ${warning}` : ""}${driveSuffix}`}],
+        details: {stopped: true, path, ...(manifest.systemTracePath ? {systemTracePath: manifest.systemTracePath} : {}), ...(upload?.uploaded && upload.link ? {driveLink: upload.link, driveFileId: upload.fileId} : {}), ...(upload?.warning ? {driveWarning: upload.warning} : {}), published, contributed: manifest.recordingPath !== undefined, packets: manifest.packets,
           droppedEvents: manifest.droppedEvents, incompleteProcesses: manifest.incompleteProcesses ?? false,
           warning}, isError: !successful};
     },
   });
 
   pi.registerCommand("tracing", {
-    description: "Perfetto capture: start|stop|status|categories|probe",
+    description: "Perfetto capture: start|stop|status|drive|categories|probe",
     handler: async (raw, ctx) => {
       const args = raw.trim().split(/\s+/).filter((part) => part !== "");
       const sub = args.shift() ?? "status";
@@ -1444,11 +1495,25 @@ export default function (pi: ExtensionAPI) {
         notify(ctx, formatProbe(runProbe()), "info");
         return;
       }
+      if (sub === "drive") {
+        const action = args[0] ?? "status";
+        if (action === "dismiss") {
+          const file = dismissDriveSetup();
+          notify(ctx, `pi-tracing: Google Drive startup hint hidden (${file})`, "info");
+          return;
+        }
+        if (action === "status") {
+          notify(ctx, `pi-tracing: ${formatDriveStatus(readDriveConfig(), driveConfigPath())}`, "info");
+          return;
+        }
+        notify(ctx, "pi-tracing: usage: /tracing drive [status|dismiss]", "error");
+        return;
+      }
       if (sub === "arm" || sub === "disarm") {
         notify(ctx, "pi-tracing: flight recording is unsupported; use start/stop", "warning");
         return;
       }
-      notify(ctx, "pi-tracing: usage: /tracing start|stop|status|categories|probe", "error");
+      notify(ctx, "pi-tracing: usage: /tracing start|stop|status|drive|categories|probe", "error");
     },
   });
 

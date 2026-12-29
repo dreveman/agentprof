@@ -6,8 +6,9 @@ description: >-
   and memory it used, and what changed between two runs. Also follows a
   response into the model server (SGLang, PyTorch): inference steps, prefill
   and decode, GPU kernels, operators, tensors and ranks. Use for .pftrace files
-  and TARs recorded with Agent Profiler or PyTorch Profiler, and to record a
-  run of Pi, Claude Code, Codex or Muse Code.
+  and TARs recorded with Agent Profiler or PyTorch Profiler, to record a run of
+  Pi, Claude Code, Codex or Muse Code, and to set up Google Drive for sharing
+  recordings.
 ---
 
 # Agent Profiler
@@ -100,7 +101,9 @@ two queries does not need a file.
    - Context growth or compaction: [Context pressure]($SKILL_ROOT/workflows/agentprof/analyze_context_pressure.md)
    - Before/after or harness/model comparisons: [Compare runs]($SKILL_ROOT/workflows/agentprof/compare_agent_runs.md)
    - CPU and memory of the agent, its programs and the machine: [Runtime resources]($SKILL_ROOT/workflows/agentprof/correlate_runtime_resources.md)
-   - Findings to share as a file, for agent or PyTorch recordings: [Create an evidence report]($SKILL_ROOT/workflows/agentprof/create_evidence_report.md)
+   - Findings to share as a file or hand to another agent, for agent or PyTorch recordings: [Create an evidence report]($SKILL_ROOT/workflows/agentprof/create_evidence_report.md)
+   - You were given an evidence report (`report.md` or `report.html`): [Act on a report]($SKILL_ROOT/workflows/agentprof/act_on_evidence_report.md)
+   - Share recordings with Google Drive, or fix that setup: [Set up Google Drive]($SKILL_ROOT/workflows/agentprof/set_up_google_drive.md)
 
 2. **PyTorch Profiler** (`kineto` and `PyTorch Workload` recordings)
    - Unfamiliar PyTorch trace, span inventory, steps and workload metrics: [Investigate a span]($SKILL_ROOT/workflows/pytorch/investigate_pytorch_span.md)
