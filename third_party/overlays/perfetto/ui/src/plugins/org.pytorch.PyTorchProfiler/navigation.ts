@@ -123,7 +123,6 @@ export function overviewSubpage(
     currentPage !== undefined && currentPage !== OVERVIEW_BASE;
   if (isSecondaryOpen) {
     secondaryPaneWasOpen = true;
-    restoredRoutePending = false;
     if (trace.engine.engineId === lastOverviewEngineId) {
       const sub = lastOverviewRoute.slice(OVERVIEW_BASE.length);
       return sub || undefined;
@@ -137,7 +136,8 @@ export function overviewSubpage(
   ) {
     // Keep restoredRoutePending across redraws on the temporary bare initial
     // route while trace load / state restore finishes navigating; explicit
-    // navigation or opening a secondary pane clears it.
+    // navigation clears it. Opening a secondary pane doesn't, because a trace
+    // that opens in a saved state can show one before the initial route.
     secondaryPaneWasOpen = false;
     const sub = lastOverviewRoute.slice(OVERVIEW_BASE.length);
     return sub || undefined;
