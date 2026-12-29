@@ -15,6 +15,14 @@ import {readExport, validSession, string, object, integer, type NativeSession} f
 import {processStartMarker, sameProcess} from '../agent-tracing/process-identity.ts';
 import {captureContentsEnabled} from '../agent-tracing/content.ts';
 import {
+  autoUploadTrace,
+  dismissDriveSetup,
+  driveConfigPath,
+  driveSetupHint,
+  formatDriveStatus,
+  readDriveConfig,
+} from '../agent-tracing/drive.ts';
+import {
   companionSystemTracePath,
   startDetachedSystemTraceSync,
   stopDetachedSystemTrace,
@@ -189,11 +197,14 @@ export async function control(data: string, id: string, action: string, output?:
       } finally {await rm(temporary, {force: true});}
       const sysResult = await stopDetachedSystemTrace(
         join(data, 'systrace', id), companionSystemTracePath(record.output!));
+      const upload = await autoUploadTrace(record.output!);
       record.saved = record.output;
       record.summary = {
         ...converted.summary,
         ...(sysResult?.saved && sysResult.path ? {systemTracePath: sysResult.path} : {}),
         ...(sysResult?.warning ? {systemTraceWarning: sysResult.warning} : {}),
+        ...(upload.uploaded && upload.link ? {driveLink: upload.link, driveFileId: upload.fileId} : {}),
+        ...(upload.warning ? {driveWarning: upload.warning} : {}),
       };
       record.capture = undefined; record.stopping = false;
       await atomicJson(path, record);
@@ -263,24 +274,46 @@ export async function hook(data: string, payload: Record<string, any>, pid = pro
     });
   }
   if (event === 'UserPromptSubmit' && controlPrompt(command)) {
+    const driveMatch = /^(?:\/)?tracing drive(?:\s+(status|dismiss))?$/.exec(command);
+    if (driveMatch) {
+      const sub = driveMatch[1] ?? 'status';
+      const message = sub === 'dismiss'
+        ? `Agent Profiler: Google Drive startup hint hidden (${dismissDriveSetup()}).`
+        : `Agent Profiler: ${formatDriveStatus(readDriveConfig(), driveConfigPath())}`;
+      return {decision: 'block', reason: message, systemMessage: message};
+    }
     const [, action, output] = /^(?:\/)?tracing (start|stop|status)(?:\s+(.+))?$/.exec(command)!;
     const result = await control(data, id, action!, output);
     if (result.state === 'recording') await onWatcherNeeded?.();
-    const message = `Agent Profiler: ${result.state}${result.output_path ? ` — ${result.output_path}` : ''}`;
+    const driveLink = typeof result.summary?.driveLink === 'string' ? result.summary.driveLink : undefined;
+    const driveWarning = typeof result.summary?.driveWarning === 'string' ? result.summary.driveWarning : undefined;
+    const driveNote = driveLink ? ` · Open in UI: ${driveLink}` : driveWarning ? ` (${driveWarning})` : '';
+    const message = `Agent Profiler: ${result.state}${result.output_path ? ` — ${result.output_path}` : ''}${driveNote}`;
     return {decision: 'block', reason: message, systemMessage: message};
   }
   const autoSetting = (process.env.AGENTPROF_AUTO_TRACE ?? '').toLowerCase();
-  if (event === 'SessionStart' && payload.source !== 'fork' && !(await readJson(statePath(data, id)))?.parentSession &&
+  const isRootStartup = event === 'SessionStart' && payload.source !== 'fork' && !(await readJson(statePath(data, id)))?.parentSession;
+  const driveHint = isRootStartup && payload.source === 'startup'
+    ? driveSetupHint(process.env, 'tracing drive dismiss')
+    : undefined;
+  if (isRootStartup &&
       (autoSetting === '1' || autoSetting === 'true' ||
        (!['0', 'false'].includes(autoSetting) &&
         (process.env.AGENTPROF_MUSE_AUTO_START === '1' || (await readJson(join(data, 'config.json')))?.auto_start)))) {
     const result = await control(data, id, 'start');
     if (result.state === 'recording') await onWatcherNeeded?.();
-    return {systemMessage: `Agent Profiler recording: ${result.output_path}`};
+    const msg = `Agent Profiler recording: ${result.output_path}`;
+    return {systemMessage: driveHint ? `${driveHint}\n${msg}` : msg};
   }
+  if (driveHint) return {systemMessage: driveHint};
   if (event === 'SessionEnd') {
     const result = await control(data, id, 'finish');
-    if (result.state === 'saved') return {systemMessage: `Agent Profiler trace saved: ${result.output_path}`};
+    if (result.state === 'saved') {
+      const driveLink = typeof result.summary?.driveLink === 'string' ? result.summary.driveLink : undefined;
+      const driveWarning = typeof result.summary?.driveWarning === 'string' ? result.summary.driveWarning : undefined;
+      const driveNote = driveLink ? ` · Open in UI: ${driveLink}` : driveWarning ? ` (${driveWarning})` : '';
+      return {systemMessage: `Agent Profiler trace saved: ${result.output_path}${driveNote}`};
+    }
   }
   if (missingWatcher) await onWatcherNeeded?.();
   return {};

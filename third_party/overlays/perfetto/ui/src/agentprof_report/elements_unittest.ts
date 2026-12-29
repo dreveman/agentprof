@@ -134,6 +134,7 @@ test('profiles are chosen by the number that --profiles lists', async () => {
 
 // The same numbers twice: what agents read, and what people see.
 const EVIDENCE: Readonly<Record<string, ReadonlyArray<readonly [text: string, drawn: string]>>> = {
+  'link': [['Open in Agent Profiler UI', 'Open in Agent Profiler UI']],
   'summary': [['duration_ms: 10000', '10.00 s'], ['tokens_per_s: 50', 'TOKENS/S50'], ['context_share: 0.025', '2.5%']],
   'activity': [['models_only_ms: 5900', '5.90 s'], ['scripts_only_ms: 50', '50.0 ms'], ['harness_cpu_ms: 500', '500.0 ms harness CPU']],
   'turns': [['models_only_ns: 6000000000', 'Model 6.00 s'], ['| 501 | assistant-message | — | 3000000000 | 150 | 200 |', '150.0 ms · 200 output tokens'],

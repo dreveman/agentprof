@@ -12,6 +12,14 @@ import {readKnownSession} from './metadata.ts';
 import {tagControlScripts} from './plugin-observations.ts';
 import {readOtel, object, string, array, attributes, isoTime, ns, type Span} from './otel.ts';
 import {omitContent} from '../agent-tracing/content.ts';
+import {
+  autoUploadTrace,
+  dismissDriveSetup,
+  driveConfigPath,
+  driveSetupHint,
+  formatDriveStatus,
+  readDriveConfig,
+} from '../agent-tracing/drive.ts';
 import type {Observation} from './convert.ts';
 import {processStartMarker, sameProcess} from '../agent-tracing/process-identity.ts';
 
@@ -136,7 +144,13 @@ export class Collector {
         }
         capture.journal.close(capture.end!, incomplete);
         const summary = publish(capture.journal.directory);
-        const result = {state: 'saved', ...summary};
+        const upload = await autoUploadTrace(summary.output);
+        const result = {
+          state: 'saved',
+          ...summary,
+          ...(upload.uploaded && upload.link ? {driveLink: upload.link, driveFileId: upload.fileId} : {}),
+          ...(upload.warning ? {driveWarning: upload.warning} : {}),
+        };
         // The output and summary are already published; failing to update the
         // receiver's status file must not turn successful work into an error.
         try {this.recordState(id, result); this.terminalResults.delete(id);}
@@ -227,11 +241,24 @@ export class Collector {
     if (data.model && event !== 'SubagentStart') session.model = string(data.model);
     if (data.parent_session) session.parent = string(data.parent_session);
     if (event === 'SessionStart') session.ended = false;
+    const driveHint = event === 'SessionStart' && firstStart && !session.parent && string(data.source) === 'startup'
+      ? driveSetupHint(process.env, 'tracing drive dismiss')
+      : undefined;
     if (event === 'SessionStart' && firstStart && (session.autoTrace === true || (session.autoTrace !== false && autoStart)) && ['startup', 'resume'].includes(string(data.source))) {
       const result = this.start(id, undefined, this.captureContents, {auto: session.autoTrace === true});
-      return {systemMessage: `Agent Profiler: recording to ${result.output}`};
+      const msg = `Agent Profiler: recording to ${result.output}`;
+      return {systemMessage: driveHint ? `${driveHint}\n${msg}` : msg};
     }
+    if (driveHint) return {systemMessage: driveHint};
     if (event === 'UserPromptSubmit') {
+      const driveControl = string(data.prompt).trim().match(/^tracing drive(?:\s+(status|dismiss))?$/);
+      if (driveControl) {
+        const sub = driveControl[1] ?? 'status';
+        const msg = sub === 'dismiss'
+          ? `Google Drive startup hint hidden (${dismissDriveSetup()}).`
+          : formatDriveStatus(readDriveConfig(), driveConfigPath());
+        return {decision: 'block', reason: `Agent Profiler: ${msg}`};
+      }
       const control = string(data.prompt).trim().match(/^tracing (start|stop|status)(?:\s+(.+))?$/);
       if (control) {
         const capture = this.captureFor(id);
@@ -243,8 +270,9 @@ export class Collector {
         catch (error) {result = {state: 'error', error: String(error)};}
         if (!capture && control[1] === 'start') this.captureFor(id)?.journal.add(observation);
         const status = object(result);
+        const driveSuffix = status.driveLink ? ` · Open in UI: ${status.driveLink}` : status.driveWarning ? ` (${status.driveWarning})` : '';
         const message = status.state === 'recording' ? `Recording to ${status.output}` :
-          status.state === 'saved' ? `Saved ${status.output}` : status.state === 'saving' ? `Saving ${status.output}` :
+          status.state === 'saved' ? `Saved ${status.output}${driveSuffix}` : status.state === 'saving' ? `Saving ${status.output}` :
           status.state === 'idle' ? 'Not recording.' : string(status.error) || string(status.message);
         return {decision: 'block', reason: `Agent Profiler: ${message}`};
       }

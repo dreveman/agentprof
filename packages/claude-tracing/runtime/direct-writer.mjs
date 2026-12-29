@@ -1931,16 +1931,333 @@ function finishDirectCapture(directory) {
   return summary;
 }
 
+// packages/agent-tracing/drive.ts
+import { createHash, randomBytes as randomBytes2, randomUUID as randomUUID2 } from "node:crypto";
+import { existsSync as existsSync3, mkdirSync as mkdirSync3, readFileSync as readFileSync6, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { createServer, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { homedir } from "node:os";
+import { basename, dirname as dirname3, join as join3 } from "node:path";
+var DEFAULT_UI_ORIGIN = "https://ui.agentprof.dev";
+var CLIENT_ID_RE = /^(\d{6,20})(-[a-z0-9]+)?\.apps\.googleusercontent\.com$/;
+var API_KEY_RE = /^[\w-]{20,100}$/;
+var DEFAULT_ENDPOINTS = {
+  authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+  tokenUrl: "https://oauth2.googleapis.com/token",
+  uploadUrl: "https://www.googleapis.com/upload/drive/v3/files",
+  filesUrl: "https://www.googleapis.com/drive/v3/files"
+};
+function driveProjectNumber(clientId) {
+  if (!clientId)
+    return;
+  return CLIENT_ID_RE.exec(clientId.trim())?.[1];
+}
+function normalizeUiOrigin(origin) {
+  const raw = (origin ?? DEFAULT_UI_ORIGIN).trim();
+  if (!raw)
+    return DEFAULT_UI_ORIGIN;
+  const parsed = new URL(raw);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`UI origin must use http or https: ${raw}`);
+  }
+  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+}
+function driveConfigPath(env = process.env) {
+  const explicit = env.AGENTPROF_DRIVE_CONFIG?.trim();
+  if (explicit)
+    return explicit;
+  const xdg = env.XDG_CONFIG_HOME?.trim();
+  if (xdg)
+    return join3(xdg, "agentprof", "drive.json");
+  const home = env.HOME?.trim() || homedir();
+  return join3(home, ".config", "agentprof", "drive.json");
+}
+function readDriveConfig(env = process.env) {
+  const file = driveConfigPath(env);
+  if (!existsSync3(file))
+    return { version: 1 };
+  try {
+    const parsed = JSON.parse(readFileSync6(file, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      return { version: 1 };
+    const obj = parsed;
+    const str = (key) => typeof obj[key] === "string" && obj[key].trim() ? obj[key].trim() : undefined;
+    const bool = (key) => typeof obj[key] === "boolean" ? obj[key] : undefined;
+    return {
+      version: 1,
+      webClientId: str("webClientId"),
+      apiKey: str("apiKey"),
+      uiOrigin: str("uiOrigin"),
+      desktopClientId: str("desktopClientId"),
+      desktopClientSecret: str("desktopClientSecret"),
+      refreshToken: str("refreshToken"),
+      autoUpload: bool("autoUpload"),
+      folderId: str("folderId"),
+      dismissed: bool("dismissed")
+    };
+  } catch {
+    return { version: 1 };
+  }
+}
+function writeDriveConfig(config, env = process.env) {
+  const file = driveConfigPath(env);
+  const dir = dirname3(file);
+  mkdirSync3(dir, { recursive: true, mode: 448 });
+  const clean = { version: 1 };
+  for (const [key, value] of Object.entries(config)) {
+    if (key !== "version" && value !== undefined)
+      clean[key] = value;
+  }
+  const tmp = `${file}.${randomUUID2()}.tmp`;
+  try {
+    writeFileSync3(tmp, JSON.stringify(clean, null, 2) + `
+`, { mode: 384, flag: "wx" });
+    renameSync2(tmp, file);
+  } finally {
+    rmSync2(tmp, { force: true });
+  }
+  return file;
+}
+function dismissDriveSetup(env = process.env) {
+  const current = readDriveConfig(env);
+  return writeDriveConfig({ ...current, dismissed: true }, env);
+}
+function isDriveConfigured(config) {
+  return Boolean(config.webClientId && CLIENT_ID_RE.test(config.webClientId) && config.apiKey && API_KEY_RE.test(config.apiKey) || config.refreshToken);
+}
+function canUploadToDrive(config) {
+  return Boolean(config.desktopClientId && config.refreshToken);
+}
+function isAutoUploadEnabled(config, env = process.env) {
+  const override = (env.AGENTPROF_AUTO_UPLOAD ?? "").trim().toLowerCase();
+  if (override === "0" || override === "false" || override === "off")
+    return false;
+  if (!canUploadToDrive(config))
+    return false;
+  if (override === "1" || override === "true" || override === "on")
+    return true;
+  return config.autoUpload === true;
+}
+function formatDriveLink(options) {
+  const ids = options.stateId ? [options.traceId, options.stateId] : [options.traceId];
+  const resourceKeys = {};
+  if (options.traceResourceKey)
+    resourceKeys[options.traceId] = options.traceResourceKey;
+  if (options.stateId && options.stateResourceKey)
+    resourceKeys[options.stateId] = options.stateResourceKey;
+  const state = { ids };
+  if (Object.keys(resourceKeys).length > 0)
+    state.resourceKeys = resourceKeys;
+  const base = normalizeUiOrigin(options.uiOrigin);
+  const url = new URL(base.endsWith("/") ? base : `${base}/`);
+  url.searchParams.set("state", JSON.stringify(state));
+  if (options.webClientId && options.apiKey) {
+    url.searchParams.set("drive_client", options.webClientId);
+    url.searchParams.set("drive_key", options.apiKey);
+  }
+  return url.toString();
+}
+function formatDriveStatus(config, configFile) {
+  const parts = [];
+  if (isDriveConfigured(config)) {
+    const project = driveProjectNumber(config.webClientId ?? config.desktopClientId);
+    parts.push(`Google Drive configured${project ? ` (project ${project})` : ""}`);
+  } else {
+    parts.push("Google Drive not configured");
+  }
+  if (canUploadToDrive(config)) {
+    parts.push(`auto-upload: ${config.autoUpload ? "on" : "off"}`);
+  } else {
+    parts.push("CLI upload: not signed in");
+  }
+  if (config.dismissed && !isDriveConfigured(config)) {
+    parts.push("startup hint: dismissed");
+  }
+  return `${parts.join(" · ")} (${configFile})`;
+}
+function sendHttpRequest(urlString, options) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(urlString);
+    const transport = parsed.protocol === "http:" ? httpRequest : httpsRequest;
+    const payload = typeof options.body === "string" ? Buffer.from(options.body, "utf8") : options.body;
+    const headers = {
+      ...options.headers ?? {},
+      ...payload !== undefined ? { "content-length": String(payload.length) } : {}
+    };
+    const req = transport({
+      protocol: parsed.protocol,
+      hostname: parsed.hostname,
+      port: parsed.port || undefined,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: options.method,
+      headers,
+      timeout: options.timeoutMs ?? 30000
+    }, (res) => {
+      const chunks = [];
+      let bytes = 0;
+      res.on("data", (chunk) => {
+        bytes += chunk.length;
+        if (bytes <= 2 * 1024 * 1024)
+          chunks.push(chunk);
+      });
+      res.once("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
+      res.once("error", reject);
+    });
+    req.once("timeout", () => req.destroy(new Error("Google Drive request timed out.")));
+    req.once("error", reject);
+    if (payload !== undefined)
+      req.write(payload);
+    req.end();
+  });
+}
+function parseJsonError(body, fallback) {
+  try {
+    const parsed = JSON.parse(body);
+    if (typeof parsed?.error_description === "string")
+      return parsed.error_description;
+    if (typeof parsed?.error?.message === "string")
+      return parsed.error.message;
+    if (typeof parsed?.error === "string")
+      return parsed.error;
+  } catch {}
+  return fallback;
+}
+async function refreshAccessToken(config, endpoints, timeoutMs = 15000) {
+  if (!config.desktopClientId || !config.refreshToken) {
+    throw new Error("Google Drive CLI upload is not signed in. Run agentprof-drive login.");
+  }
+  const params = new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: config.desktopClientId,
+    refresh_token: config.refreshToken
+  });
+  if (config.desktopClientSecret)
+    params.set("client_secret", config.desktopClientSecret);
+  const res = await sendHttpRequest(endpoints?.tokenUrl ?? DEFAULT_ENDPOINTS.tokenUrl, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: params.toString(),
+    timeoutMs
+  });
+  if (res.status < 200 || res.status >= 300) {
+    const reason = parseJsonError(res.body, `HTTP ${res.status}`);
+    if (res.body.includes("invalid_grant")) {
+      throw new Error(`Google Drive sign-in expired (${reason}). Run agentprof-drive login again.`);
+    }
+    throw new Error(`Google Drive token refresh failed: ${reason}`);
+  }
+  const parsed = JSON.parse(res.body);
+  if (!parsed.access_token)
+    throw new Error("Google Drive token endpoint returned no access token.");
+  return parsed.access_token;
+}
+async function uploadBytesToDrive(bytes, options) {
+  const boundary = `agentprof_${randomBytes2(16).toString("hex")}`;
+  const metadata = { name: options.name };
+  if (options.folderId)
+    metadata.parents = [options.folderId];
+  const preamble = Buffer.from(`--${boundary}\r
+Content-Type: application/json; charset=UTF-8\r
+\r
+${JSON.stringify(metadata)}\r
+` + `--${boundary}\r
+Content-Type: ${options.mimeType}\r
+\r
+`, "utf8");
+  const epilogue = Buffer.from(`\r
+--${boundary}--\r
+`, "utf8");
+  const body = Buffer.concat([preamble, bytes, epilogue]);
+  const uploadBase = options.endpoints?.uploadUrl ?? DEFAULT_ENDPOINTS.uploadUrl;
+  const uploadUrl = `${uploadBase}${uploadBase.includes("?") ? "&" : "?"}uploadType=multipart&fields=id,name,resourceKey`;
+  const res = await sendHttpRequest(uploadUrl, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${options.accessToken}`,
+      "content-type": `multipart/related; boundary=${boundary}`
+    },
+    body,
+    timeoutMs: options.timeoutMs ?? 60000
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Google Drive upload failed (${res.status}): ${parseJsonError(res.body, res.body.slice(0, 200))}`);
+  }
+  const parsed = JSON.parse(res.body);
+  if (!parsed.id)
+    throw new Error("Google Drive upload returned no file ID.");
+  return {
+    id: parsed.id,
+    name: parsed.name ?? options.name,
+    ...parsed.resourceKey ? { resourceKey: parsed.resourceKey } : {}
+  };
+}
+async function uploadFileToDrive(filePath, options) {
+  const bytes = readFileSync6(filePath);
+  const name = options.name ?? basename(filePath);
+  const mimeType = options.mimeType ?? (name.endsWith(".json") ? "application/json" : "application/octet-stream");
+  return uploadBytesToDrive(bytes, {
+    name,
+    mimeType,
+    folderId: options.folderId,
+    accessToken: options.accessToken,
+    endpoints: options.endpoints,
+    timeoutMs: options.timeoutMs
+  });
+}
+async function autoUploadTrace(tracePath, options) {
+  const env = options?.env ?? process.env;
+  const config = readDriveConfig(env);
+  if (!isAutoUploadEnabled(config, env)) {
+    return { skipped: true, uploaded: false };
+  }
+  if (!existsSync3(tracePath)) {
+    return { uploaded: false, warning: `Google Drive upload skipped: file not found (${tracePath}).` };
+  }
+  try {
+    const timeoutMs = options?.timeoutMs ?? 30000;
+    const accessToken = await refreshAccessToken(config, options?.endpoints, Math.min(timeoutMs, 15000));
+    const uploaded = await uploadFileToDrive(tracePath, {
+      folderId: config.folderId,
+      accessToken,
+      endpoints: options?.endpoints,
+      timeoutMs
+    });
+    const link = formatDriveLink({
+      traceId: uploaded.id,
+      traceResourceKey: uploaded.resourceKey,
+      webClientId: config.webClientId,
+      apiKey: config.apiKey,
+      uiOrigin: config.uiOrigin
+    });
+    return {
+      uploaded: true,
+      fileId: uploaded.id,
+      resourceKey: uploaded.resourceKey,
+      link
+    };
+  } catch (error) {
+    return {
+      uploaded: false,
+      warning: `Google Drive upload failed: ${error instanceof Error ? error.message : String(error)}`
+    };
+  }
+}
+
 // packages/claude-tracing/direct-writer.ts
 import { spawn as spawn2 } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { readFileSync as readFileSync6, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join3 } from "node:path";
+import { readFileSync as readFileSync7, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join4 } from "node:path";
 var [command, path] = process.argv.slice(2);
 try {
-  if (!["init", "finish", "finalize", "worker"].includes(command ?? "") || command !== "init" && !path)
-    throw new Error("Usage: direct-writer.mjs init [OUTPUT] | finish CAPTURE_DIRECTORY");
-  if (command === "finalize" || command === "finish") {
+  if (!["init", "finish", "finalize", "worker", "drive-status", "drive-dismiss"].includes(command ?? "") || ["finish", "finalize", "worker"].includes(command ?? "") && !path)
+    throw new Error("Usage: direct-writer.mjs init [OUTPUT] | finish CAPTURE_DIRECTORY | drive-status | drive-dismiss");
+  if (command === "drive-status") {
+    console.log(JSON.stringify({ text: formatDriveStatus(readDriveConfig(), driveConfigPath()) }));
+  } else if (command === "drive-dismiss") {
+    const file = dismissDriveSetup();
+    console.log(JSON.stringify({ dismissed: true, text: `Google Drive startup hint hidden (${file}).` }));
+  } else if (command === "finalize" || command === "finish") {
     const child = spawn2(process.execPath, [fileURLToPath(import.meta.url), "worker", path], { detached: true, windowsHide: true, stdio: "ignore" });
     await new Promise((resolve, reject) => {
       child.once("spawn", resolve);
@@ -1952,15 +2269,29 @@ try {
     } else {
       const code = await new Promise((resolve) => child.once("exit", resolve));
       if (code !== 0)
-        throw new Error(readFileSync6(join3(path, "error.txt"), "utf8").trim());
-      console.log(readFileSync6(join3(path, "summary.json"), "utf8"));
+        throw new Error(readFileSync7(join4(path, "error.txt"), "utf8").trim());
+      console.log(readFileSync7(join4(path, "summary.json"), "utf8"));
     }
-  } else
-    console.log(JSON.stringify(command === "init" ? initializeDirectCapture(path) : finishDirectCapture(path)));
+  } else if (command === "init") {
+    console.log(JSON.stringify(initializeDirectCapture(path)));
+  } else {
+    const summary = finishDirectCapture(path);
+    const upload = await autoUploadTrace(summary.output);
+    const finalSummary = {
+      ...summary,
+      ...upload.uploaded && upload.link ? { driveLink: upload.link, driveFileId: upload.fileId } : {},
+      ...upload.warning ? { driveWarning: upload.warning } : {}
+    };
+    if (upload.uploaded || upload.warning) {
+      writeFileSync4(join4(path, "summary.json"), JSON.stringify(finalSummary, null, 2) + `
+`, { mode: 384 });
+    }
+    console.log(JSON.stringify(finalSummary));
+  }
 } catch (error) {
   if (command === "worker" && path) {
     try {
-      writeFileSync3(join3(path, "error.txt"), String(error) + `
+      writeFileSync4(join4(path, "error.txt"), String(error) + `
 `, { mode: 384 });
     } catch {}
   }

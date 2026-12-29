@@ -252,18 +252,48 @@ const control = ($, action, path, reason = 'manual', keepRecording = false, back
   controls = result.catch(() => {});
   return result;
 };
+const readDriveStartupHint = async ($) => {
+  const flag = String(await $.env.get('AGENTPROF_DRIVE_HINT') ?? '').trim().toLowerCase();
+  if (flag === '0' || flag === 'false' || flag === 'off') return undefined;
+  const explicit = String(await $.env.get('AGENTPROF_DRIVE_CONFIG') ?? '').trim();
+  const xdg = String(await $.env.get('XDG_CONFIG_HOME') ?? '').trim();
+  const home = String(await $.env.get('HOME') ?? '').trim();
+  const configPath = explicit || (xdg ? `${xdg}/agentprof/drive.json` : home ? `${home}/.config/agentprof/drive.json` : '');
+  if (!configPath) return undefined;
+  try {
+    const parsed = JSON.parse(await $.fs.read(configPath));
+    if (parsed && typeof parsed === 'object') {
+      if (parsed.dismissed === true || parsed.refreshToken || (parsed.webClientId && parsed.apiKey)) return undefined;
+    }
+  } catch {
+    // Missing or unreadable config means Google Drive is not configured yet.
+  }
+  return 'Agent Profiler: Connect Google Drive for shareable UI deep links & optional auto-upload — ask Claude to "set up Google Drive for Agent Profiler" (or run /tracing drive dismiss to hide).';
+};
 const command = async ($, args) => {
   const match = /^(\S+)?(?:\s+([\s\S]*))?$/.exec(args.trim()), action = match?.[1] ?? 'status';
   let path = match?.[2];
+  if (action === 'drive') {
+    const sub = (path ?? 'status').trim();
+    if (sub !== 'status' && sub !== 'dismiss') {
+      return {text: 'Usage: /tracing drive [status|dismiss]', exitCode: 1};
+    }
+    const res = await $.process.run(['node', `${$.plugin.root}/runtime/direct-writer.mjs`, `drive-${sub}`]);
+    if (res.exitCode !== 0) return {text: res.stderr.trim() || 'Drive command failed.', exitCode: 1};
+    const parsed = JSON.parse(res.stdout || '{}');
+    return {text: parsed.text ?? 'Done.', exitCode: 0};
+  }
   if (action === 'help' || !['start', 'stop', 'status'].includes(action) || (action !== 'start' && path))
-    return {text: 'Usage: /tracing start [output.pftrace] | stop | status', exitCode: action === 'help' ? 0 : 1};
+    return {text: 'Usage: /tracing start [output.pftrace] | stop | status | drive [status|dismiss]', exitCode: action === 'help' ? 0 : 1};
   if (path && ['"', "'"].includes(path[0])) {
     if (path.at(-1) !== path[0] || path.length < 2) return {text: 'The output path has an unmatched quote.', exitCode: 1};
     path = path.slice(1, -1);
   }
   const result = await control($, action, path);
+  const driveLine = result.summary?.driveLink ? `\nOpen in UI: ${result.summary.driveLink}` :
+    result.summary?.driveWarning ? `\n${result.summary.driveWarning}` : '';
   return {text: result.error ? `${result.error}${result.path ? `\nTrace: ${result.path}` : ''}` : result.started ? `Recording started: ${result.path}` :
-    result.stopped ? `Saved trace: ${result.path}` : statusText(result), exitCode: result.error ? 1 : 0};
+    result.stopped ? `Saved trace: ${result.path}${driveLine}` : statusText(result), exitCode: result.error ? 1 : 0};
 };
 
 export function register(on, options) {
@@ -297,7 +327,7 @@ export function register(on, options) {
       }
     }
     await $.command.register({name: 'tracing', description: 'Start, stop or inspect an Agent Profiler recording',
-      argumentHint: 'start [output.pftrace] | stop | status', immediate: true});
+      argumentHint: 'start [output.pftrace] | stop | status | drive [status|dismiss]', immediate: true});
     const startTool = await $.tool.register({name: 'tracing_start',
       description: 'Start an Agent Profiler recording of this Claude session and its subagents. Await this before the work to measure. Optionally choose an unused .pftrace output_path, absolute or relative to the project directory. Returns the absolute path and capture_id. Call tracing_stop after the work to save it.',
       inputSchema: {type: 'object', properties: {output_path: {type: 'string', description: 'An unused .pftrace file path. Omit for a unique file under agentprof-traces/.'}}, additionalProperties: false}});
@@ -316,6 +346,10 @@ export function register(on, options) {
     if (!restored && (file || autoTrace || (options.auto_start && autoSetting !== '0' && autoSetting !== 'false'))) {
       const result = await control($, 'start', file || (autoTrace ? await tracedDefaultPath($, true) : undefined));
       await $.ui.log(result.started ? `Recording to ${result.path}` : statusText(result));
+    }
+    if (!restored && !legacy) {
+      const hint = await readDriveStartupHint($);
+      if (hint) await $.ui.log(hint);
     }
     await checkpoint($);
     initialized = true;

@@ -26,10 +26,12 @@ class ReleaseSkillTest(unittest.TestCase):
         # Building the real tool needs the UI's dependencies; its contents don't matter here.
         self.report_tool = self.root / "report-tool.mjs"
         self.report_tool.write_text("// report tool\n")
+        self.drive_tool = self.root / "drive-tool.mjs"
+        self.drive_tool.write_text("// drive tool\n")
         self.archive = self.build(self.root / "out")
 
     def build(self, out, **options):
-        return builder.build(out, REVISION, EPOCH, report_tool=self.report_tool, **options)
+        return builder.build(out, REVISION, EPOCH, report_tool=self.report_tool, drive_tool=self.drive_tool, **options)
 
     def extract(self):
         return builder.extract_verified(self.archive, self.root / "extracted")
@@ -39,6 +41,9 @@ class ReleaseSkillTest(unittest.TestCase):
         tool = skill / "bin/agentprof-report.mjs"
         self.assertEqual("// report tool\n", tool.read_text())
         self.assertTrue(tool.stat().st_mode & stat.S_IXUSR)
+        drive_tool = skill / "bin/agentprof-drive.mjs"
+        self.assertEqual("// drive tool\n", drive_tool.read_text())
+        self.assertTrue(drive_tool.stat().st_mode & stat.S_IXUSR)
         self.report_tool.unlink()
         with self.assertRaisesRegex(ValueError, "build-report"):
             self.build(self.root / "missing")

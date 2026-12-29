@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {script, style} from './assets';
 import {buildReport, ReportError} from './document';
+import {createReportDriveSession} from './drive';
 import {ELEMENTS, listProfiles, ReportSource} from './elements';
 import {RpcEngine} from './engine';
 
@@ -21,6 +22,12 @@ Usage: node agentprof-report.mjs --trace TRACE --out REPORT.html --out REPORT.md
   --out FILE              Report to write: .html for people, one file that works
                           offline, or .md for agents. Can be given twice
   --include-content       Keep recorded prompts, replies, arguments and outputs
+  --drive-link            Upload trace (and any <ap-link state="..."> files)
+                          privately to Google Drive using ~/.config/agentprof/drive.json
+                          and embed clickable ui.agentprof.dev deep links
+  --drive-trace-id ID     Reuse an already-uploaded Drive file ID for --trace
+                          (implies --drive-link without re-uploading the trace)
+  --drive-config FILE     Path to drive.json (default: ~/.config/agentprof/drive.json)
   --trace-processor FILE  Trace processor to use (default: PERFETTO_TRACE_PROCESSOR,
                           the one of this skill, or trace_processor on the PATH)
   --stdlib DIR            Directory with the dev/ and org/ SQL packages
@@ -78,6 +85,9 @@ async function main(): Promise<void> {
       'trace': {type: 'string'},
       'out': {type: 'string', multiple: true, default: []},
       'include-content': {type: 'boolean', default: false},
+      'drive-link': {type: 'boolean', default: false},
+      'drive-trace-id': {type: 'string'},
+      'drive-config': {type: 'string'},
       'trace-processor': {type: 'string'},
       'stdlib': {type: 'string'},
       'timeout': {type: 'string', default: '900'},
@@ -122,13 +132,27 @@ async function main(): Promise<void> {
   child.on('close', (code) => engine.fail(`The trace processor stopped (exit code ${code}). ${messages.trim()}`));
   const timer = setTimeout(() => engine.fail(`Gave up after ${timeout} seconds. Use --timeout for a large trace.`), timeout * 1000);
   try {
-    const source = new ReportSource(engine, values['include-content']);
+    const useDrive = making && (values['drive-link'] || Boolean(values['drive-trace-id']));
+    const drive = useDrive
+      ? await createReportDriveSession({
+        tracePath: trace,
+        pageDir: path.dirname(path.resolve(page)),
+        traceId: values['drive-trace-id'],
+        configPath: values['drive-config'],
+      })
+      : undefined;
+    const source = new ReportSource(
+      engine,
+      values['include-content'],
+      drive ? (stateFile) => drive.resolveLink(stateFile) : undefined,
+    );
     if (values.profiles) console.log(await listProfiles(source));
     if (!making) return;
     const report = await buildReport(source, readFileSync(page, 'utf8'), {script, style}, {
       trace: path.basename(trace),
       sha256: await sha256(trace),
       created: new Date().toISOString().slice(0, 10),
+      ...(drive ? {driveLink: drive.traceLink} : {}),
     });
     console.log(report.log.join('\n'));
     for (const file of out) {

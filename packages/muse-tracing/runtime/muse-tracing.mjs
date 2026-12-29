@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // packages/muse-tracing/main.ts
 import { spawnSync } from "node:child_process";
-import { readFileSync as readFileSync5 } from "node:fs";
+import { readFileSync as readFileSync6 } from "node:fs";
 import { mkdir as mkdir3 } from "node:fs/promises";
-import { dirname as dirname3, resolve as resolve2, join as join3 } from "node:path";
+import { dirname as dirname4, resolve as resolve2, join as join4 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface as createInterface2 } from "node:readline";
 
@@ -24,9 +24,9 @@ import { spawn as spawn2, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createInterface } from "node:readline";
 import { mkdir as mkdir2, mkdtemp as mkdtemp2, readFile as readFile2, writeFile as writeFile2, rename, rm as rm3, link as link2, readlink, realpath, stat as stat2, open as open2 } from "node:fs/promises";
-import { dirname as dirname2, join as join2, resolve, isAbsolute, sep } from "node:path";
-import { homedir, tmpdir as tmpdir2 } from "node:os";
-import { randomUUID } from "node:crypto";
+import { dirname as dirname3, join as join3, resolve, isAbsolute, sep } from "node:path";
+import { homedir as homedir2, tmpdir as tmpdir2 } from "node:os";
+import { randomUUID as randomUUID2 } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
 // packages/pi-tracing/extensions/pi-tracing/tracer.ts
@@ -1453,7 +1453,7 @@ function writeTrace(options) {
 // packages/muse-tracing/native.ts
 var object = (v) => v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
 var string = (v) => typeof v === "string" ? v : "";
-var controlPrompt = (text) => /^(?:\/)?tracing (?:start(?:[ \t]+[^\r\n]+)?|stop|status)$/.test(text.trim());
+var controlPrompt = (text) => /^(?:\/)?tracing (?:start(?:[ \t]+[^\r\n]+)?|stop|status|drive(?:[ \t]+(?:status|dismiss))?)$/.test(text.trim());
 var integer = (v) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
 var validSession = (id) => /^[a-f0-9]{8}-[a-f0-9-]{27}$/i.test(id);
 var fields = {
@@ -1988,16 +1988,337 @@ function convert(capture, native) {
   } };
 }
 
+// packages/agent-tracing/drive.ts
+import { createHash, randomBytes as randomBytes2, randomUUID } from "node:crypto";
+import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync5, renameSync, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { createServer, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { homedir } from "node:os";
+import { basename, dirname as dirname2, join as join2 } from "node:path";
+var DEFAULT_UI_ORIGIN = "https://ui.agentprof.dev";
+var CLIENT_ID_RE = /^(\d{6,20})(-[a-z0-9]+)?\.apps\.googleusercontent\.com$/;
+var API_KEY_RE = /^[\w-]{20,100}$/;
+var DEFAULT_ENDPOINTS = {
+  authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+  tokenUrl: "https://oauth2.googleapis.com/token",
+  uploadUrl: "https://www.googleapis.com/upload/drive/v3/files",
+  filesUrl: "https://www.googleapis.com/drive/v3/files"
+};
+function driveProjectNumber(clientId) {
+  if (!clientId)
+    return;
+  return CLIENT_ID_RE.exec(clientId.trim())?.[1];
+}
+function normalizeUiOrigin(origin) {
+  const raw = (origin ?? DEFAULT_UI_ORIGIN).trim();
+  if (!raw)
+    return DEFAULT_UI_ORIGIN;
+  const parsed = new URL(raw);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`UI origin must use http or https: ${raw}`);
+  }
+  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+}
+function driveConfigPath(env = process.env) {
+  const explicit = env.AGENTPROF_DRIVE_CONFIG?.trim();
+  if (explicit)
+    return explicit;
+  const xdg = env.XDG_CONFIG_HOME?.trim();
+  if (xdg)
+    return join2(xdg, "agentprof", "drive.json");
+  const home = env.HOME?.trim() || homedir();
+  return join2(home, ".config", "agentprof", "drive.json");
+}
+function readDriveConfig(env = process.env) {
+  const file = driveConfigPath(env);
+  if (!existsSync2(file))
+    return { version: 1 };
+  try {
+    const parsed = JSON.parse(readFileSync5(file, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      return { version: 1 };
+    const obj = parsed;
+    const str = (key) => typeof obj[key] === "string" && obj[key].trim() ? obj[key].trim() : undefined;
+    const bool = (key) => typeof obj[key] === "boolean" ? obj[key] : undefined;
+    return {
+      version: 1,
+      webClientId: str("webClientId"),
+      apiKey: str("apiKey"),
+      uiOrigin: str("uiOrigin"),
+      desktopClientId: str("desktopClientId"),
+      desktopClientSecret: str("desktopClientSecret"),
+      refreshToken: str("refreshToken"),
+      autoUpload: bool("autoUpload"),
+      folderId: str("folderId"),
+      dismissed: bool("dismissed")
+    };
+  } catch {
+    return { version: 1 };
+  }
+}
+function writeDriveConfig(config, env = process.env) {
+  const file = driveConfigPath(env);
+  const dir = dirname2(file);
+  mkdirSync2(dir, { recursive: true, mode: 448 });
+  const clean = { version: 1 };
+  for (const [key, value] of Object.entries(config)) {
+    if (key !== "version" && value !== undefined)
+      clean[key] = value;
+  }
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync2(tmp, JSON.stringify(clean, null, 2) + `
+`, { mode: 384, flag: "wx" });
+    renameSync(tmp, file);
+  } finally {
+    rmSync2(tmp, { force: true });
+  }
+  return file;
+}
+function dismissDriveSetup(env = process.env) {
+  const current = readDriveConfig(env);
+  return writeDriveConfig({ ...current, dismissed: true }, env);
+}
+function isDriveConfigured(config) {
+  return Boolean(config.webClientId && CLIENT_ID_RE.test(config.webClientId) && config.apiKey && API_KEY_RE.test(config.apiKey) || config.refreshToken);
+}
+function canUploadToDrive(config) {
+  return Boolean(config.desktopClientId && config.refreshToken);
+}
+function isAutoUploadEnabled(config, env = process.env) {
+  const override = (env.AGENTPROF_AUTO_UPLOAD ?? "").trim().toLowerCase();
+  if (override === "0" || override === "false" || override === "off")
+    return false;
+  if (!canUploadToDrive(config))
+    return false;
+  if (override === "1" || override === "true" || override === "on")
+    return true;
+  return config.autoUpload === true;
+}
+function driveSetupHint(env = process.env, dismissCommand = "/tracing drive dismiss") {
+  const flag = (env.AGENTPROF_DRIVE_HINT ?? "").trim().toLowerCase();
+  if (flag === "0" || flag === "false" || flag === "off")
+    return;
+  const config = readDriveConfig(env);
+  if (config.dismissed || isDriveConfigured(config))
+    return;
+  return `Agent Profiler: Connect Google Drive for shareable UI deep links & optional auto-upload — ask your agent to "set up Google Drive for Agent Profiler" (or run ${dismissCommand} to hide).`;
+}
+function formatDriveLink(options) {
+  const ids = options.stateId ? [options.traceId, options.stateId] : [options.traceId];
+  const resourceKeys = {};
+  if (options.traceResourceKey)
+    resourceKeys[options.traceId] = options.traceResourceKey;
+  if (options.stateId && options.stateResourceKey)
+    resourceKeys[options.stateId] = options.stateResourceKey;
+  const state = { ids };
+  if (Object.keys(resourceKeys).length > 0)
+    state.resourceKeys = resourceKeys;
+  const base = normalizeUiOrigin(options.uiOrigin);
+  const url = new URL(base.endsWith("/") ? base : `${base}/`);
+  url.searchParams.set("state", JSON.stringify(state));
+  if (options.webClientId && options.apiKey) {
+    url.searchParams.set("drive_client", options.webClientId);
+    url.searchParams.set("drive_key", options.apiKey);
+  }
+  return url.toString();
+}
+function formatDriveStatus(config, configFile) {
+  const parts = [];
+  if (isDriveConfigured(config)) {
+    const project = driveProjectNumber(config.webClientId ?? config.desktopClientId);
+    parts.push(`Google Drive configured${project ? ` (project ${project})` : ""}`);
+  } else {
+    parts.push("Google Drive not configured");
+  }
+  if (canUploadToDrive(config)) {
+    parts.push(`auto-upload: ${config.autoUpload ? "on" : "off"}`);
+  } else {
+    parts.push("CLI upload: not signed in");
+  }
+  if (config.dismissed && !isDriveConfigured(config)) {
+    parts.push("startup hint: dismissed");
+  }
+  return `${parts.join(" · ")} (${configFile})`;
+}
+function sendHttpRequest(urlString, options) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(urlString);
+    const transport = parsed.protocol === "http:" ? httpRequest : httpsRequest;
+    const payload = typeof options.body === "string" ? Buffer.from(options.body, "utf8") : options.body;
+    const headers = {
+      ...options.headers ?? {},
+      ...payload !== undefined ? { "content-length": String(payload.length) } : {}
+    };
+    const req = transport({
+      protocol: parsed.protocol,
+      hostname: parsed.hostname,
+      port: parsed.port || undefined,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: options.method,
+      headers,
+      timeout: options.timeoutMs ?? 30000
+    }, (res) => {
+      const chunks = [];
+      let bytes = 0;
+      res.on("data", (chunk) => {
+        bytes += chunk.length;
+        if (bytes <= 2 * 1024 * 1024)
+          chunks.push(chunk);
+      });
+      res.once("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
+      res.once("error", reject);
+    });
+    req.once("timeout", () => req.destroy(new Error("Google Drive request timed out.")));
+    req.once("error", reject);
+    if (payload !== undefined)
+      req.write(payload);
+    req.end();
+  });
+}
+function parseJsonError(body, fallback) {
+  try {
+    const parsed = JSON.parse(body);
+    if (typeof parsed?.error_description === "string")
+      return parsed.error_description;
+    if (typeof parsed?.error?.message === "string")
+      return parsed.error.message;
+    if (typeof parsed?.error === "string")
+      return parsed.error;
+  } catch {}
+  return fallback;
+}
+async function refreshAccessToken(config, endpoints, timeoutMs = 15000) {
+  if (!config.desktopClientId || !config.refreshToken) {
+    throw new Error("Google Drive CLI upload is not signed in. Run agentprof-drive login.");
+  }
+  const params = new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: config.desktopClientId,
+    refresh_token: config.refreshToken
+  });
+  if (config.desktopClientSecret)
+    params.set("client_secret", config.desktopClientSecret);
+  const res = await sendHttpRequest(endpoints?.tokenUrl ?? DEFAULT_ENDPOINTS.tokenUrl, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: params.toString(),
+    timeoutMs
+  });
+  if (res.status < 200 || res.status >= 300) {
+    const reason = parseJsonError(res.body, `HTTP ${res.status}`);
+    if (res.body.includes("invalid_grant")) {
+      throw new Error(`Google Drive sign-in expired (${reason}). Run agentprof-drive login again.`);
+    }
+    throw new Error(`Google Drive token refresh failed: ${reason}`);
+  }
+  const parsed = JSON.parse(res.body);
+  if (!parsed.access_token)
+    throw new Error("Google Drive token endpoint returned no access token.");
+  return parsed.access_token;
+}
+async function uploadBytesToDrive(bytes, options) {
+  const boundary = `agentprof_${randomBytes2(16).toString("hex")}`;
+  const metadata = { name: options.name };
+  if (options.folderId)
+    metadata.parents = [options.folderId];
+  const preamble = Buffer.from(`--${boundary}\r
+Content-Type: application/json; charset=UTF-8\r
+\r
+${JSON.stringify(metadata)}\r
+` + `--${boundary}\r
+Content-Type: ${options.mimeType}\r
+\r
+`, "utf8");
+  const epilogue = Buffer.from(`\r
+--${boundary}--\r
+`, "utf8");
+  const body = Buffer.concat([preamble, bytes, epilogue]);
+  const uploadBase = options.endpoints?.uploadUrl ?? DEFAULT_ENDPOINTS.uploadUrl;
+  const uploadUrl = `${uploadBase}${uploadBase.includes("?") ? "&" : "?"}uploadType=multipart&fields=id,name,resourceKey`;
+  const res = await sendHttpRequest(uploadUrl, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${options.accessToken}`,
+      "content-type": `multipart/related; boundary=${boundary}`
+    },
+    body,
+    timeoutMs: options.timeoutMs ?? 60000
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Google Drive upload failed (${res.status}): ${parseJsonError(res.body, res.body.slice(0, 200))}`);
+  }
+  const parsed = JSON.parse(res.body);
+  if (!parsed.id)
+    throw new Error("Google Drive upload returned no file ID.");
+  return {
+    id: parsed.id,
+    name: parsed.name ?? options.name,
+    ...parsed.resourceKey ? { resourceKey: parsed.resourceKey } : {}
+  };
+}
+async function uploadFileToDrive(filePath, options) {
+  const bytes = readFileSync5(filePath);
+  const name = options.name ?? basename(filePath);
+  const mimeType = options.mimeType ?? (name.endsWith(".json") ? "application/json" : "application/octet-stream");
+  return uploadBytesToDrive(bytes, {
+    name,
+    mimeType,
+    folderId: options.folderId,
+    accessToken: options.accessToken,
+    endpoints: options.endpoints,
+    timeoutMs: options.timeoutMs
+  });
+}
+async function autoUploadTrace(tracePath, options) {
+  const env = options?.env ?? process.env;
+  const config = readDriveConfig(env);
+  if (!isAutoUploadEnabled(config, env)) {
+    return { skipped: true, uploaded: false };
+  }
+  if (!existsSync2(tracePath)) {
+    return { uploaded: false, warning: `Google Drive upload skipped: file not found (${tracePath}).` };
+  }
+  try {
+    const timeoutMs = options?.timeoutMs ?? 30000;
+    const accessToken = await refreshAccessToken(config, options?.endpoints, Math.min(timeoutMs, 15000));
+    const uploaded = await uploadFileToDrive(tracePath, {
+      folderId: config.folderId,
+      accessToken,
+      endpoints: options?.endpoints,
+      timeoutMs
+    });
+    const link = formatDriveLink({
+      traceId: uploaded.id,
+      traceResourceKey: uploaded.resourceKey,
+      webClientId: config.webClientId,
+      apiKey: config.apiKey,
+      uiOrigin: config.uiOrigin
+    });
+    return {
+      uploaded: true,
+      fileId: uploaded.id,
+      resourceKey: uploaded.resourceKey,
+      link
+    };
+  } catch (error) {
+    return {
+      uploaded: false,
+      warning: `Google Drive upload failed: ${error instanceof Error ? error.message : String(error)}`
+    };
+  }
+}
+
 // packages/muse-tracing/record.ts
 var execute = promisify(execFile);
 var now = () => (BigInt(Date.now()) * 1000000n).toString();
-var dataDirectory = () => process.env.MUSE_PLUGIN_DATA_DIR ?? join2(process.env.XDG_DATA_HOME ?? join2(homedir(), ".local/share"), "muse/plugins/data/agentprof");
+var dataDirectory = () => process.env.MUSE_PLUGIN_DATA_DIR ?? join3(process.env.XDG_DATA_HOME ?? join3(homedir2(), ".local/share"), "muse/plugins/data/agentprof");
 var clock = () => {
   const c = captureClockReadings();
   return { realtimeNs: c.realtimeNs.toString(), boottimeNs: c.boottimeNs.toString() };
 };
 async function atomicJson(path, value) {
-  const temporary = `${path}.${randomUUID()}.tmp`;
+  const temporary = `${path}.${randomUUID2()}.tmp`;
   try {
     await writeFile2(temporary, JSON.stringify(value), { mode: 384, flag: "wx" });
     await rename(temporary, path);
@@ -2017,11 +2338,11 @@ async function readJson(path) {
 function statePath(data, id) {
   if (!validSession(id))
     throw new Error("Muse did not supply a valid session identity");
-  return join2(data, "sessions", `${id}.json`);
+  return join3(data, "sessions", `${id}.json`);
 }
 async function locked(data, id, fn) {
   const path = statePath(data, id), lock = `${path}.lock`;
-  await mkdir2(dirname2(path), { recursive: true, mode: 448 });
+  await mkdir2(dirname3(path), { recursive: true, mode: 448 });
   const deadline = Date.now() + 60000;
   while (true) {
     try {
@@ -2101,7 +2422,7 @@ async function catalog(binary = "muse", data = dataDirectory()) {
 }
 async function exportSessions(recording, data) {
   const result = [], seen = new Set, deadline = Date.now() + 45000;
-  const temporary = await mkdtemp2(join2(tmpdir2(), "agentprof-muse-export-"));
+  const temporary = await mkdtemp2(join3(tmpdir2(), "agentprof-muse-export-"));
   const visit = async (id, parent, role, path) => {
     if (seen.has(id))
       return;
@@ -2112,7 +2433,7 @@ async function exportSessions(recording, data) {
     }
     seen.add(id);
     try {
-      const exported = join2(temporary, `${id}.json`);
+      const exported = join3(temporary, `${id}.json`);
       await execute(recording.binary, ["export", "--session", path || id, "--out", exported], {
         env: nativeEnv(data),
         encoding: "utf8",
@@ -2139,12 +2460,12 @@ async function exportSessions(recording, data) {
           let parentLog = path;
           if (!parentLog && id[14] === "7") {
             const date = new Date(Number.parseInt(id.replaceAll("-", "").slice(0, 12), 16)).toISOString().slice(0, 10).replaceAll("-", "/");
-            parentLog = join2(root, date, id, "session.jsonl");
+            parentLog = join3(root, date, id, "session.jsonl");
           }
           let childPath;
           if (candidate && (isAbsolute(candidate) || parentLog)) {
             try {
-              const resolved = await realpath(resolve(parentLog ? dirname2(parentLog) : root, candidate));
+              const resolved = await realpath(resolve(parentLog ? dirname3(parentLog) : root, candidate));
               if (resolved.startsWith(await realpath(root) + sep))
                 childPath = resolved;
             } catch {}
@@ -2170,12 +2491,12 @@ async function control(data, id, action, output) {
     if (!record)
       throw new Error("No session hook received. Install and approve the Agent Profiler plugin, then start a new Muse session.");
     if (action === "start" && !record.capture) {
-      const config = await readJson(join2(data, "config.json"));
+      const config = await readJson(join3(data, "config.json"));
       const ts = new Date().toISOString();
-      const target = resolve(record.cwd, output ?? (process.env.AGENTPROF_TRACING_DIR?.trim() || undefined) ?? config?.output_directory ?? join2(record.cwd, "agentprof-traces"), ...output ? [] : [`muse-${id.replace(/[^A-Za-z0-9_-]+/g, "_")}-${ts.slice(0, 10).replace(/-/g, "")}-${ts.slice(11, 19).replace(/:/g, "")}-${randomUUID().slice(0, 6)}.pftrace`]);
+      const target = resolve(record.cwd, output ?? (process.env.AGENTPROF_TRACING_DIR?.trim() || undefined) ?? config?.output_directory ?? join3(record.cwd, "agentprof-traces"), ...output ? [] : [`muse-${id.replace(/[^A-Za-z0-9_-]+/g, "_")}-${ts.slice(0, 10).replace(/-/g, "")}-${ts.slice(11, 19).replace(/:/g, "")}-${randomUUID2().slice(0, 6)}.pftrace`]);
       if (!target.endsWith(".pftrace"))
         throw new Error("Output path must end in .pftrace");
-      await mkdir2(dirname2(target), { recursive: true, mode: 448 });
+      await mkdir2(dirname3(target), { recursive: true, mode: 448 });
       try {
         await stat2(target);
         throw new Error(`Output already exists: ${target}`);
@@ -2184,16 +2505,16 @@ async function control(data, id, action, output) {
           throw e;
       }
       let models = [];
-      const cached = await readJson(join2(data, "catalog.json"));
+      const cached = await readJson(join3(data, "catalog.json"));
       if (cached && Date.now() - cached.at < 86400000)
         models = cached.models;
       else
         try {
           models = await catalog(record.binary, data);
-          await atomicJson(join2(data, "catalog.json"), { at: Date.now(), models });
+          await atomicJson(join3(data, "catalog.json"), { at: Date.now(), models });
         } catch {}
       record.capture = {
-        id: randomUUID(),
+        id: randomUUID2(),
         session: id,
         pid: record.pid,
         machineId: currentMachineIdentity().id,
@@ -2221,7 +2542,7 @@ async function control(data, id, action, output) {
       record.watcher = undefined;
       record.watcherStartMarker = undefined;
       await atomicJson(path, record);
-      startDetachedSystemTraceSync(join2(data, "systrace", id), {
+      startDetachedSystemTraceSync(join3(data, "systrace", id), {
         machineId: record.capture.machineId,
         targetPid: record.pid,
         cwd: record.cwd
@@ -2244,19 +2565,22 @@ async function control(data, id, action, output) {
           record.capture.incomplete = true;
       }
       const converted = convert(record.capture, sessions);
-      const temporary = join2(dirname2(record.output), `.agentprof-${randomUUID()}.tmp`);
+      const temporary = join3(dirname3(record.output), `.agentprof-${randomUUID2()}.tmp`);
       try {
         await writeFile2(temporary, converted.trace, { flag: "wx", mode: 384 });
         await link2(temporary, record.output);
       } finally {
         await rm3(temporary, { force: true });
       }
-      const sysResult = await stopDetachedSystemTrace(join2(data, "systrace", id), companionSystemTracePath(record.output));
+      const sysResult = await stopDetachedSystemTrace(join3(data, "systrace", id), companionSystemTracePath(record.output));
+      const upload = await autoUploadTrace(record.output);
       record.saved = record.output;
       record.summary = {
         ...converted.summary,
         ...sysResult?.saved && sysResult.path ? { systemTracePath: sysResult.path } : {},
-        ...sysResult?.warning ? { systemTraceWarning: sysResult.warning } : {}
+        ...sysResult?.warning ? { systemTraceWarning: sysResult.warning } : {},
+        ...upload.uploaded && upload.link ? { driveLink: upload.link, driveFileId: upload.fileId } : {},
+        ...upload.warning ? { driveWarning: upload.warning } : {}
       };
       record.capture = undefined;
       record.stopping = false;
@@ -2360,24 +2684,43 @@ async function hook(data, payload, pid = process.ppid, onWatcherNeeded) {
       });
   }
   if (event === "UserPromptSubmit" && controlPrompt(command)) {
+    const driveMatch = /^(?:\/)?tracing drive(?:\s+(status|dismiss))?$/.exec(command);
+    if (driveMatch) {
+      const sub = driveMatch[1] ?? "status";
+      const message = sub === "dismiss" ? `Agent Profiler: Google Drive startup hint hidden (${dismissDriveSetup()}).` : `Agent Profiler: ${formatDriveStatus(readDriveConfig(), driveConfigPath())}`;
+      return { decision: "block", reason: message, systemMessage: message };
+    }
     const [, action, output] = /^(?:\/)?tracing (start|stop|status)(?:\s+(.+))?$/.exec(command);
     const result = await control(data, id, action, output);
     if (result.state === "recording")
       await onWatcherNeeded?.();
-    const message = `Agent Profiler: ${result.state}${result.output_path ? ` — ${result.output_path}` : ""}`;
+    const driveLink = typeof result.summary?.driveLink === "string" ? result.summary.driveLink : undefined;
+    const driveWarning = typeof result.summary?.driveWarning === "string" ? result.summary.driveWarning : undefined;
+    const driveNote = driveLink ? ` · Open in UI: ${driveLink}` : driveWarning ? ` (${driveWarning})` : "";
+    const message = `Agent Profiler: ${result.state}${result.output_path ? ` — ${result.output_path}` : ""}${driveNote}`;
     return { decision: "block", reason: message, systemMessage: message };
   }
   const autoSetting = (process.env.AGENTPROF_AUTO_TRACE ?? "").toLowerCase();
-  if (event === "SessionStart" && payload.source !== "fork" && !(await readJson(statePath(data, id)))?.parentSession && (autoSetting === "1" || autoSetting === "true" || !["0", "false"].includes(autoSetting) && (process.env.AGENTPROF_MUSE_AUTO_START === "1" || (await readJson(join2(data, "config.json")))?.auto_start))) {
+  const isRootStartup = event === "SessionStart" && payload.source !== "fork" && !(await readJson(statePath(data, id)))?.parentSession;
+  const driveHint = isRootStartup && payload.source === "startup" ? driveSetupHint(process.env, "tracing drive dismiss") : undefined;
+  if (isRootStartup && (autoSetting === "1" || autoSetting === "true" || !["0", "false"].includes(autoSetting) && (process.env.AGENTPROF_MUSE_AUTO_START === "1" || (await readJson(join3(data, "config.json")))?.auto_start))) {
     const result = await control(data, id, "start");
     if (result.state === "recording")
       await onWatcherNeeded?.();
-    return { systemMessage: `Agent Profiler recording: ${result.output_path}` };
+    const msg = `Agent Profiler recording: ${result.output_path}`;
+    return { systemMessage: driveHint ? `${driveHint}
+${msg}` : msg };
   }
+  if (driveHint)
+    return { systemMessage: driveHint };
   if (event === "SessionEnd") {
     const result = await control(data, id, "finish");
-    if (result.state === "saved")
-      return { systemMessage: `Agent Profiler trace saved: ${result.output_path}` };
+    if (result.state === "saved") {
+      const driveLink = typeof result.summary?.driveLink === "string" ? result.summary.driveLink : undefined;
+      const driveWarning = typeof result.summary?.driveWarning === "string" ? result.summary.driveWarning : undefined;
+      const driveNote = driveLink ? ` · Open in UI: ${driveLink}` : driveWarning ? ` (${driveWarning})` : "";
+      return { systemMessage: `Agent Profiler trace saved: ${result.output_path}${driveNote}` };
+    }
   }
   if (missingWatcher)
     await onWatcherNeeded?.();
@@ -2388,7 +2731,7 @@ async function ensureWatcher(data, id, script) {
     const record = await readJson(path);
     if (!record?.capture || record.watcher && sameProcess(record.watcher, record.watcherStartMarker))
       return;
-    const log = await open2(join2(data, "watcher.log"), "a", 384);
+    const log = await open2(join3(data, "watcher.log"), "a", 384);
     try {
       const child = spawn2(process.execPath, [script, "watch", "--session", id], {
         env: { ...process.env, MUSE_PLUGIN_DATA_DIR: data },
@@ -2487,7 +2830,7 @@ var action = args.shift();
 var data = dataDirectory();
 try {
   if (action === "hook") {
-    const payload = object(JSON.parse(readFileSync5(0, "utf8")));
+    const payload = object(JSON.parse(readFileSync6(0, "utf8")));
     try {
       const result = await hook(data, payload, process.ppid, () => ensureWatcher(data, string(payload.session_id), script));
       console.log(JSON.stringify(result));
@@ -2500,13 +2843,13 @@ try {
   else if (action === "watch")
     await watch(data, args[args.indexOf("--session") + 1] ?? "");
   else if (action === "install") {
-    const plugin = resolve2(dirname3(fileURLToPath(import.meta.url)), "..");
+    const plugin = resolve2(dirname4(fileURLToPath(import.meta.url)), "..");
     const install = spawnSync("muse", ["plugins", "install", plugin, "--scope", args.includes("--project") ? "project" : "user"], { stdio: "inherit", env: { ...process.env, MUSE_NO_AUTO_UPDATE: "1" } });
     if (install.status !== 0)
       throw new Error(`Muse plugin installation failed: ${install.error ?? install.status}`);
     await mkdir3(data, { recursive: true, mode: 448 });
     try {
-      await atomicJson(join3(data, "catalog.json"), { at: Date.now(), models: await catalog("muse", data) });
+      await atomicJson(join4(data, "catalog.json"), { at: Date.now(), models: await catalog("muse", data) });
     } catch {}
     console.log(`Installed Agent Profiler. Review and enable its hooks and tools with:
   muse plugins approve agentprof
@@ -2516,9 +2859,9 @@ Type tracing stop to save, or exit Muse to finish recording.`);
     if (args.length !== 1 || !["--auto-start", "--manual", "--no-content", "--capture-content"].includes(args[0]))
       throw new Error("Use configure --auto-start|--manual|--no-content|--capture-content");
     await mkdir3(data, { recursive: true, mode: 448 });
-    const previous = await readJson(join3(data, "config.json")) ?? {};
+    const previous = await readJson(join4(data, "config.json")) ?? {};
     const next = args[0] === "--auto-start" ? { auto_start: true } : args[0] === "--manual" ? { auto_start: false } : { capture_contents: args[0] === "--capture-content" };
-    await atomicJson(join3(data, "config.json"), { ...previous, ...next });
+    await atomicJson(join4(data, "config.json"), { ...previous, ...next });
     console.log(`Muse tracing: ${args[0]}`);
   } else if (["start", "stop", "status", "recover"].includes(action ?? "")) {
     const index = args.indexOf("--session"), id = index >= 0 ? args.splice(index, 2)[1] : process.env.MUSE_SESSION_ID;

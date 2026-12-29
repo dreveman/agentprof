@@ -82,3 +82,33 @@ test('no report is made when an element fails', async () => {
   await expect(buildReport(source({}), '<p>No heading</p>', ASSETS, PROVENANCE)).rejects.toThrow('needs a heading');
   await expect(buildReport(source({}), '<body><h1>x</h1></body>', ASSETS, PROVENANCE)).rejects.toThrow('only the content');
 });
+
+test('ap-link and provenance driveLink embed deep links when Google Drive is connected', async () => {
+  const driveTraceUrl = 'https://ui.agentprof.dev/?state=%7B%22ids%22%3A%5B%22trace1%22%5D%7D';
+  const driveStateUrl = 'https://ui.agentprof.dev/?state=%7B%22ids%22%3A%5B%22trace1%22%2C%22state2%22%5D%7D';
+  const connected = new ReportSource(
+    new SavedEngine(new Map()),
+    false,
+    async (stateFile) => (stateFile === 'slow.json' ? driveStateUrl : driveTraceUrl),
+  );
+  const {html, markdown} = await buildReport(
+    connected,
+    '<h1>Deep links</h1><p>Inspect <ap-link state="slow.json" label="Slowest kernel"></ap-link>.</p>',
+    ASSETS,
+    {...PROVENANCE, driveLink: driveTraceUrl},
+  );
+  expect(html).toContain('Open recording in Agent Profiler UI');
+  expect(html).toContain(driveTraceUrl);
+  expect(markdown).toContain(`ui_link: ${driveTraceUrl}`);
+  expect(markdown).toContain(`[Slowest kernel](${driveStateUrl})`);
+
+  // Offline build without Drive still succeeds cleanly.
+  const offline = await buildReport(
+    source({}),
+    '<h1>Offline</h1><p><ap-link state="slow.json" label="Slowest kernel"></ap-link></p>',
+    ASSETS,
+    PROVENANCE,
+  );
+  expect(offline.markdown).toContain('Slowest kernel');
+  expect(offline.markdown).not.toContain('ui_link:');
+});

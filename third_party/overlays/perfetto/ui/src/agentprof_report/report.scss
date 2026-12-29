@@ -244,6 +244,28 @@ code {
   color: var(--pf-color-background);
   font-size: var(--pf-font-size-m);
   transform: translateX(-50%);
+
+  a {
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+  }
+}
+
+.report-drive-link {
+  color: var(--pf-color-primary);
+  font-weight: 500;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &--offline {
+    color: var(--pf-color-text-muted);
+    border-bottom: 1px dotted var(--pf-color-text-muted);
+    cursor: help;
+  }
 }
 
 @media (max-width: 720px) {

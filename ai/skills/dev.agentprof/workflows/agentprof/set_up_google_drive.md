@@ -21,6 +21,12 @@ Ask, and don't guess:
   on it. These APIs don't need a billing account.
 - **Web address of Agent Profiler.** `https://ui.agentprof.dev` unless they host
   it themselves. Use only the scheme and host, with the port if there is one.
+- **Automatic trace uploads & report deep links (optional).** Offer to set up
+  automatic private uploads of recorded `.pftrace` files from the harness
+  plugins (Claude Code, Codex, Muse Code, Pi) and clickable UI deep links in
+  Evidence Reports. Warn that recordings can include prompts, replies, file
+  paths, and tool outputs unless `AGENTPROF_CAPTURE_CONTENTS=0` is set; uploaded
+  files stay private to the user’s Drive unless they share them.
 
 Check that `gcloud` is installed and which account is active. If it's missing,
 point to https://cloud.google.com/sdk/docs/install, or do everything in the web
@@ -81,13 +87,64 @@ differs.
    end. Leave the redirect URIs empty.
 6. Copy the **client ID**. It ends with `.apps.googleusercontent.com`. Ignore the
    client secret.
+7. **If the user opted in to automatic uploads or Evidence Report deep links:**
+   on the same **Clients** page, create a second OAuth client of type
+   **Desktop app** (for example, "Agent Profiler CLI"). Copy its **client ID**
+   and **client secret**. Keeping both clients in the same Google Cloud project
+   lets `ui.agentprof.dev` open traces uploaded by the CLI under `drive.file`.
 
-## 5. Connect Agent Profiler
+## 5. Save local config and connect Agent Profiler
 
-Print both values for the user. In Agent Profiler, they open the command palette
-with Ctrl+Shift+P (Cmd+Shift+P on a Mac), run **Agent Profiler: Set up Google
-Drive**, paste the values and choose **Test connection**. The test names the step
-that is wrong:
+Have the user run the interactive setup command in a terminal **on the machine
+where the coding agent runs** (works in both Bash and Zsh, keeps secrets out of
+chat and shell history, and also supports pasting the redirected `127.0.0.1`
+callback URL when connected over SSH):
+
+```bash
+node "$SKILL_ROOT/bin/agentprof-drive.mjs" setup
+```
+
+Or configure non-interactively (for scripts or when only saving the non-secret
+Web client ID and API key):
+
+```bash
+node "$SKILL_ROOT/bin/agentprof-drive.mjs" configure \
+  --web-client "<WEB_CLIENT_ID>" \
+  --api-key "<API_KEY>" \
+  --ui-origin "$ORIGIN"
+```
+
+If configuring automatic uploads non-interactively, add the Desktop client and
+sign in (`--no-browser` skips launching a local browser on headless/SSH hosts;
+paste the redirected `http://127.0.0.1:...` URL back into the terminal if the
+browser runs on another machine):
+
+```bash
+node "$SKILL_ROOT/bin/agentprof-drive.mjs" configure \
+  --desktop-client "<DESKTOP_CLIENT_ID>" \
+  --desktop-secret "<DESKTOP_CLIENT_SECRET>" \
+  --auto-upload
+node "$SKILL_ROOT/bin/agentprof-drive.mjs" login --no-browser
+```
+
+Verify the end-to-end flow without asking the user to invent a test task —
+offer this default, non-sensitive check (or use a trace they already have):
+
+1. **Test automatic upload + UI deep link:** record a short, read-only prompt
+   (for example, `/trace Summarize the current working directory in two sentences using ls and uname -s`),
+   or upload an existing non-sensitive trace directly:
+   ```bash
+   node "$SKILL_ROOT/bin/agentprof-drive.mjs" upload path/to/run.pftrace
+   ```
+2. **Test Evidence Report deep links (optional):** build a minimal report with
+   `--drive-link` (or `--drive-trace-id <FILE_ID>` from step 1) and verify the
+   clickable `ui.agentprof.dev` link opens the trace in the browser.
+
+Print the Web client ID and API key (`AIza...` — **not** the `GOCSPX-...`
+client secret) for the user to enter in the browser UI as well. In Agent
+Profiler, they open the command palette with Ctrl+Shift+P (Cmd+Shift+P on a
+Mac), run **Agent Profiler: Set up Google Drive**, paste the values and choose
+**Test connection**. The test names the step that is wrong:
 
 | Problem | Fix |
 |---|---|
