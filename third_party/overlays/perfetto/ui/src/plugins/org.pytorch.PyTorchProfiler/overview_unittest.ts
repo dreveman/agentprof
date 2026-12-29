@@ -26,11 +26,17 @@ import type {ProfileLoadStep} from './profile_load_progress';
 import {
   getLoadTimingsLabel,
   isOverviewCollapsed,
+  navigate,
+  overviewRoute,
+  overviewSubpage,
   resetNavigationForTesting,
+  restoreLayout,
+  saveLayout,
   setLoadTimingsVisible,
   setOverviewCollapsed,
   traceHost,
 } from './navigation';
+import {traceState} from '../../core/embedder/agentprof_view_state';
 import {computeCudaGraphLayout} from './cuda_graphs';
 import {StepsCard} from './steps';
 import {TensorInputTable} from './tensors';
@@ -2507,5 +2513,48 @@ test('header timeline button and collapsed rail match AgentProf overview UX', as
   draw();
   expect(root.querySelector('aside.pf-pytorch-overview--collapsed')).toBeNull();
   setOverviewCollapsed(false);
+  resetNavigationForTesting();
+});
+
+test('PyTorch restored layout survives temporary bare initial-route redraws before opening split view', () => {
+  resetNavigationForTesting();
+  let routePage = '/pytorch';
+  const trace = {
+    engine: {engineId: 'pytorch-reloaded-1'},
+    traceInfo: {cached: false, uuid: 'pytorch-uuid-1'},
+    settings: {
+      get: (id: string) =>
+        id === 'splitSecondaryPages' ? {get: () => true} : undefined,
+    },
+    raf: {scheduleFullRedraw: vi.fn()},
+    getCurrentRoute: () => ({page: routePage, subpage: '', args: {}}),
+    navigate: vi.fn(),
+  } as unknown as Trace;
+
+  const state = traceState(trace);
+  state.write('pytorch.layout.route', '/pytorch/operators');
+  state.write('pytorch.layout.collapsed', true);
+
+  restoreLayout(trace);
+  expect(isOverviewCollapsed()).toBe(true);
+  expect(overviewRoute(trace)).toBe('/pytorch/operators');
+
+  for (let i = 0; i < 3; i++) {
+    expect(overviewSubpage(trace, '')).toBe('/operators');
+    saveLayout(trace);
+    expect(overviewRoute(trace)).toBe('/pytorch/operators');
+    expect(state.read('pytorch.layout.route')).toBe('/pytorch/operators');
+  }
+
+  routePage = '/viewer';
+  expect(overviewSubpage(trace, '')).toBe('/operators');
+  saveLayout(trace);
+  expect(state.read('pytorch.layout.route')).toBe('/pytorch/operators');
+  expect(isOverviewCollapsed()).toBe(true);
+
+  navigate(trace, '/pytorch/summary');
+  expect(overviewRoute(trace)).toBe('/pytorch/summary');
+  expect(overviewSubpage(trace, '')).toBe('/summary');
+  expect(isOverviewCollapsed()).toBe(false);
   resetNavigationForTesting();
 });
