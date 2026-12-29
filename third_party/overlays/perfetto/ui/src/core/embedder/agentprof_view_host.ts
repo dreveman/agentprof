@@ -26,10 +26,13 @@ export interface ViewHost {
   /** True when the trace is open: it has a timeline, and queries can run again.
    * A report has neither. */
   readonly live: boolean;
+  /** True when a report can open the UI in another tab to show an event. */
+  readonly linked?: boolean;
   /** Keeps what the user did to views, for UI state files. Views use it with
    * viewState(). Without it, each view keeps its own state. */
   readonly state?: StateStore;
-  /** Shows an event or a time range in the timeline. A report copies the event's ID. */
+  /** Shows an event or a time range in the timeline. A report that isn't linked
+   * copies the event's ID. */
   open(target: TimelineTarget): void;
   /** Opens another page of the profiler, such as '/pytorch/functions'. */
   openPage(route: string): void;
@@ -39,12 +42,14 @@ export interface ViewHost {
 export function eventLinkTitle(host: ViewHost, what: string): string {
   return host.live
     ? `Open ${what} in timeline`
-    : `Copy the event ID of ${what}`;
+    : host.linked
+      ? `Open ${what} in Agent Profiler`
+      : `Copy the event ID of ${what}`;
 }
 
 /** Icon of a link to an event. */
 export function eventLinkIcon(host: ViewHost): string {
-  return host.live ? 'open_in_new' : 'tag';
+  return host.live || host.linked ? 'open_in_new' : 'tag';
 }
 
 /** Creates the function that returns the host for a trace, one per trace. */

@@ -45,6 +45,8 @@ const INTERNAL: Readonly<Record<string, string>> = {
   org_pytorch_debug_ranks: 'ranks for the UI header; org_pytorch_rank_summary has the rest',
   org_pytorch_rank_cpu_stats: 'joined in org_pytorch_rank_summary',
   org_pytorch_is_collective_kernel: 'is_collective in org_pytorch_kernels',
+  dev_agentprof_trace_ids: 'identifies the recording in links of evidence reports',
+  dev_agentprof_events: 'times of events in links of evidence reports',
   // The same numbers as another table, in the shape the UI needs.
   dev_agentprof_detected: 'tells the UI whether to open',
   dev_agentprof_sampled_counter_tracks: 'tracks to show in the timeline',

@@ -3,7 +3,7 @@
 // built tool, and opens them in a browser without a server or network.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -16,6 +16,8 @@ const TOOL = path.join(ROOT, 'artifacts/report/agentprof-report.mjs');
 const TRACE_PROCESSOR = process.env.PERFETTO_TRACE_PROCESSOR ?? path.join(CHECKOUT, 'tools/trace_processor');
 const {chromium} = createRequire(path.join(CHECKOUT, 'ui/package.json'))('@playwright/test');
 const work = mkdtempSync(path.join(tmpdir(), 'agentprof-report-check-'));
+// The page of the example links to these.
+cpSync(path.join(ROOT, 'examples/glimmer/states'), path.join(work, 'states'), {recursive: true});
 
 // Runs the queries of an agent report again, and compares what they return with
 // its tables. Only columns that a query returns can be compared.
@@ -112,6 +114,11 @@ const browser = await chromium.launch();
 try {
   const open = async ({url}, options = {}) => {
     const page = await browser.newPage({viewport: {width: 1280, height: 1000}, ...options});
+    // Keep what links send to the UI, without opening it.
+    await page.addInitScript(() => {
+      window.sent = [];
+      window.open = address => ({closed: false, focus() {}, postMessage: ({agentprof}, origin) => window.sent.push({...agentprof, address, origin})});
+    });
     page.problems = [];
     page.on('pageerror', error => page.problems.push(error.message));
     page.on('console', message => message.type() === 'error' && page.problems.push(message.text()));
@@ -161,8 +168,28 @@ try {
     assert.ok(withContent.stdout.includes(text), text);
     assert.ok((await page.locator('main').textContent()).includes(shown), shown);
   }
-  await turn.getByRole('button', {name: /^Copy the event ID/}).first().click();
-  assert.match(await page.locator('.report-message').textContent(), /slice \d+/);
+  // Links tell the UI what to show.
+  const sent = async () => {
+    await page.waitForFunction(() => window.sent.length > 0);
+    const [message] = await page.evaluate(() => window.sent.splice(0));
+    return message;
+  };
+  const RECORDING = {id: '835c8803f12c618b010238e7e01da9292d0d3f3d', file: 'glimmer-all-traces.tar'};
+  await turn.getByRole('button', {name: /^Open model response in Agent Profiler/}).first().click();
+  const {address, origin, ...message} = await sent();
+  assert.deepEqual([address, origin], ['https://ui.agentprof.dev', 'https://ui.agentprof.dev']);
+  assert.deepEqual({...message, id: ''}, {type: 'show', version: 1, id: '', recording: RECORDING,
+    event: {id: 17273, ts: '5306097259259554'}});
+  await page.getByRole('button', {name: 'See the slowest response'}).click();
+  await page.waitForFunction(() => window.sent.some(({state}) => state));
+  const {state} = (await page.evaluate(() => window.sent)).find(({state}) => state);
+  assert.deepEqual(JSON.parse(state), JSON.parse(readFileSync(path.join(ROOT, 'examples/glimmer/states/slowest-response.json'), 'utf8')));
+  assert.equal(await page.locator('.report-message').count(), 0);
+  // If the browser blocks the tab, the event's ID is copied.
+  await page.reload();
+  await page.evaluate(() => {window.open = () => null;});
+  await turn.getByRole('button', {name: /^Open model response in Agent Profiler/}).first().click();
+  await page.getByText(/browser blocked the tab with Agent Profiler\. (Copied e|E)vent ID: slice 17273/).waitFor();
   assert.deepEqual(page.problems, []);
   await page.close();
 
@@ -178,7 +205,7 @@ try {
   assert.doesNotMatch(standard.markdown, recordedText);
   assert.match(withContent.markdown, recordedText);
   for (const text of ['Model responses took 83.9 s [q1] and tools took 0.2 s [q2].', '**Answer:** Generating text', '## What this does not show',
-    '| Response 1 | 221 | 9.494s | 23.3 tok/s |']) assert.ok(standard.markdown.includes(text), text);
+    '| Response 1 | 221 | 9.494s | 23.3 tok/s |', 'See the slowest response (event 42410)']) assert.ok(standard.markdown.includes(text), text);
   assert.ok(standard.markdown.length < 13_000, `${standard.markdown.length} characters`);
   assert.ok(checkQueries(standard.markdown, GLIMMER) > 50);
   // It is also in the HTML, before anything else that is long.
@@ -198,6 +225,7 @@ try {
   const ownSql = new Set(['value', 'table', 'bars', 'metrics', 'compare']);
   const drawn = new Set(ownSql);
   let checked = 0;
+  let linksChecked = 0;
   const options = {turns: ' open steps', kernels: ' calls', functions: ' calls', operators: ' calls'};
   for (const trace of [GLIMMER, SYSTEM, SCRIPTS, PYTORCH, FOUR_RANKS]) {
     const pageOf = chosen => '<h1>All</h1>\n' + chosen.map(name => `<ap-${name}${options[name] ?? ''}></ap-${name}>`).join('\n');
@@ -213,8 +241,9 @@ try {
     const printed = result.stdout.split(/^(?=Line \d+: |Wrote )/m).filter(text => text.startsWith('Line'));
     assert.deepEqual(printed.map(text => /<ap-([\w-]+)>(?: = \S|\n {2}\S)/.exec(text)?.[1]), chosen, trace);
     assert.doesNotMatch(result.stdout, /undefined|NaN|\[object/, trace);
-    checked += checkQueries(result.markdown, trace);
+    // Before the queries, which make other reports in the same place.
     page = await open(result);
+    checked += checkQueries(result.markdown, trace);
     await expandAll(page);
     const state = await page.evaluate(() => ({
       empty: [...document.querySelectorAll('[data-ap]')].filter(root => !root.textContent.trim()).length,
@@ -228,12 +257,26 @@ try {
       {empty: 0, icons: [], wideIcons: [], waiting: [], overflow: 0}, trace);
     await page.setViewportSize({width: 390, height: 900});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${trace} on a phone`);
+    // Every link to an event finds it in the report.
+    const links = await page.evaluate(() => {
+      const links = [...document.querySelectorAll('button, tr[title]')].filter(link =>
+        /in Agent Profiler/.test(link.title + link.getAttribute('aria-label') + link.textContent));
+      for (const link of links) link.click();
+      const messages = [...document.querySelectorAll('.report-message')].map(message => message.textContent);
+      return {count: links.length, messages};
+    });
+    await page.waitForTimeout(400);
+    const targets = await page.evaluate(() => window.sent.map(({event, range, recording}) => event?.ts ?? range?.end ?? recording.id));
+    assert.deepEqual(links.messages, [], trace);
+    assert.ok(new Set(targets).size > 5 && targets.length >= links.count - 1, `${links.count} links in ${trace}, ${targets.length} messages`);
+    linksChecked += links.count;
     assert.deepEqual(page.problems, [], trace);
     await page.close();
     for (const name of chosen) drawn.add(name);
   }
   assert.deepEqual(names.filter(name => !drawn.has(name)), []);
   assert.ok(checked > 300, `${checked} rows compared`);
+  assert.ok(linksChecked > 300, `${linksChecked} links`);
   // Some of the turns, one turn, and two profiles.
   for (const [trace, elements] of [
     [MANY_TURNS, '<ap-turns limit="3"></ap-turns>\n<ap-tool-calls></ap-tool-calls>'],

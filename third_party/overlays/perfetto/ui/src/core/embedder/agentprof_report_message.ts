@@ -50,6 +50,9 @@ const SHOW_SCHEMA = HEADER_SCHEMA.extend({
 /** What to show. Without a state, an event or a range, it's the recording. */
 export type ShowRequest = z.infer<typeof SHOW_SCHEMA>;
 
+/** The same, as a report writes it. */
+export type ShowMessage = z.input<typeof SHOW_SCHEMA>;
+
 export interface ReportMessage {
   readonly id: string;
   /** What to show, or a sentence that tells the user why that's not possible. */

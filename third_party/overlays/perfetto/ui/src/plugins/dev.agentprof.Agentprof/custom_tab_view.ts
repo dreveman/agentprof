@@ -553,7 +553,7 @@ export class CustomSqlCard implements m.ClassComponent<CustomSqlCardAttrs> {
                                 }
                               : undefined,
                             title: !sliceRef ? undefined : host.live ? `Select ${sliceRef.table} #${sliceRef.id} on timeline`
-                              : `Copy the event ID: ${sliceRef.table} #${sliceRef.id}`,
+                              : `${host.linked ? 'Open in Agent Profiler' : 'Copy the event ID'}: ${sliceRef.table} #${sliceRef.id}`,
                           },
                           columns.map((col, colIdx) => {
                             const spec = colSpecByName.get(col);

@@ -4,6 +4,7 @@
 import {encode} from './codec';
 import type {SavedTable} from './codec';
 import {ELEMENTS, type ReportElement, type ReportSource, type Request} from './elements';
+import {packTimes, possibleEventIds, readEvents, type UiLinks} from './links';
 import {agentReport, blockMark, type PageElement} from './markdown';
 import {tableText} from './text';
 
@@ -16,6 +17,8 @@ export interface ReportData {
   }>>;
   readonly tables: ReadonlyMap<string, SavedTable>;
   readonly driveLink?: string;
+  /** How to show events in the UI. Without it, their IDs are copied. */
+  readonly links?: UiLinks;
 }
 
 export interface ReportAssets {
@@ -139,6 +142,7 @@ export async function buildReport(
   page: string,
   assets: ReportAssets,
   provenance: Provenance,
+  linkTo?: Pick<UiLinks, 'ui' | 'recording'>,
 ): Promise<BuiltReport> {
   if (/<(html|head|body)[\s>]/i.test(page)) {
     throw new ReportError(['Write only the content of the page, without <html>, <head> or <body>.']);
@@ -179,15 +183,17 @@ export async function buildReport(
   body += page.slice(last);
   agentBody += page.slice(last);
   const markdown = agentReport(agentBody, shown, provenance, source.includeContent);
+  const {tables} = source.saving;
   const data: ReportData = {
     items,
-    tables: source.saving.tables,
+    tables,
+    ...(linkTo ? {links: {...linkTo, events: packTimes(await readEvents(source.engine, possibleEventIds([items, tables])))}} : {}),
     ...(provenance.driveLink ? {driveLink: provenance.driveLink} : {}),
   };
   // "<" is escaped so that no recorded text can end the script element.
   const json = encode(data, source.shared).replace(/</g, '\\u003c');
   const driveFooter = provenance.driveLink
-    ? `\n<p><a class="report-drive-link" href="${escapeHtml(provenance.driveLink)}" target="_blank" rel="noopener">Open recording in Agent Profiler UI ↗</a></p>`
+    ? `\n<p><a class="report-link" href="${escapeHtml(provenance.driveLink)}" target="_blank" rel="noopener">Open recording in Agent Profiler UI ↗</a></p>`
     : '';
   const html = `<!doctype html>
 <html lang="en">

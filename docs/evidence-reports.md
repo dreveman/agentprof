@@ -22,12 +22,23 @@ With the [AI analysis skill](ai-skills.md) installed, ask your coding agent to i
 
 - **Every number comes from the trace:** Agents put PerfettoSQL directly inside `<ap-value>` tags in prose rather than typing numbers by hand. Pointing at any highlighted number in `report.html` shows the exact query that produced it, and `report.md` lists every query for automated checking.
 - **Fail-fast validation:** The report builder validates every tag, attribute, and SQL query against the trace. If a query errors, returns empty data, or references a missing profile or column, the builder reports every issue with its line number and refuses to emit a broken report.
-- **Privacy & provenance by default:** Reports embed only the data needed by their elements—not the trace itself—and make zero network requests. Recorded prompts, replies, tool arguments, and tool outputs are stripped by default (agents can opt in with `--include-content` when appropriate). Both `report.html` and `report.md` record the trace filename and its SHA-256 digest, and slice links copy the event ID for deep inspection in `ui.agentprof.dev` or SQL.
+- **Privacy & provenance by default:** Reports embed only the data needed by their elements—not the trace itself—and make zero network requests. Recorded prompts, replies, tool arguments, and tool outputs are stripped by default (agents can opt in with `--include-content` when appropriate). Both `report.html` and `report.md` record the trace filename and its SHA-256 digest, and nothing is sent anywhere until a reader follows a link.
 
 > [!NOTE]
 > Even with content stripped, tool names, session IDs, and whatever custom SQL queries select remain in the file. Review a report before sharing it.
 
 See [examples/glimmer/report.html](../examples/glimmer/report.html) for an example source report answering *"Why did this small fix take 85 seconds?"* for the Pi → SGLang → NVIDIA H100 recording.
+
+## Links to Agent Profiler
+
+In `report.html`, events in charts and tables link to Agent Profiler, and `<ap-link>` puts a link in a sentence. A click opens `ui.agentprof.dev` in a tab and shows the event or the saved view there. All links of a report use the same tab.
+
+The report doesn't contain the recording. Agent Profiler uses the one that is open, or one that the browser still has from before. Otherwise it asks the reader for the file, by name, and checks that it's the right one. The file isn't uploaded.
+
+- The report builder checks every saved view: it must be from this recording, and its selected event must exist.
+- Notes, custom tabs and the scroll position of the overview are left out of saved views, because readers can't see that text in the report. `--include-content` keeps them.
+- `--ui` sets the address of an Agent Profiler that you host yourself.
+- With `--drive-link`, `<ap-link>` opens the recording from [Google Drive](google-drive.md), so readers don't need the file. Icons then copy the event ID.
 
 ## Shared UI elements available to agents
 
@@ -40,7 +51,7 @@ Write PerfettoSQL between the tags to compute inline values, tables, or comparis
 | Element | What it renders |
 | --- | --- |
 | `<ap-value>` | One number from the trace inline inside a sentence (hover reveals its SQL query) |
-| `<ap-link>` | Deep link to the trace or a saved `agentprof-ui-state` JSON file in `ui.agentprof.dev` when built with `--drive-link` (see [Google Drive setup](google-drive.md)) |
+| `<ap-link>` | Link that opens the recording in Agent Profiler, optionally at a [saved UI state](investigating-agents.md#save-the-state-of-the-ui): `<ap-link state="view.json" label="See the slowest response"></ap-link>` |
 | `<ap-table>` | Query rows with client-side sorting and column filters |
 | `<ap-bars>` | One horizontal bar per query row |
 | `<ap-metrics>` | Headline metric cards from a single-row or label/value query |

@@ -43,6 +43,7 @@ import {
 } from '../plugins/org.pytorch.PyTorchProfiler/overview_data';
 import {SpanViews} from '../plugins/org.pytorch.PyTorchProfiler/profile_views';
 import {RecordingEngine} from './engine';
+import type {LinkTarget} from './links';
 import {
   CONTENT,
   inferenceTables,
@@ -82,6 +83,16 @@ export interface ReportPage {
   readonly host: ViewHost;
   /** Views of one PyTorch profile. Shared, so links open rows in other elements. */
   spanViews(span: ProfilerSpanData): SpanViews;
+  /** Opens the UI in another tab, and shows something there. */
+  showInUi(target: LinkTarget): void;
+}
+
+/** Where a link goes: an address, or the UI with the text of a saved state. */
+export interface Destination {
+  readonly url?: string;
+  readonly state?: string;
+  /** The event that the state selects. */
+  readonly event?: number;
 }
 
 /** The trace while the report is made. Every query runs once. */
@@ -96,7 +107,7 @@ export class ReportSource {
   constructor(
     readonly engine: QueryEngine,
     readonly includeContent = false,
-    readonly resolveDriveLink?: (stateFile?: string) => Promise<string | undefined>,
+    readonly resolveLink?: (stateFile?: string) => Promise<Destination>,
   ) {
     this.saving = new RecordingEngine(engine);
   }
@@ -614,29 +625,27 @@ const VALUE: ReportElement = {
   view: (value: Row[string], _page, request) => m('span.report-value', {title: request.body}, valueText(value, request)),
 };
 
-interface LinkData {
+interface LinkData extends Destination {
   readonly label: string;
-  readonly url?: string;
 }
 
 const LINK: ReportElement = {
-  about: 'Deep link into ui.agentprof.dev (trace or saved UI state when Google Drive is connected)',
+  about: 'Link that opens the recording in Agent Profiler, at a saved UI state',
   inline: true,
   params: {
-    state: 'Path to a saved agentprof-ui-state JSON file (relative to the page, optional)',
-    label: 'Link text (default: Open in Agent Profiler UI)',
+    state: 'Path of a UI state file, relative to the page (default: just open the recording)',
+    label: 'Text of the link (default: Open in Agent Profiler)',
   },
-  async load(source, request): Promise<LinkData> {
-    const label = request.params.label?.trim() || 'Open in Agent Profiler UI';
-    const state = request.params.state?.trim() || undefined;
-    const url = source.resolveDriveLink ? await source.resolveDriveLink(state) : undefined;
-    return {label, ...(url ? {url} : {})};
+  async load(source, {params}): Promise<LinkData> {
+    const label = params.label?.trim() || 'Open in Agent Profiler';
+    return {label, ...await source.resolveLink?.(params.state?.trim() || undefined)};
   },
-  text: ({label, url}: LinkData) => (url ? `[${label}](${url})` : label),
-  view: ({label, url}: LinkData) =>
-    url
-      ? m('a.report-drive-link', {href: url, target: '_blank', rel: 'noopener'}, `${label} ↗`)
-      : m('span.report-drive-link.report-drive-link--offline', {title: 'Build with --drive-link after setting up Google Drive to enable clickable UI links.'}, label),
+  // An address can't tell the UI what to show, so agents get the event's ID.
+  text: ({label, url, event}: LinkData) =>
+    url !== undefined ? `[${label}](${url})` : event !== undefined ? `${label} (event ${event})` : label,
+  view: ({label, url, state}: LinkData, page) => url === undefined
+    ? m('button.report-link', {type: 'button', title: 'Open in Agent Profiler', onclick: () => page.showInUi({state})}, `${label} ↗`)
+    : m('a.report-link', {href: url, target: '_blank', rel: 'noopener'}, `${label} ↗`),
 };
 
 /** All elements, by the name after `ap-`. */

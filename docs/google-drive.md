@@ -61,5 +61,5 @@ for local harness plugins (**Pi**, **Claude Code**, **Codex**, and **Muse Code**
   `tracing drive dismiss` (Codex / Muse Code).
 - Evidence Reports can reuse the same config with `--drive-link` (or
   `--drive-trace-id <id>`) and `<ap-link state="saved-state.json" label="..."></ap-link>`
-  to include clickable `ui.agentprof.dev` deep links inside `report.html` and
-  `report.md`.
+  to link to the recording in Drive from `report.html` and `report.md`. [Without
+  Drive](evidence-reports.md#links-to-agent-profiler), readers need the file.
