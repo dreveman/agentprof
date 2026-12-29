@@ -253,7 +253,6 @@ const control = ($, action, path, reason = 'manual', keepRecording = false, back
   return result;
 };
 const readDriveStartupHint = async ($) => {
-  if (typeof $.fs?.read !== 'function') return undefined;
   const flag = String(await $.env.get('AGENTPROF_DRIVE_HINT') ?? '').trim().toLowerCase();
   if (flag === '0' || flag === 'false' || flag === 'off') return undefined;
   const explicit = String(await $.env.get('AGENTPROF_DRIVE_CONFIG') ?? '').trim();

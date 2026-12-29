@@ -211,7 +211,7 @@ try {
     result = make(pageOf(chosen), trace);
     // Whoever writes the report sees the evidence of every element.
     const printed = result.stdout.split(/^(?=Line \d+: |Wrote )/m).filter(text => text.startsWith('Line'));
-    assert.deepEqual(printed.map(text => /<ap-([\w-]+)>\n {2}\S/.exec(text)?.[1]), chosen, trace);
+    assert.deepEqual(printed.map(text => /<ap-([\w-]+)>(?: = \S|\n {2}\S)/.exec(text)?.[1]), chosen, trace);
     assert.doesNotMatch(result.stdout, /undefined|NaN|\[object/, trace);
     checked += checkQueries(result.markdown, trace);
     page = await open(result);

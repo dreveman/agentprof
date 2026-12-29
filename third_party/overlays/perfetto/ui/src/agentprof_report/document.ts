@@ -171,7 +171,7 @@ export async function buildReport(
     shown.push({
       // An element with a title has it on its table.
       title: request.params.title === undefined ? element.about : '',
-      note: request.params.note, text, query: element.inline ? request.body : undefined,
+      note: request.params.note, text, query: element.inline && element.body === 'sql' ? request.body : undefined,
     });
     last = end;
   }
