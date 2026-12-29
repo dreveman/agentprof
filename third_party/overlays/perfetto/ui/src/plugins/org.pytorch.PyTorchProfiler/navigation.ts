@@ -24,6 +24,7 @@ const SPLIT_VIEWPORT_MIN_WIDTH = 721;
 let lastOverviewEngineId: string | undefined;
 let lastOverviewRoute = OVERVIEW_BASE;
 let secondaryPaneWasOpen = false;
+let restoredRoutePending = false;
 let overviewCollapsed = false;
 let loadTimingsVisible = false;
 let loadTimingsLabel: string | undefined;
@@ -110,6 +111,7 @@ export function restoreLayout(trace: Trace): void {
   overviewCollapsed = collapsed.get();
   lastOverviewEngineId = trace.engine.engineId;
   lastOverviewRoute = route.get();
+  restoredRoutePending = lastOverviewRoute !== OVERVIEW_BASE;
 }
 
 export function overviewSubpage(
@@ -121,6 +123,7 @@ export function overviewSubpage(
     currentPage !== undefined && currentPage !== OVERVIEW_BASE;
   if (isSecondaryOpen) {
     secondaryPaneWasOpen = true;
+    restoredRoutePending = false;
     if (trace.engine.engineId === lastOverviewEngineId) {
       const sub = lastOverviewRoute.slice(OVERVIEW_BASE.length);
       return sub || undefined;
@@ -128,15 +131,19 @@ export function overviewSubpage(
     return undefined;
   }
   if (
-    secondaryPaneWasOpen &&
+    (secondaryPaneWasOpen || restoredRoutePending) &&
     !routeSubpage &&
     trace.engine.engineId === lastOverviewEngineId
   ) {
+    // Keep restoredRoutePending across redraws on the temporary bare initial
+    // route while trace load / state restore finishes navigating; explicit
+    // navigation or opening a secondary pane clears it.
     secondaryPaneWasOpen = false;
     const sub = lastOverviewRoute.slice(OVERVIEW_BASE.length);
     return sub || undefined;
   }
   secondaryPaneWasOpen = false;
+  restoredRoutePending = false;
   if (routeSubpage !== undefined) {
     lastOverviewEngineId = trace.engine.engineId;
     lastOverviewRoute = `${OVERVIEW_BASE}${routeSubpage}`;
@@ -165,6 +172,7 @@ export function closeSecondaryPane(trace: Trace): void {
 export function navigate(trace: Trace, route: string): void {
   if (route === OVERVIEW_BASE || route.startsWith(`${OVERVIEW_BASE}/`)) {
     overviewCollapsed = false;
+    restoredRoutePending = false;
     lastOverviewEngineId = trace.engine.engineId;
     lastOverviewRoute = route;
     const currentPage = trace.getCurrentRoute?.()?.page;
@@ -192,6 +200,7 @@ export function resetNavigationForTesting(): void {
   lastOverviewEngineId = undefined;
   lastOverviewRoute = OVERVIEW_BASE;
   secondaryPaneWasOpen = false;
+  restoredRoutePending = false;
   overviewCollapsed = false;
   loadTimingsVisible = false;
   loadTimingsLabel = undefined;

@@ -9,9 +9,12 @@ import {
   overviewRoute,
   overviewSubpage,
   resetNavigationForTesting,
+  restoreLayout,
+  saveLayout,
   setOverviewCollapsed,
   traceHref,
 } from '../third_party/overlays/perfetto/ui/src/plugins/dev.agentprof.Agentprof/navigation.ts';
+import {traceState} from '../third_party/overlays/perfetto/ui/src/core/embedder/agentprof_view_state.ts';
 
 function fakeTrace(options?: {
   engineId?: string;
@@ -140,4 +143,57 @@ test('closeSecondaryPane returns to Timeline or re-expands Overview without spli
   closeSecondaryPane(trace);
   expect(navigated.at(-1)).toBe('#!/agentprof?local_cache_key=trace-uuid');
   expect(isOverviewCollapsed()).toBe(false);
+});
+
+test('restored layout survives temporary bare initial-route redraws before opening split view', () => {
+  const {trace, setRoute} = fakeTrace({engineId: 'reloaded-1', page: '/agentprof', subpage: ''});
+  const state = traceState(trace);
+  state.write('agentprof.layout.route', '/agentprof/turns');
+  state.write('agentprof.layout.collapsed', true);
+
+  restoreLayout(trace);
+  expect(isOverviewCollapsed()).toBe(true);
+  expect(overviewRoute(trace)).toBe('/agentprof/turns');
+
+  // Perfetto navigates to the bare initialPage (/agentprof) while loading the
+  // minimap and before openWithUiState / restoreWhenOpen navigates to /viewer.
+  // Multiple Overview redraws during that window must not clobber the restored
+  // subpage or overwrite saved layout state.
+  for (let i = 0; i < 3; i++) {
+    expect(overviewSubpage(trace, '')).toBe('/turns');
+    saveLayout(trace);
+    expect(overviewRoute(trace)).toBe('/agentprof/turns');
+    expect(state.read('agentprof.layout.route')).toBe('/agentprof/turns');
+  }
+
+  // Once restore finishes and opens /viewer in split view, the saved tab stays active.
+  setRoute('/viewer', '');
+  expect(overviewSubpage(trace, '')).toBe('/turns');
+  saveLayout(trace);
+  expect(state.read('agentprof.layout.route')).toBe('/agentprof/turns');
+  expect(isOverviewCollapsed()).toBe(true);
+
+  // Explicit tab navigation back to Summary still works normally.
+  navigate(trace, '/agentprof/summary');
+  expect(overviewRoute(trace)).toBe('/agentprof/summary');
+  expect(overviewSubpage(trace, '')).toBe('/summary');
+  expect(isOverviewCollapsed()).toBe(false);
+});
+
+test('explicit navigation or subpage clears pending restored route so bare /agentprof resets to Summary', () => {
+  const {trace, setRoute} = fakeTrace({engineId: 'reloaded-2', page: '/agentprof', subpage: ''});
+  traceState(trace).write('agentprof.layout.route', '/agentprof/context');
+  restoreLayout(trace);
+
+  // Temporary bare initial route keeps /context.
+  expect(overviewSubpage(trace, '')).toBe('/context');
+
+  // Restoring onto the explicit subpage clears the pending flag.
+  setRoute('/agentprof', '/context');
+  expect(overviewSubpage(trace, '/context')).toBe('/context');
+
+  // Later navigating back to bare /agentprof (e.g. browser Back) returns Summary.
+  setRoute('/agentprof', '');
+  expect(overviewSubpage(trace, '')).toBe('');
+  expect(overviewRoute(trace)).toBe('/agentprof');
 });
