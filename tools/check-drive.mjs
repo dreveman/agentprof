@@ -161,8 +161,20 @@ try {
     const {signIns, pickers} = await page.evaluate(() => window.fakeGoogle);
     assert.equal(signIns, 1);
     assert.deepEqual(pickers.map(({ids, setAppId}) => ({ids, setAppId})), [{ids, setAppId: '123456789012'}]);
-    // From now on, only sign-in is needed. Without a click, the browser blocks
-    // its window, so the user is asked to click.
+    // From now on, the cached token opens the link directly without signing in again
+    // or loading Google's scripts.
+    await page.goto('about:blank');
+    await page.goto(linkTo(ids));
+    await looksSaved(page);
+    assert.equal(await page.evaluate(() => window.google), undefined);
+
+    // Once the cached token expires (or is rejected with 401), the UI asks to sign in again.
+    await page.evaluate(() => {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key?.startsWith('agentprof-drive-token:')) localStorage.removeItem(key);
+      }
+    });
     await page.goto('about:blank');
     await page.goto(linkTo(ids));
     await click(page, 'Sign in');
@@ -192,10 +204,9 @@ try {
     await click(page, 'Cancel');
     await problem('its files were not selected');
 
-    // Only the recording is selected.
+    // Only the recording is selected (reuses the cached sign-in token).
     await page.reload();
     await page.evaluate(() => {window.fakeGoogle.signInError = undefined; window.fakeGoogle.picks = ['first'];});
-    await click(page, 'Sign in');
     await click(page, 'Select files');
     await page.getByText('Select the UI state').waitFor();
     await click(page, 'Open without the UI state');

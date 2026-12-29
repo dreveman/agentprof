@@ -16,6 +16,7 @@ import {
   driveRequest,
   GoogleDrive,
   type GoogleError,
+  readCachedToken,
   signInProblem,
 } from './drive_google';
 import {
@@ -95,31 +96,65 @@ async function readLink(
   const answers = await readAll(access, files);
   if (answers.every(({ok}) => ok)) return {answers, project};
 
+  // Reuse a recently cached token before loading Google's scripts or opening a popup.
+  const cachedToken = readCachedToken(project.clientId);
+  let reusableToken: string | undefined;
+  let initialAnswers: Answer[] | undefined;
+  if (cachedToken !== undefined) {
+    const cachedAnswers = await readAll({token: cachedToken}, files);
+    if (cachedAnswers.every(({ok}) => ok)) {
+      return {answers: cachedAnswers, project};
+    }
+    if (!cachedAnswers.some(isUnauthorized)) {
+      reusableToken = cachedToken;
+      initialAnswers = cachedAnswers;
+    }
+  }
+
   busy('Connecting to Google Drive…');
   const drive = await GoogleDrive.load(project).catch(() => {
     throw new Stopped(
       'Google’s scripts could not be loaded. A content blocker or the network may stop them.',
     );
   });
-  const token = await signIn(drive);
+  const token =
+    reusableToken ??
+    (await signIn(drive, {force: cachedToken !== undefined}));
   if (token === undefined) return undefined;
   busy('Opening from Google Drive…');
-  return {answers: await readWithPicker(drive, token, files), project};
+  return {
+    answers: await readWithPicker(drive, token, files, initialAnswers),
+    project,
+  };
 }
 
 /** Lets the user choose a trace (with optional UI state) or evidence report in Drive. */
 export async function browseDrive(drive: GoogleDrive): Promise<void> {
   await tellProblems(async () => {
     // This runs right after a click, so sign-in can open its window.
-    const signedIn = await drive.signIn();
+    let signedIn = await drive.signIn();
     if (!signedIn.ok) throw new Stopped(signInProblem(signedIn.error));
-    const picked = await drive.pick(signedIn.value);
+    let token = signedIn.value;
+    let picked: DriveFile[] | undefined;
+    try {
+      picked = await drive.pick(token);
+    } catch (error) {
+      drive.clearCachedToken();
+      throw error;
+    }
     if (picked === undefined) return;
     if (picked.length > 2) {
       throw new Stopped('Select one recording (with optional UI state), or one evidence report.');
     }
     busy('Opening from Google Drive…');
-    const answers = await readAll({token: signedIn.value}, picked);
+    let answers = await readAll({token}, picked);
+    if (answers.some(isUnauthorized)) {
+      const refreshed = await signIn(drive, {force: true});
+      if (refreshed === undefined) return;
+      token = refreshed;
+      busy('Opening from Google Drive…');
+      answers = await readAll({token}, picked);
+    }
     // A UI state is a small JSON file. Which one it is doesn't matter.
     const isState = await Promise.all(
       answers.map(async (answer) => answer.ok && (await answer.value.content.slice(0, 2_000).text()).includes('"agentprof-ui-state"')),
@@ -191,8 +226,11 @@ async function askToUse(project: DriveProject): Promise<boolean> {
 }
 
 /** Signs in. Asks for another click if the browser blocked Google's window. */
-async function signIn(drive: GoogleDrive): Promise<string | undefined> {
-  let signedIn = await drive.signIn();
+async function signIn(
+  drive: GoogleDrive,
+  options?: {readonly force?: boolean},
+): Promise<string | undefined> {
+  let signedIn = await drive.signIn(options);
   if (!signedIn.ok && signedIn.error.type === 'popup_blocked') {
     const answer = await promptModal({
       key: 'AgentprofDriveSignIn',
@@ -204,7 +242,7 @@ async function signIn(drive: GoogleDrive): Promise<string | undefined> {
       ],
     });
     if (answer !== 'signIn') return undefined;
-    signedIn = await drive.signIn();
+    signedIn = await drive.signIn(options);
   }
   if (!signedIn.ok) throw new Stopped(signInProblem(signedIn.error));
   return signedIn.value;
@@ -247,14 +285,29 @@ const readAll = (access: Access, files: ReadonlyArray<DriveFile>) =>
 const needsPicking = (answer: Answer) =>
   !answer.ok && (answer.error.status === 403 || answer.error.status === 404);
 
+const isUnauthorized = (answer: Answer) =>
+  !answer.ok && answer.error.status === 401;
+
 /** Reads the files, and has the user pick those that need it. */
 async function readWithPicker(
   drive: GoogleDrive,
   token: string,
   files: ReadonlyArray<DriveFile>,
+  initialAnswers?: Answer[],
 ): Promise<Answer[]> {
-  const answers = await readAll({token}, files);
+  const answers = initialAnswers ?? (await readAll({token}, files));
   for (;;) {
+    if (answers.some(isUnauthorized)) {
+      const refreshed = await signIn(drive, {force: true});
+      if (refreshed === undefined) {
+        throw new Stopped('The recording was not opened, because Google sign-in was cancelled.');
+      }
+      token = refreshed;
+      busy('Opening from Google Drive…');
+      const retried = await readAll({token}, files);
+      answers.splice(0, answers.length, ...retried);
+      continue;
+    }
     const missing = files.filter((_, i) => needsPicking(answers[i]!));
     if (missing.length === 0) return answers;
     const which =
