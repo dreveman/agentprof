@@ -13,6 +13,83 @@ import {projectNumber, type DriveFile, type DriveProject} from './drive_project'
 /** Covers only the files that the user opens or uploads with the UI. */
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
+const TOKEN_STORAGE_PREFIX = 'agentprof-drive-token:';
+// Google access tokens expire after 60 minutes; keep a 10-minute safety buffer.
+const TOKEN_TTL_MS = 50 * 60 * 1000;
+
+interface StoredToken {
+  readonly token: string;
+  readonly expiresAtMs: number;
+}
+
+export function readCachedToken(clientId: string): string | undefined {
+  if (typeof localStorage === 'undefined') return undefined;
+  const key = TOKEN_STORAGE_PREFIX + clientId;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as Partial<StoredToken>;
+    if (
+      typeof parsed.token === 'string' &&
+      parsed.token.length > 0 &&
+      typeof parsed.expiresAtMs === 'number' &&
+      Date.now() < parsed.expiresAtMs
+    ) {
+      return parsed.token;
+    }
+    localStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors or malformed entries.
+  }
+  return undefined;
+}
+
+export function saveCachedToken(
+  clientId: string,
+  token: string,
+  ttlMs = TOKEN_TTL_MS,
+): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const entry: StoredToken = {token, expiresAtMs: Date.now() + ttlMs};
+    localStorage.setItem(TOKEN_STORAGE_PREFIX + clientId, JSON.stringify(entry));
+  } catch {
+    // Storage full or disabled; fall back to in-memory caching only.
+  }
+}
+
+export function clearCachedToken(clientId: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_PREFIX + clientId);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function evictCachedToken(token: string): void {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const toDelete: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith(TOKEN_STORAGE_PREFIX)) continue;
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw) as Partial<StoredToken>;
+          if (parsed.token === token) toDelete.push(key);
+        } catch {
+          toDelete.push(key);
+        }
+      }
+      for (const key of toDelete) localStorage.removeItem(key);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  GoogleDrive.resetLoaded();
+}
 
 export interface GoogleError {
   readonly status?: number;
@@ -55,9 +132,11 @@ export async function driveRequest(
       signal: init.signal,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
-    return response.ok
-      ? okResult(response)
-      : errResult(await readError(response));
+    if (response.ok) return okResult(response);
+    if ('token' in access && response.status === 401) {
+      evictCachedToken(access.token);
+    }
+    return errResult(await readError(response));
   } catch {
     return errResult({message: 'Google Drive could not be reached.'});
   }
@@ -83,11 +162,15 @@ async function readError(response: Response): Promise<GoogleError> {
 export class GoogleDrive {
   private constructor(
     readonly project: DriveProject,
-    private readonly oauth: GoogleOAuthClient,
+    private oauth: GoogleOAuthClient,
     readonly client: DriveClient,
   ) {}
 
   private static loaded = new Map<string, Promise<GoogleDrive>>();
+
+  static resetLoaded(): void {
+    GoogleDrive.loaded.clear();
+  }
 
   /** Loads Google's scripts. Nothing from Google is loaded before this. */
   static load(project: DriveProject): Promise<GoogleDrive> {
@@ -107,10 +190,28 @@ export class GoogleDrive {
     return loading;
   }
 
-  /** Signs in if needed. Call this straight from a click: it can open a
-   * window, which browsers allow only then. */
-  signIn(): Promise<Result<string, AuthError>> {
-    return this.oauth.authenticate([SCOPE]);
+  clearCachedToken(): void {
+    clearCachedToken(this.project.clientId);
+  }
+
+  /** Signs in if needed, reusing a recently cached token across tabs/reloads.
+   * Call this straight from a click when interactive sign-in may be required. */
+  async signIn(
+    options?: {readonly force?: boolean},
+  ): Promise<Result<string, AuthError>> {
+    if (!options?.force) {
+      const cached = readCachedToken(this.project.clientId);
+      if (cached !== undefined) return okResult(cached);
+    } else {
+      clearCachedToken(this.project.clientId);
+      // Create a fresh OAuth client so any revoked in-memory token is bypassed.
+      this.oauth = await GoogleOAuthClient.create({
+        clientId: this.project.clientId,
+      });
+    }
+    const result = await this.oauth.authenticate([SCOPE]);
+    if (result.ok) saveCachedToken(this.project.clientId, result.value);
+    return result;
   }
 
   /** Shows these files, or all files if there are none, in Google's picker.
