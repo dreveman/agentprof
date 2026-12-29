@@ -11,6 +11,7 @@ import {buildReport, ReportError} from './document';
 import {createReportDriveSession} from './drive';
 import {ELEMENTS, listProfiles, ReportSource} from './elements';
 import {RpcEngine} from './engine';
+import {readLinkedState, readRecordingId} from './ui_state';
 
 const USAGE = `Makes an evidence report from a trace and an HTML page with <ap-…> elements.
 
@@ -22,6 +23,10 @@ Usage: node agentprof-report.mjs --trace TRACE --out REPORT.html --out REPORT.md
   --out FILE              Report to write: .html for people, one file that works
                           offline, or .md for agents. Can be given twice
   --include-content       Keep recorded prompts, replies, arguments and outputs
+  --ui URL                Address of Agent Profiler for the links in the report
+                          (default: https://ui.agentprof.dev)
+  --example NAME          The trace is this built-in example of Agent Profiler, so
+                          readers don't need the file
   --drive-link            Upload trace (and any <ap-link state="..."> files)
                           privately to Google Drive using ~/.config/agentprof/drive.json
                           and embed clickable ui.agentprof.dev deep links
@@ -85,6 +90,8 @@ async function main(): Promise<void> {
       'trace': {type: 'string'},
       'out': {type: 'string', multiple: true, default: []},
       'include-content': {type: 'boolean', default: false},
+      'ui': {type: 'string', default: 'https://ui.agentprof.dev'},
+      'example': {type: 'string'},
       'drive-link': {type: 'boolean', default: false},
       'drive-trace-id': {type: 'string'},
       'drive-config': {type: 'string'},
@@ -107,6 +114,9 @@ async function main(): Promise<void> {
   }
   if (making && out.some((file) => path.resolve(page) === path.resolve(file))) throw new ReportError(['--out must not be the page itself.']);
 
+  if (!/^https?:\/\/[^/\s]+/i.test(values.ui)) {
+    throw new ReportError([`--ui must be a web address such as https://ui.agentprof.dev, not ${values.ui}.`]);
+  }
   const timeout = Number(values.timeout);
   if (!(timeout > 0)) throw new ReportError([`--timeout must be a number of seconds, not ${values.timeout}.`]);
 
@@ -141,11 +151,16 @@ async function main(): Promise<void> {
         configPath: values['drive-config'],
       })
       : undefined;
-    const source = new ReportSource(
-      engine,
-      values['include-content'],
-      drive ? (stateFile) => drive.resolveLink(stateFile) : undefined,
-    );
+    const includeContent = values['include-content'];
+    const recordingId = making ? await readRecordingId(engine) : '';
+    const omitted = new Map<string, readonly string[]>();
+    const source = new ReportSource(engine, includeContent, async (stateFile) => {
+      const state = stateFile === undefined ? undefined
+        : await readLinkedState(path.resolve(path.dirname(page!), stateFile), stateFile, recordingId, engine, includeContent);
+      if (drive) return {url: await drive.resolveLink(stateFile)};
+      if (state && state.omitted.length > 0) omitted.set(stateFile!, state.omitted);
+      return {state: state?.text, event: state?.event};
+    });
     if (values.profiles) console.log(await listProfiles(source));
     if (!making) return;
     const report = await buildReport(source, readFileSync(page, 'utf8'), {script, style}, {
@@ -153,8 +168,9 @@ async function main(): Promise<void> {
       sha256: await sha256(trace),
       created: new Date().toISOString().slice(0, 10),
       ...(drive ? {driveLink: drive.traceLink} : {}),
-    });
+    }, drive ? undefined : {ui: values.ui, recording: {id: recordingId, file: path.basename(trace), example: values.example}});
     console.log(report.log.join('\n'));
+    for (const [file, what] of omitted) console.log(`Left out of ${file}: ${what.join(', ')}. --include-content keeps this.`);
     for (const file of out) {
       const text = /\.(md|markdown)$/i.test(file) ? report.markdown : report.html;
       writeFileSync(file, text);

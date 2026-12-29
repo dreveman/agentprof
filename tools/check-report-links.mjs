@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Follow links from a report, which is a page on disk, to the UI in a real browser.
 import {createRequire} from 'node:module';
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -83,9 +83,9 @@ try {
   };
   // The event is selected, and its row is on the screen.
   const seesEvent = (ui, id) => ui.waitForFunction(id => {
-    const {trace} = window.app;
+    const trace = window.app?.trace;
     const selection = trace?.selection.selection;
-    if (window.app.isLoadingTrace || selection?.eventId !== id || !location.hash.startsWith('#!/viewer')) return false;
+    if (selection?.eventId !== id || window.app.isLoadingTrace || !location.hash.startsWith('#!/viewer')) return false;
     const row = document.getElementById(
       trace.currentWorkspace.getTrackByUri(selection.trackUri).id)?.getBoundingClientRect();
     return row !== undefined && row.height > 0 && row.bottom > 0 && row.top < window.innerHeight;
@@ -209,6 +209,37 @@ try {
     await follow({recording: {id: 'gone', file: 'gone.pftrace', example: 'claude'}});
     await dialog(ui, 'gone.pftrace');
     await dismiss(ui, 'Cancel');
+    await context.close();
+  }
+
+  // The example report. Its links show what they say, and need no file.
+  {
+    const file = path.join(work, 'example.html');
+    const made = spawnSync(process.execPath, ['artifacts/report/agentprof-report.mjs', '--stdlib', 'stdlib',
+      '--trace-processor', process.env.PERFETTO_TRACE_PROCESSOR ?? 'third_party/src/perfetto/tools/trace_processor',
+      '--ui', UI, '--example', 'glimmer', '--trace', RECORDING, '--out', file, 'examples/glimmer/report.html'], {encoding: 'utf8'});
+    assert.equal(made.status, 0, made.stderr);
+    const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+    const report = await context.newPage();
+    report.on('pageerror', error => errors.push(error.message));
+    await report.goto(pathToFileURL(file).href);
+    await report.getByRole('button', {name: 'See the slowest response'}).scrollIntoViewIfNeeded();
+    await report.screenshot({path: 'artifacts/screenshots/agentprof-report-example.png'});
+    const link = name => report.getByRole('button', {name});
+    const [ui] = await Promise.all([context.waitForEvent('page'), link('See the slowest response').click()]);
+    ui.setDefaultTimeout(60_000);
+    ui.on('pageerror', error => errors.push(error.message));
+    await seesEvent(ui, slowest.id);
+    // Icons go to other events in the same tab.
+    const before = await engine(ui);
+    await link('Open model response in Agent Profiler').first().click();
+    await seesEvent(ui, 17273);
+    assert.equal(await engine(ui), before);
+    await link('See the steps of the first response').click();
+    await ui.waitForFunction(page => location.hash.split('?')[0] === `#!${page}` && !window.app.isLoadingTrace, JSON.parse(steps).page);
+    assert.equal(await ui.getByRole('dialog').count(), 0);
+    assert.equal(context.pages().length, 2);
+    assert.equal(await report.locator('.report-message').count(), 0);
     await context.close();
   }
 

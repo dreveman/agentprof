@@ -55,7 +55,7 @@ Only when none of these shows the claim, use your own query:
 | Two to four parts per row on one scale, such as step time and GPU work | `<ap-compare>` |
 | One value per row | `<ap-bars>` |
 | Exact rows | `<ap-table>`, with at most about six columns |
-| Deep link to the trace or a saved UI state | `<ap-link label="..." state="path.json"></ap-link>` (enabled with `--drive-link`) |
+| A view of the recording in Agent Profiler that the user saved | `<ap-link state="view.json" label="See the slowest response"></ap-link>` |
 
 `--elements` lists all elements with their attributes. `--profiles` lists the
 profiles of a trace: the number for `profile="…"` and `span="…"`, and the capture
@@ -124,11 +124,15 @@ FROM dev_agentprof_responses ORDER BY ts
 node "$SKILL_ROOT/bin/agentprof-report.mjs" --trace run.pftrace --out report.html --out report.md page.html
 ```
 
-If Google Drive is configured (`node "$SKILL_ROOT/bin/agentprof-drive.mjs" status`)
-and the user wants clickable `ui.agentprof.dev` deep links in the report (for the
-whole trace or for `<ap-link state="saved-state.json" label="...">` elements),
-pass `--drive-link` (or `--drive-trace-id <FILE_ID>` if the trace was already
-auto-uploaded to Drive):
+Events in the charts and tables of `report.html` link to Agent Profiler by
+themselves. It opens in a tab and shows the event. The report doesn't contain the
+recording: if the reader's browser doesn't have it, Agent Profiler asks for the
+file. If the user hosts Agent Profiler themselves, pass its address with `--ui`.
+
+To let readers open the recording without having the file, it must be in Google
+Drive. If Drive is configured (`node "$SKILL_ROOT/bin/agentprof-drive.mjs" status`)
+and the user wants that, pass `--drive-link` (or `--drive-trace-id <FILE_ID>` if
+the recording is in Drive already). `<ap-link>` then opens it from there:
 
 ```sh
 node "$SKILL_ROOT/bin/agentprof-report.mjs" --trace run.pftrace --drive-link --out report.html --out report.md page.html

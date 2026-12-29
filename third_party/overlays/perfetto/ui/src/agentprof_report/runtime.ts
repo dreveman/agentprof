@@ -8,6 +8,7 @@ import {decode} from './codec';
 import type {ReportData} from './document';
 import {ELEMENTS, type ReportPage} from './elements';
 import {SavedEngine} from './engine';
+import {type LinkTarget, UiTab} from './links';
 import '../frontend/theme_provider.scss';
 import '../plugins/dev.agentprof.Agentprof/overview.scss';
 import '../plugins/org.pytorch.PyTorchProfiler/overview.scss';
@@ -57,21 +58,33 @@ const PAGES: Readonly<Record<string, readonly string[]>> = {
   '/pytorch/operators': ['operators'],
 };
 
-function createHost({items, tables, driveLink}: ReportData): ViewHost {
+// These are parts of the same table.
+const EVENT_TABLES = new Set(['slice', 'gpu_slice', 'thread_slice']);
+
+function createHost({items, tables, driveLink}: ReportData, tab: UiTab | undefined): ViewHost {
   const uiLink = driveLink ? {label: 'Open trace in UI ↗', href: driveLink} : undefined;
   return {
     engine: new SavedEngine(tables),
     live: false,
-    open({id, table = 'slice', start}) {
-      if (id === undefined) {
-        showMessage(start === undefined ? 'Open the trace to see this.' : `Timestamp in the trace: ${start}`, uiLink);
-        return;
-      }
-      const reference = `${table} ${id}`;
-      navigator.clipboard?.writeText(reference).then(
-        () => showMessage(`Copied event ID: ${reference}`, uiLink),
-        () => showMessage(`Event ID: ${reference}`, uiLink),
-      ) ?? showMessage(`Event ID: ${reference}`, uiLink);
+    linked: tab !== undefined,
+    open({id, table = 'slice', start, end}) {
+      const copy = (reason?: string) => {
+        const show = (text: string) => showMessage(reason ? `${reason} ${text}` : text, uiLink);
+        if (id === undefined) {
+          show(start === undefined ? 'Open the trace to see this.' : `Timestamp in the trace: ${start}`);
+          return;
+        }
+        const reference = `${table} ${id}`;
+        navigator.clipboard?.writeText(reference).then(
+          () => show(`Copied event ID: ${reference}`),
+          () => show(`Event ID: ${reference}`),
+        ) ?? show(`Event ID: ${reference}`);
+      };
+      let target: LinkTarget | undefined;
+      if (id !== undefined) target = EVENT_TABLES.has(table) ? tab?.event(id) : undefined;
+      else if (start !== undefined && end !== undefined) target = {range: {start: String(start), end: String(end)}};
+      if (tab === undefined || target === undefined) copy();
+      else tab.show(target, copy);
     },
     openPage(route) {
       const names = PAGES[route] ?? [];
@@ -86,7 +99,8 @@ function createHost({items, tables, driveLink}: ReportData): ViewHost {
 function start(): void {
   followColorScheme();
   const data = decode(document.getElementById('report-data')!.textContent!) as ReportData;
-  const host = createHost(data);
+  const tab = data.links && new UiTab(data.links);
+  const host = createHost(data, tab);
   const views = new Map<ProfilerSpanData, SpanViews>();
   const page: ReportPage = {
     host,
@@ -95,6 +109,7 @@ function start(): void {
       if (view === undefined) views.set(span, (view = new SpanViews(host)));
       return view;
     },
+    showInUi: (target) => tab?.show(target, showMessage),
   };
   for (const root of document.querySelectorAll<HTMLElement>('[data-ap]')) {
     const item = data.items[root.dataset.ap!]!;

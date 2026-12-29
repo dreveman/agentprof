@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import {expect, test} from 'vitest';
-import {buildReport, findElements, ReportError} from './document';
+import {buildReport, findElements, type ReportData, ReportError} from './document';
 import {ReportSource} from './elements';
+import {packTimes} from './links';
 import {SavedEngine} from './engine';
-import type {SavedTable} from './codec';
+import {decode, type SavedTable} from './codec';
 
 const problems = (page: string): readonly string[] => {
   try {
@@ -89,7 +90,7 @@ test('ap-link and provenance driveLink embed deep links when Google Drive is con
   const connected = new ReportSource(
     new SavedEngine(new Map()),
     false,
-    async (stateFile) => (stateFile === 'slow.json' ? driveStateUrl : driveTraceUrl),
+    async (stateFile) => ({url: stateFile === 'slow.json' ? driveStateUrl : driveTraceUrl}),
   );
   const {html, markdown} = await buildReport(
     connected,
@@ -101,14 +102,27 @@ test('ap-link and provenance driveLink embed deep links when Google Drive is con
   expect(html).toContain(driveTraceUrl);
   expect(markdown).toContain(`ui_link: ${driveTraceUrl}`);
   expect(markdown).toContain(`[Slowest kernel](${driveStateUrl})`);
+});
 
-  // Offline build without Drive still succeeds cleanly.
-  const offline = await buildReport(
-    source({}),
-    '<h1>Offline</h1><p><ap-link state="slow.json" label="Slowest kernel"></ap-link></p>',
-    ASSETS,
-    PROVENANCE,
+test('links without Google Drive carry the saved state and the times of events', async () => {
+  const events = 'INCLUDE PERFETTO MODULE dev.agentprof.recording;';
+  const engine = {
+    async query(sql: string) {
+      expect(sql).toContain(events);
+      expect(sql).toContain('(7)');
+      return new SavedEngine(new Map([[sql, {columns: ['id', 'ts'], rows: [{id: 7n, ts: 9007199254740993n}]}]])).query(sql);
+    },
+  };
+  const linked = new ReportSource(engine, false, async (stateFile) => ({state: `state of ${stateFile}`}));
+  linked.saving.tables.set('SELECT 1', {columns: ['id'], rows: [{id: 7}]});
+  const {html, markdown} = await buildReport(
+    linked,
+    '<h1>Links</h1><p>See <ap-link state="slow.json" label="the slowest kernel"></ap-link>.</p>',
+    ASSETS, PROVENANCE, {ui: 'https://ui.example', recording: {id: 'uuid-1', file: 'run.pftrace'}},
   );
-  expect(offline.markdown).toContain('Slowest kernel');
-  expect(offline.markdown).not.toContain('ui_link:');
+  const {items, links} = decode(/id="report-data">(.*?)<\/script>/s.exec(html)![1]!) as ReportData;
+  expect(items.e1!.data).toEqual({label: 'the slowest kernel', state: 'state of slow.json'});
+  expect(links).toEqual({ui: 'https://ui.example', recording: {id: 'uuid-1', file: 'run.pftrace'},
+    events: packTimes(new Map([[7, 9007199254740993n]]))});
+  expect(markdown).toContain('See the slowest kernel.');
 });

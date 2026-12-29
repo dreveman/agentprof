@@ -1406,7 +1406,7 @@ export class CudaGraphSection implements m.ClassComponent<CudaGraphSectionAttrs>
             ),
         ),
         m(Button, {
-          label: host.live ? 'Open in timeline' : 'Copy event ID',
+          label: host.live ? 'Open in timeline' : host.linked ? 'Open in Agent Profiler' : 'Copy event ID',
           icon: eventLinkIcon(host),
           compact: true,
           variant: ButtonVariant.Outlined,

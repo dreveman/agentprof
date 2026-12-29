@@ -12,7 +12,7 @@ and tools took
 
 <h2>2. Long responses are slow because they are long</h2>
 <p>The two slowest responses are the ones that write the most. Speed stays close to
-<ap-value unit=" tokens/s" digits="1">INCLUDE PERFETTO MODULE dev.agentprof.sessions; SELECT tokens_per_s FROM dev_agentprof_root_sessions</ap-value> in all of them.</p>
+<ap-value unit=" tokens/s" digits="1">INCLUDE PERFETTO MODULE dev.agentprof.sessions; SELECT tokens_per_s FROM dev_agentprof_root_sessions</ap-value> in all of them. <ap-link state="states/slowest-response.json" label="See the slowest response"></ap-link></p>
 <ap-table title="Speed by response" note="Output tokens divided by the full duration of each response." columns="response:Response,tokens:Output tokens:number,duration:Duration:duration_ns,speed:Speed:throughput_tok_s">
 INCLUDE PERFETTO MODULE dev.agentprof.models;
 SELECT 'Response ' || ROW_NUMBER() OVER (ORDER BY ts) AS response, output_tokens AS tokens,
@@ -25,7 +25,8 @@ FROM dev_agentprof_responses ORDER BY ts
 <ap-value unit=" ms" digits="0">INCLUDE PERFETTO MODULE dev.agentprof.inference_profile; SELECT AVG(dur) / 1e6 FROM slice WHERE id IN (SELECT step_id FROM dev_agentprof_profile_steps WHERE stage = 'DECODE')</ap-value>
 on average, but launched only
 <ap-value unit=" ms" digits="0">INCLUDE PERFETTO MODULE dev.agentprof.inference_profile; SELECT SUM(summed_gpu_ns) / 1e6 / COUNT(DISTINCT step_id) FROM dev_agentprof_profile_steps WHERE stage = 'DECODE'</ap-value>
-of GPU work.</p>
+of GPU work.
+<ap-link state="states/first-response-steps.json" label="See the steps of the first response"></ap-link></p>
 <ap-compare title="Decode steps: step time and GPU work" columns="label:Step,step:Step time:duration_ns,gpu:GPU work it launched:duration_ns">
 INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;
 SELECT 'Decode #' || forward_id AS label, s.dur AS step, SUM(summed_gpu_ns) AS gpu

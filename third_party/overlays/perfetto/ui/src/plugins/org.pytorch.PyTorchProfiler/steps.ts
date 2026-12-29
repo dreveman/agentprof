@@ -107,7 +107,9 @@ export class StepsCard implements m.ClassComponent<{
         label,
         title: host.live
           ? 'Show ' + label.toLowerCase() + ' interval in the timeline'
-          : 'Show the timestamp of ' + label.toLowerCase(),
+          : host.linked
+            ? 'Show ' + label.toLowerCase() + ' interval in Agent Profiler'
+            : 'Show the timestamp of ' + label.toLowerCase(),
         className: 'pf-pytorch-workload__step',
         onclick: () => {
           host.open({start: interval.marker.ts, end: interval.end});
