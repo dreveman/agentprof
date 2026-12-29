@@ -124,6 +124,12 @@
       font-size: 12px;
     }
   }
+  &__open-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
   &__open {
     border: 0;
     border-radius: 7px;
@@ -138,6 +144,33 @@
     &:focus-visible {
       outline: 3px solid rgb(31 111 235 / 35%);
       outline-offset: 3px;
+    }
+  }
+  &__open-drive {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid var(--pf-color-border);
+    border-radius: 7px;
+    padding: 7px 14px;
+    background: var(--pf-color-background);
+    color: var(--pf-color-text);
+    font: 600 13px var(--pf-font);
+    cursor: pointer;
+    .pf-icon {
+      font-size: 16px;
+      color: var(--pf-color-primary);
+    }
+    &:hover {
+      border-color: var(--pf-color-primary);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--pf-color-primary);
+      outline-offset: 2px;
+    }
+    &[disabled] {
+      cursor: wait;
+      opacity: 0.7;
     }
   }
   &__recent h2,

@@ -20,6 +20,10 @@ import {
   openTraceFiles,
 } from './agentprof_open_trace';
 import {
+  isDriveEnabled,
+  OPEN_FROM_DRIVE_COMMAND,
+} from '../../plugins/dev.agentprof.Agentprof/drive';
+import {
   EXAMPLES,
   examplesForAgent,
   type Example,
@@ -515,6 +519,7 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
     const ios = inIOSApp();
     const isBusy =
       this.loadingRecentId !== undefined || this.loadingExampleId !== undefined;
+    const driveEnabled = isDriveEnabled(app);
     const openStep = (number: string) =>
       m(
         'article.ap-home__step',
@@ -525,7 +530,7 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
           'Choose a .pftrace file or a trace archive. Select multiple files to view sessions together.',
         ),
         m(
-          '.ap-home__step-content',
+          '.ap-home__step-content.ap-home__open-actions',
           m(
             'button.ap-home__open',
             {
@@ -535,6 +540,17 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
             },
             'Open recordings',
           ),
+          driveEnabled &&
+            m(
+              'button.ap-home__open-drive',
+              {
+                type: 'button',
+                disabled: isBusy,
+                onclick: () => app.commands.runCommand(OPEN_FROM_DRIVE_COMMAND),
+              },
+              m(Icon, {icon: 'add_to_drive'}),
+              m('span', 'Open from Google Drive'),
+            ),
         ),
       );
     const examples: ReadonlyArray<Example> = ios

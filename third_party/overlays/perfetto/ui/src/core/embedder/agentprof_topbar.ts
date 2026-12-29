@@ -335,6 +335,17 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
           checked: !sidePanelOpen && page === '/query',
           run: () => go('/query'),
         },
+        ...(trace.traceInfo.downloadable &&
+        app.commands.hasCommand(SHARE_COMMAND)
+          ? [
+              {
+                id: SHARE_COMMAND,
+                label: 'Share with Google Drive',
+                icon: 'share',
+                run: () => app.commands.runCommand(SHARE_COMMAND),
+              },
+            ]
+          : []),
       );
     }
 
@@ -371,16 +382,6 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
                 ]
               : []),
             ...[
-              ...(trace.traceInfo.downloadable &&
-              app.commands.hasCommand(SHARE_COMMAND)
-                ? [
-                    {
-                      id: SHARE_COMMAND,
-                      label: 'Share with Google Drive',
-                      icon: 'share',
-                    },
-                  ]
-                : []),
               {id: SAVE_UI_STATE_COMMAND, label: 'Save UI state', icon: 'bookmark_add'},
               {id: OPEN_UI_STATE_COMMAND, label: 'Open UI state', icon: 'bookmarks'},
             ].map((action) => ({
