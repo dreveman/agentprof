@@ -103,6 +103,39 @@ try {
       assert.equal(await opening.evaluate(() => window.app.trace.engine.engineId), before);
     }
     await opening.context().close();
+
+    // With an event selected, a page other than the timeline stays open. The
+    // timeline shows the event once it's opened.
+    const turns = await openExample('/agentprof/turns');
+    const event = JSON.parse(saved).selectedEvent.id;
+    await turns.evaluate(async id => {
+      await window.app.trace.selection.selectSqlEvent('slice', id);
+      const {trackUri} = window.app.trace.selection.selection;
+      window.app.trace.currentWorkspace.getTrackByUri(trackUri).reveal();
+    }, event);
+    const behind = await command(turns, 'SaveUiState', false);
+    assert.equal(JSON.parse(behind).page, '/agentprof/turns');
+    assert.equal(JSON.parse(behind).selectedEvent.id, event);
+    await turns.context().close();
+    const again = await openExample('/agentprof');
+    const staysOnTurns = async how => {
+      await again.waitForFunction(id => window.app?.trace && !window.app.isLoadingTrace &&
+        window.app.trace.selection.selection.eventId === id, event);
+      await again.waitForTimeout(500);
+      assert.equal(await again.evaluate(() => location.hash.split('?')[0]), '#!/agentprof/turns', how);
+    };
+    assert.deepEqual(await command(again, 'OpenUiState', behind), []);
+    await staysOnTurns('after opening the state');
+    await again.reload();
+    await staysOnTurns('after reloading');
+    await again.evaluate(() => {location.hash = '#!/viewer';});
+    await again.waitForFunction(() => {
+      const {trace} = window.app;
+      const row = document.getElementById(
+        trace.currentWorkspace.getTrackByUri(trace.selection.selection.trackUri).id)?.getBoundingClientRect();
+      return row !== undefined && row.height > 0 && row.top >= 0 && row.bottom <= window.innerHeight;
+    });
+    await again.context().close();
   }
 
   // Links to the bundled UI states restore all of them. If a state differs after
