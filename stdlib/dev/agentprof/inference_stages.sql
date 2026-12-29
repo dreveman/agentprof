@@ -103,25 +103,68 @@ WITH
   launches AS (
     SELECT DISTINCT step_id, launch_id FROM dev_agentprof_inference_kernels
   ),
+  -- Scopes of one step and depth don't overlap, so of those that started before a
+  -- launch, only the last can contain it. Comparing every launch with every scope
+  -- is slow.
+  scopes AS (
+    SELECT
+      id,
+      step_id,
+      depth,
+      ts,
+      ts + dur AS end_ts,
+      row_number() OVER (ORDER BY step_id, depth, ts) AS position
+    FROM dev_agentprof_stage_scopes
+    WHERE
+      step_id IS NOT NULL
+      AND dur > 0
+  ),
+  starts AS (
+    SELECT step_id, depth, ts, position, NULL AS launch_id, NULL AS end_ts
+    FROM scopes
+    UNION ALL
+    SELECT l.step_id, d.depth, r.ts, NULL, l.launch_id, r.ts + r.dur
+    FROM launches l
+    JOIN slice r ON r.id = l.launch_id
+    JOIN (SELECT DISTINCT step_id, depth FROM scopes) d USING (step_id)
+  ),
+  preceding AS (
+    SELECT
+      launch_id,
+      end_ts,
+      max(position) OVER (
+        PARTITION BY
+          step_id,
+          depth
+        ORDER BY ts, launch_id IS NOT NULL
+        ROWS UNBOUNDED PRECEDING
+      ) AS position,
+      ts
+    FROM starts
+  ),
+  innermost AS (
+    SELECT p.launch_id, s.step_id, s.id AS scope_id, max(s.depth) AS depth
+    FROM preceding p
+    JOIN scopes s USING (position)
+    WHERE
+      p.launch_id IS NOT NULL
+      AND p.ts < s.end_ts
+      AND p.end_ts <= s.end_ts
+    GROUP BY
+      p.launch_id
+  ),
   candidates AS (
     SELECT
-      l.step_id,
-      l.launch_id,
-      a.id AS scope_id,
-      a.depth,
+      i.step_id,
+      i.launch_id,
+      i.scope_id,
       extract_arg(r.arg_set_id, 'kineto.correlation_id') AS correlation_id,
       extract_arg(
         r.arg_set_id,
         'gpu_correlation.render_stage_submission_event_ids[0]'
-      ) AS submission_id,
-      row_number() OVER (PARTITION BY l.launch_id ORDER BY a.depth DESC) AS priority
-    FROM launches l
-    JOIN slice r ON r.id = l.launch_id
-    JOIN dev_agentprof_stage_scopes a
-      ON a.step_id = l.step_id
-      AND r.ts >= a.ts
-      AND r.ts < a.ts + a.dur
-      AND r.ts + r.dur <= a.ts + a.dur
+      ) AS submission_id
+    FROM innermost i
+    JOIN slice r ON r.id = i.launch_id
   )
 SELECT
   step_id,
@@ -129,9 +172,7 @@ SELECT
   scope_id,
   submission_id IS NULL
   OR correlation_id IS submission_id AS verified
-FROM candidates
-WHERE
-  priority = 1;
+FROM candidates;
 
 -- One row per linked GPU kernel. Replay activity is linked to the host
 -- replay, but graph enumeration ordinals alone cannot identify a CUDA node.
