@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Google Drive support in a real browser, with a simulated Google.
 import {createRequire} from 'node:module';
-import {spawn} from 'node:child_process';
-import {mkdir, readFile} from 'node:fs/promises';
-import {resolve} from 'node:path';
+import {spawn, spawnSync} from 'node:child_process';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
 import {FakeGoogle} from './fake-google.mjs';
 
@@ -14,6 +16,7 @@ const server = process.argv.includes('--existing-server') ? undefined : spawn('p
 const URL_ROOT = 'http://127.0.0.1:10000/';
 const CLIENT_ID = '123456789012-abc123.apps.googleusercontent.com';
 const API_KEY = 'AIza-made-up-key-for-tests-0123456789ab';
+const work = await mkdtemp(join(tmpdir(), 'agentprof-drive-'));
 let browser;
 try {
   for (let i = 0; i < 50; i++) {
@@ -29,7 +32,7 @@ try {
     const context = await browser.newContext({viewport: {width: 1440, height: 1000}, serviceWorkers: 'block',
       permissions: ['clipboard-read', 'clipboard-write']});
     const outside = [];
-    await context.route(url => url.hostname !== '127.0.0.1', route => {
+    await context.route(url => url.protocol !== 'file:' && url.hostname !== '127.0.0.1', route => {
       outside.push(route.request().url());
       return route.abort();
     });
@@ -349,9 +352,127 @@ try {
     console.log('  sharing');
   }
 
+  // A report made from a recording in Drive. Its views and events are in the
+  // report, so the recording is the only file there.
+  {
+    const TOOL = 'Bash';
+    await writeFile(join(work, 'view.json'), saved);
+    await writeFile(join(work, 'page.html'), `<h1>Tools</h1><p><ap-link state="view.json" label="See the first turn"></ap-link></p>
+      <ap-tool-calls></ap-tool-calls>`);
+    await writeFile(join(work, 'drive.json'), JSON.stringify({webClientId: CLIENT_ID, apiKey: API_KEY, uiOrigin: URL_ROOT}));
+    const makeReport = trace => {
+      const made = spawnSync(process.execPath, ['artifacts/report/agentprof-report.mjs', '--stdlib', 'stdlib',
+        '--trace-processor', process.env.PERFETTO_TRACE_PROCESSOR ?? 'third_party/src/perfetto/tools/trace_processor',
+        '--drive-config', join(work, 'drive.json'), '--drive-trace-id', trace, '--trace', 'examples/claude-coding/coding.pftrace',
+        '--out', join(work, 'report.html'), '--out', join(work, 'report.md'), join(work, 'page.html')], {encoding: 'utf8'});
+      assert.equal(made.status, 0, made.stderr);
+    };
+    // Someone opens the report, and follows its links in one tab.
+    const read = async (google, account, behavior) => {
+      const {page: report, context, outside} = await person(google, account, behavior);
+      await report.goto(pathToFileURL(join(work, 'report.html')).href);
+      let ui;
+      const follow = async name => {
+        const link = report.getByRole('button', {name}).first();
+        if (ui !== undefined) return link.click();
+        [ui] = await Promise.all([context.waitForEvent('page'), link.click()]);
+        ui.setDefaultTimeout(30_000);
+        ui.on('pageerror', error => errors.push(error.message));
+        return ui;
+      };
+      return {report, context, outside, follow};
+    };
+    const seesEvent = page => page.waitForFunction(() =>
+      window.app?.trace?.selection.selection.kind === 'track_event' && location.hash.startsWith('#!/viewer'));
+    const downloads = google => google.requests.filter(request => /^GET .*\/files\/[^/]+/.test(request)).length;
+    const store = permissions => {
+      const google = new FakeGoogle();
+      return {google, id: google.add({name: 'coding.pftrace', data: TRACE, owner: 'ann@example.com', permissions})};
+    };
+
+    // Anyone can open it: one question, no Google account.
+    {
+      const {google, id} = store([ANYONE]);
+      makeReport(id);
+      const {report, context, outside, follow} = await read(google, 'bob@example.com');
+      const ui = await follow('See the first turn');
+      await ui.getByText('123456789012').waitFor();
+      assert.deepEqual(google.requests, [], 'Nothing goes to Google before the user agrees');
+      await click(ui, 'Continue');
+      await looksSaved(ui);
+      assert.equal(await ui.evaluate(() => window.google), undefined);
+      const before = downloads(google);
+      await follow(TOOL);
+      await seesEvent(ui);
+      await follow('See the first turn');
+      await ui.waitForFunction(() => location.hash.startsWith('#!/agentprof'));
+      await looksSaved(ui);
+      assert.equal(downloads(google), before, 'The recording is downloaded once');
+      assert.equal(await ui.getByRole('dialog').count(), 0);
+      assert.equal(context.pages().length, 2);
+      assert.deepEqual(outside, []);
+      // People who only have the text can open the recording too.
+      const text = await readFile(join(work, 'report.md'), 'utf8');
+      const address = /^ui_link: (.*)$/m.exec(text)[1];
+      assert.equal(await report.getByRole('link', {name: 'Open recording'}).getAttribute('href'), address);
+      const other = await person(google, 'eve@example.com');
+      await other.page.goto(address);
+      await click(other.page, 'Continue');
+      await opened(other.page);
+      await other.context.close();
+      await context.close();
+    }
+
+    // Shared with Bob: he signs in and selects the one file.
+    {
+      const {google, id} = store([BOB]);
+      makeReport(id);
+      const {context, follow} = await read(google, 'bob@example.com');
+      const ui = await follow(TOOL);
+      await click(ui, 'Continue');
+      await ui.getByText('Select the recording.').waitFor();
+      await click(ui, 'Select files');
+      await seesEvent(ui);
+      assert.deepEqual(await ui.evaluate(() => window.fakeGoogle.pickers.map(({ids}) => ids)), [[id]]);
+      await context.close();
+
+      // Someone who can't open it can still choose the file.
+      const eve = await read(google, 'eve@example.com');
+      const page = await eve.follow('See the first turn');
+      await click(page, 'Cancel');
+      await page.getByText('choose the recording that it was made from').waitFor();
+      await click(page, 'Cancel');
+      await eve.follow('See the first turn');
+      await click(page, 'Continue');
+      await click(page, 'Select files');
+      await page.getByText('may not be shared with this Google account').waitFor();
+      await click(page, 'Cancel');
+      await page.getByText('It could not be opened from Google Drive. The recording was not opened').waitFor();
+      await page.screenshot({path: 'artifacts/screenshots/agentprof-drive-report.png'});
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), click(page, 'Choose file')]);
+      await chooser.setFiles(resolve('examples/claude-coding/coding.pftrace'));
+      await looksSaved(page);
+      await eve.context.close();
+    }
+
+    // The file in Drive was replaced by another recording.
+    {
+      const {google, id} = store([ANYONE]);
+      makeReport(id);
+      google.files.get(id).data = await readFile('examples/codex-coding/coding.pftrace');
+      const {context, follow} = await read(google, 'bob@example.com');
+      const ui = await follow('See the first turn');
+      await click(ui, 'Continue');
+      await ui.getByText('The file there is another recording.').waitFor();
+      await context.close();
+    }
+    console.log('  links from a report');
+  }
+
   assert.deepEqual(errors, []);
   console.log('PASS browser: Google Drive');
 } finally {
   await browser?.close();
   server?.kill();
+  await rm(work, {recursive: true, force: true});
 }

@@ -20,6 +20,11 @@ export interface UiLinks {
   readonly events: string;
 }
 
+/** The address that opens the recording from Google Drive, if it has a copy there. */
+export function driveAddress({ui, recording}: Pick<UiLinks, 'ui' | 'recording'>): string | undefined {
+  return recording.drive === undefined ? undefined : `${ui}${recording.drive}`;
+}
+
 /** Writes when events start, in the order of their IDs. A report can have tens of
  * thousands of them. Each is the difference to the one before, with 36 digits. */
 export function packTimes(times: ReadonlyMap<number, bigint>): string {

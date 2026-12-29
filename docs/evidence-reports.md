@@ -39,7 +39,7 @@ The report doesn't contain the recording. Agent Profiler uses the one that is op
 - The report builder checks every saved view: it must be from this recording, and its selected event must exist.
 - Notes, custom tabs and the scroll position of the overview are left out of saved views, because readers can't see that text in the report. `--include-content` keeps them.
 - `--ui` sets the address of an Agent Profiler that you host yourself.
-- With `--drive-link`, `<ap-link>` opens the recording from [Google Drive](google-drive.md), so readers don't need the file. Icons then copy the event ID.
+- With `--drive-link`, Agent Profiler opens the recording from [Google Drive](google-drive.md), so readers don't need the file. The recording is the only file that is uploaded: the views stay in the report. Only you can open it until you share it.
 
 ## Shared UI elements available to agents
 

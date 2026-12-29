@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Connects evidence reports to Google Drive using the shared ~/.config/agentprof/drive.json
-// setup so report.html and report.md can include clickable ui.agentprof.dev deep links.
+// Puts the recording of an evidence report in Google Drive, using the shared
+// ~/.config/agentprof/drive.json setup, so that readers don't need the file. The
+// saved views stay in the report.
 import {randomBytes} from 'node:crypto';
 import {existsSync, readFileSync} from 'node:fs';
 import {request as httpRequest} from 'node:http';
@@ -57,23 +58,14 @@ export function readSavedDriveConfig(explicit?: string, env: NodeJS.ProcessEnv =
   };
 }
 
-export function formatUiDriveLink(options: {
-  readonly trace: UploadedFile;
-  readonly state?: UploadedFile;
-  readonly config: SavedDriveConfig;
-}): string {
-  const ids = options.state ? [options.trace.id, options.state.id] : [options.trace.id];
-  const resourceKeys: Record<string, string> = {};
-  if (options.trace.resourceKey) resourceKeys[options.trace.id] = options.trace.resourceKey;
-  if (options.state?.resourceKey) resourceKeys[options.state.id] = options.state.resourceKey;
-  const payload: Record<string, unknown> = {ids};
-  if (Object.keys(resourceKeys).length > 0) payload.resourceKeys = resourceKeys;
-  const origin = (options.config.uiOrigin ?? DEFAULT_UI_ORIGIN).replace(/\/+$/, '');
-  const url = new URL(`${origin}/`);
-  url.searchParams.set('state', JSON.stringify(payload));
-  if (options.config.webClientId && options.config.apiKey) {
-    url.searchParams.set('drive_client', options.config.webClientId);
-    url.searchParams.set('drive_key', options.config.apiKey);
+/** The link that opens a recording in Drive. The UI reads it. */
+export function formatUiDriveLink(trace: UploadedFile, config: SavedDriveConfig): string {
+  const {id, resourceKey} = trace;
+  const url = new URL(`${(config.uiOrigin ?? DEFAULT_UI_ORIGIN).replace(/\/+$/, '')}/`);
+  url.searchParams.set('state', JSON.stringify({ids: [id], ...(resourceKey ? {resourceKeys: {[id]: resourceKey}} : {})}));
+  if (config.webClientId && config.apiKey) {
+    url.searchParams.set('drive_client', config.webClientId);
+    url.searchParams.set('drive_key', config.apiKey);
   }
   return url.toString();
 }
@@ -171,55 +163,28 @@ async function uploadFile(
   return {id: parsed.id, name: parsed.name ?? name, ...(parsed.resourceKey ? {resourceKey: parsed.resourceKey} : {})};
 }
 
-export interface ReportDriveSession {
-  readonly traceLink: string;
-  resolveLink(stateFile?: string): Promise<string>;
+export interface ReportRecording {
+  /** The ID of its file in Drive. */
+  readonly id: string;
+  /** The address of the UI, and what comes after it to open the recording. */
+  readonly ui: string;
+  readonly drive: string;
 }
 
-/** Prepares a Google Drive session for one report build (uploading the trace once if needed). */
-export async function createReportDriveSession(options: {
+/** Finds the recording of a report in Drive. Uploads it, unless its ID is given. */
+export async function recordingInDrive(options: {
   readonly tracePath: string;
-  readonly pageDir: string;
   readonly traceId?: string;
+  /** Instead of the address in the settings. */
+  readonly ui?: string;
   readonly configPath?: string;
   readonly endpoints?: DriveEndpoints;
-}): Promise<ReportDriveSession> {
-  const config = readSavedDriveConfig(options.configPath);
-  let tokenPromise: Promise<string> | undefined;
-  const getToken = () => (tokenPromise ??= fetchAccessToken(config, options.endpoints));
-
-  const trace: UploadedFile = options.traceId
-    ? {id: options.traceId, name: path.basename(options.tracePath)}
-    : await uploadFile(options.tracePath, 'application/octet-stream', await getToken(), config.folderId, options.endpoints);
-
-  const traceLink = formatUiDriveLink({trace, config});
-  const stateCache = new Map<string, Promise<UploadedFile>>();
-
-  return {
-    traceLink,
-    async resolveLink(stateFile?: string): Promise<string> {
-      if (!stateFile) return traceLink;
-      const resolved = path.resolve(options.pageDir, stateFile);
-      if (!existsSync(resolved)) {
-        throw new Error(`UI state file not found: ${stateFile}`);
-      }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(readFileSync(resolved, 'utf8'));
-      } catch {
-        throw new Error(`UI state file is not valid JSON: ${stateFile}`);
-      }
-      if (!parsed || typeof parsed !== 'object' || (parsed as Record<string, unknown>).format !== 'agentprof-ui-state') {
-        throw new Error(`File is not an Agent Profiler UI state ("format": "agentprof-ui-state"): ${stateFile}`);
-      }
-      let uploaded = stateCache.get(resolved);
-      if (uploaded === undefined) {
-        uploaded = getToken().then((token) =>
-          uploadFile(resolved, 'application/json', token, config.folderId, options.endpoints),
-        );
-        stateCache.set(resolved, uploaded);
-      }
-      return formatUiDriveLink({trace, state: await uploaded, config});
-    },
-  };
+}): Promise<ReportRecording> {
+  const {tracePath, traceId, ui, configPath, endpoints} = options;
+  const config = readSavedDriveConfig(configPath);
+  const trace: UploadedFile = traceId !== undefined
+    ? {id: traceId, name: path.basename(tracePath)}
+    : await uploadFile(tracePath, 'application/octet-stream', await fetchAccessToken(config, endpoints), config.folderId, endpoints);
+  const link = new URL(formatUiDriveLink(trace, {...config, uiOrigin: ui ?? config.uiOrigin}));
+  return {id: trace.id, ui: `${link.origin}${link.pathname}`, drive: link.search};
 }

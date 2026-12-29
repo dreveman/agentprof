@@ -8,7 +8,7 @@ import {decode} from './codec';
 import type {ReportData} from './document';
 import {ELEMENTS, type ReportPage} from './elements';
 import {SavedEngine} from './engine';
-import {type LinkTarget, UiTab} from './links';
+import {driveAddress, type LinkTarget, UiTab} from './links';
 import '../frontend/theme_provider.scss';
 import '../plugins/dev.agentprof.Agentprof/overview.scss';
 import '../plugins/org.pytorch.PyTorchProfiler/overview.scss';
@@ -61,7 +61,8 @@ const PAGES: Readonly<Record<string, readonly string[]>> = {
 // These are parts of the same table.
 const EVENT_TABLES = new Set(['slice', 'gpu_slice', 'thread_slice']);
 
-function createHost({items, tables, driveLink}: ReportData, tab: UiTab | undefined): ViewHost {
+function createHost({items, tables, links}: ReportData, tab: UiTab | undefined): ViewHost {
+  const driveLink = links && driveAddress(links);
   const uiLink = driveLink ? {label: 'Open trace in UI ↗', href: driveLink} : undefined;
   return {
     engine: new SavedEngine(tables),

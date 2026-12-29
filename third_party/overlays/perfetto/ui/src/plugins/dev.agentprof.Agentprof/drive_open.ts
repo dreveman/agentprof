@@ -9,6 +9,7 @@ import {
   readUiState,
 } from '../../core/embedder/agentprof_ui_state';
 import type {SerializedAppState} from '../../core/state_serialization_schema';
+import type {TraceImpl} from '../../core/trace_impl';
 import {alertModal, closeModal, promptModal, showModal} from '../../widgets/modal';
 import {
   type Access,
@@ -38,35 +39,63 @@ export async function openDriveLink(
   settings: DriveSettings,
 ): Promise<void> {
   await tellProblems(async () => {
-    const project = link.project ?? (await settings.project());
-    if (project === undefined) {
-      throw new Stopped(
-        'This link needs a Google Cloud project. Set one up first with the command “Agent Profiler: Set up Google Drive”.',
-      );
-    }
-    if (!(await settings.isAccepted(project))) {
-      if (!(await askToUse(project))) return;
-      settings.accept(project);
-    }
-    const files = link.state ? [link.trace, link.state] : [link.trace];
-
-    // Files that anyone with the link can open need no Google account.
-    const access: Access = {apiKey: project.apiKey};
-    busy('Opening from Google Drive…');
-    const answers = await readAll(access, files);
-    if (answers.every(({ok}) => ok)) return openAnswers(answers);
-
-    busy('Connecting to Google Drive…');
-    const drive = await GoogleDrive.load(project).catch(() => {
-      throw new Stopped(
-        'Google’s scripts could not be loaded. A content blocker or the network may stop them.',
-      );
-    });
-    const token = await signIn(drive);
-    if (token === undefined) return;
-    busy('Opening from Google Drive…');
-    await openAnswers(await readWithPicker(drive, token, files));
+    const answers = await readLink(link, settings);
+    if (answers !== undefined) await openAnswers(answers);
   });
+}
+
+/**
+ * Downloads only the recording of a link, for a caller that knows how to show
+ * it. Returns how to open it, or undefined if the user cancels. Fails with a
+ * sentence to show to the user.
+ */
+export async function downloadRecording(
+  {trace, project}: DriveLink,
+  settings: DriveSettings,
+): Promise<((perfetto?: SerializedAppState) => Promise<TraceImpl>) | undefined> {
+  try {
+    const [recording] = (await readLink({trace, project}, settings)) ?? [];
+    if (recording === undefined) return undefined;
+    if (!recording.ok) throw new Stopped(recording.error.message);
+    return (perfetto) => openDownload(recording.value, perfetto);
+  } finally {
+    closeModal(BUSY);
+  }
+}
+
+/** Reads the files of a link. Returns undefined if the user cancels. */
+async function readLink(
+  link: DriveLink,
+  settings: DriveSettings,
+): Promise<Answer[] | undefined> {
+  const project = link.project ?? (await settings.project());
+  if (project === undefined) {
+    throw new Stopped(
+      'This link needs a Google Cloud project. Set one up first with the command “Agent Profiler: Set up Google Drive”.',
+    );
+  }
+  if (!(await settings.isAccepted(project))) {
+    if (!(await askToUse(project))) return undefined;
+    settings.accept(project);
+  }
+  const files = link.state ? [link.trace, link.state] : [link.trace];
+
+  // Files that anyone with the link can open need no Google account.
+  const access: Access = {apiKey: project.apiKey};
+  busy('Opening from Google Drive…');
+  const answers = await readAll(access, files);
+  if (answers.every(({ok}) => ok)) return answers;
+
+  busy('Connecting to Google Drive…');
+  const drive = await GoogleDrive.load(project).catch(() => {
+    throw new Stopped(
+      'Google’s scripts could not be loaded. A content blocker or the network may stop them.',
+    );
+  });
+  const token = await signIn(drive);
+  if (token === undefined) return undefined;
+  busy('Opening from Google Drive…');
+  return readWithPicker(drive, token, files);
 }
 
 /** Lets the user choose a trace, and optionally a UI state, in Drive. */
@@ -271,6 +300,16 @@ async function readWithPicker(
   }
 }
 
+async function openDownload(
+  {file, isPublic, content, name = 'Google Drive recording'}: Download,
+  perfetto?: SerializedAppState,
+): Promise<TraceImpl> {
+  const trace = await openBlob(AppImpl.instance, content, name, perfetto);
+  // Sharing it again needs no other upload.
+  rememberDriveFile(trace.traceInfo.uuid, file, isPublic);
+  return trace;
+}
+
 async function openAnswers([
   trace,
   savedState,
@@ -278,15 +317,8 @@ async function openAnswers([
   if (trace === undefined || !trace.ok) {
     throw new Stopped(trace?.error.message ?? 'The recording is missing.');
   }
-  const app = AppImpl.instance;
-  const {content: file, name: title = 'Google Drive recording'} = trace.value;
-  const {file: driveFile, isPublic} = trace.value;
-  const open = async (perfetto?: SerializedAppState) => {
-    const opened = await openBlob(app, file, title, perfetto);
-    // Sharing it again needs no other upload.
-    rememberDriveFile(opened.traceInfo.uuid, driveFile, isPublic);
-    return opened;
-  };
+  const open = (perfetto?: SerializedAppState) =>
+    openDownload(trace.value, perfetto);
   closeModal(BUSY);
   const state = savedState?.ok
     ? await readUiState(savedState.value.content)
