@@ -31,6 +31,7 @@ ARCHIVE = "agentprof-ai-skill.zip"
 PROVENANCE = "AGENTPROF_RELEASE.json"
 REPORT_TOOL = ROOT / "artifacts/report/agentprof-report.mjs"
 DRIVE_TOOL = ROOT / "artifacts/report/agentprof-drive.mjs"
+UI_TOOL = ROOT / "artifacts/report/agentprof-ui.mjs"
 
 
 def workflow_overlays():
@@ -47,7 +48,7 @@ def stdlib_packages():
     )
 
 
-def assemble(destination, report_tool=REPORT_TOOL, drive_tool=DRIVE_TOOL):
+def assemble(destination, report_tool=REPORT_TOOL, drive_tool=DRIVE_TOOL, ui_tool=UI_TOOL):
     """Write the skill to destination/agentprof, with Perfetto's own bundler."""
     with tempfile.TemporaryDirectory(prefix="agentprof-ai-source-") as temporary:
         source = Path(temporary)
@@ -63,7 +64,8 @@ def assemble(destination, report_tool=REPORT_TOOL, drive_tool=DRIVE_TOOL):
                        check=True, stdout=subprocess.DEVNULL)
     skill = destination / SKILL
     (skill / "bin").mkdir()
-    for tool, name in ((WRAPPER, "trace_processor"), (report_tool, "agentprof-report.mjs"), (drive_tool, "agentprof-drive.mjs")):
+    for tool, name in ((WRAPPER, "trace_processor"), (report_tool, "agentprof-report.mjs"), (drive_tool, "agentprof-drive.mjs"),
+                       (ui_tool, "agentprof-ui.mjs")):
         shutil.copyfile(tool, skill / "bin" / name)
         (skill / "bin" / name).chmod(0o755)
     return skill
@@ -259,14 +261,14 @@ def verify_runtime(skill, metadata):
             "platform": entry["arch"], "packaged_sql_tests": True, "warm_session": True}
 
 
-def build(out, revision, epoch, verify=False, report_tool=REPORT_TOOL, drive_tool=DRIVE_TOOL):
-    for required in (report_tool, drive_tool):
+def build(out, revision, epoch, verify=False, report_tool=REPORT_TOOL, drive_tool=DRIVE_TOOL, ui_tool=UI_TOOL):
+    for required in (report_tool, drive_tool, ui_tool):
         if not required.is_file():
             raise ValueError(f"{required} is missing: run python3 tools/perfetto build-report")
     out.mkdir(parents=True, exist_ok=True)
     (out / "agentprof-ai-skill.verification.json").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="agentprof-ai-build-") as temporary:
-        skill = assemble(Path(temporary), report_tool, drive_tool)
+        skill = assemble(Path(temporary), report_tool, drive_tool, ui_tool)
         metadata = provenance(revision, epoch, skill / "bin/trace_processor", perfetto_release())
         archive = out / ARCHIVE
         checksum = write_archive(skill, archive, metadata)
