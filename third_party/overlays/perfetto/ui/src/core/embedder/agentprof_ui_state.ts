@@ -240,7 +240,13 @@ async function restoreSelectedEvent(
   // Keep the saved zoom, and don't open groups that were closed.
   const node = trace.currentWorkspace.getTrackByUri(track);
   if (node !== undefined && node.findClosestVisibleAncestor() === node) {
-    trace.scrollTo({track: {uri: track, expandGroup: false}});
+    if (Router.getCurrentRoute().page === '/viewer') {
+      trace.scrollTo({track: {uri: track, expandGroup: false}});
+    } else {
+      // scrollTo would leave the page that was saved. This way the timeline
+      // scrolls to the event once it's opened.
+      trace.tracks.scrollToTrackNodeId = node.id;
+    }
   }
   return true;
 }
