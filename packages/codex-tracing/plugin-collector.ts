@@ -18,6 +18,7 @@ import {
   driveConfigPath,
   driveSetupHint,
   formatDriveStatus,
+  isAutoUploadEnabled,
   readDriveConfig,
 } from '../agent-tracing/drive.ts';
 import type {Observation} from './convert.ts';
@@ -270,9 +271,12 @@ export class Collector {
         catch (error) {result = {state: 'error', error: String(error)};}
         if (!capture && control[1] === 'start') this.captureFor(id)?.journal.add(observation);
         const status = object(result);
-        const driveSuffix = status.driveLink ? ` · Open in UI: ${status.driveLink}` : status.driveWarning ? ` (${status.driveWarning})` : '';
+        const driveSuffix = status.driveLink ? `\nOpen in UI: ${status.driveLink}` : status.driveWarning ? `\n${status.driveWarning}` : '';
+        const savingDriveNote = status.state === 'saving' && isAutoUploadEnabled(readDriveConfig())
+          ? ' (uploading to Google Drive; run tracing status for the UI link)'
+          : '';
         const message = status.state === 'recording' ? `Recording to ${status.output}` :
-          status.state === 'saved' ? `Saved ${status.output}${driveSuffix}` : status.state === 'saving' ? `Saving ${status.output}` :
+          status.state === 'saved' ? `Saved ${status.output}${driveSuffix}` : status.state === 'saving' ? `Saving ${status.output}${savingDriveNote}` :
           status.state === 'idle' ? 'Not recording.' : string(status.error) || string(status.message);
         return {decision: 'block', reason: `Agent Profiler: ${message}`};
       }
