@@ -43,7 +43,7 @@ export function registerUiStateCommands(trace: Trace): void {
     name: 'Agent Profiler: Open UI state',
     // Takes the file's text, or asks for a file. Returns what was not restored.
     callback: async (content: unknown) => {
-      const file = typeof content === 'string' ? undefined : await pickFile();
+      const file = typeof content === 'string' ? undefined : await pickFile('.json,application/json');
       if (typeof content !== 'string' && file === undefined) return undefined;
       const state = file ? await readUiState(file) : parseUiState(content);
       if (!state.ok) {
@@ -95,11 +95,12 @@ export function showMissingUiState(missing: ReadonlyArray<string>): void {
   });
 }
 
-function pickFile(): Promise<File | undefined> {
+/** Shows the browser's file dialog. `accept` limits the files in it. */
+export function pickFile(accept = ''): Promise<File | undefined> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.json,application/json';
+    input.accept = accept;
     input.onchange = () => resolve(input.files?.[0]);
     input.oncancel = () => resolve(undefined);
     input.click();

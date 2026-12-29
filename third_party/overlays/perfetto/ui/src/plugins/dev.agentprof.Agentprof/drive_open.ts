@@ -4,8 +4,7 @@ import m from 'mithril';
 import {errResult, okResult, type Result} from '../../base/result';
 import {AppImpl} from '../../core/app_impl';
 import {
-  blobStream,
-  MAX_BUFFER_BYTES,
+  openBlob,
   openWithUiState,
   readUiState,
 } from '../../core/embedder/agentprof_ui_state';
@@ -283,17 +282,7 @@ async function openAnswers([
   const {content: file, name: title = 'Google Drive recording'} = trace.value;
   const {file: driveFile, isPublic} = trace.value;
   const open = async (perfetto?: SerializedAppState) => {
-    const opened =
-      file.size <= MAX_BUFFER_BYTES
-        ? await app.openTraceFromBuffer(
-            {buffer: await file.arrayBuffer(), title, fileName: title},
-            perfetto,
-          )
-        : await app.openTraceFromStream(
-            blobStream(file),
-            {title, getTraceFile: async () => file},
-            perfetto,
-          );
+    const opened = await openBlob(app, file, title, perfetto);
     // Sharing it again needs no other upload.
     rememberDriveFile(opened.traceInfo.uuid, driveFile, isPublic);
     return opened;

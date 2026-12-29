@@ -25,7 +25,7 @@ const VERSION = 1;
 const MAX_FILE_CHARS = 16 * 1024 * 1024;
 // Larger traces are streamed instead of copied into memory. Perfetto doesn't
 // cache streamed traces for reloads.
-export const MAX_BUFFER_BYTES = 1024 * 1024 * 1024;
+const MAX_BUFFER_BYTES = 1024 * 1024 * 1024;
 
 const OVERVIEW_COMMANDS: Record<string, string> = {
   agentprof: 'dev.agentprof.Agentprof.OpenOverview',
@@ -206,13 +206,19 @@ export function hasPage(trace: TraceImpl, route: string): boolean {
     : trace.commands.hasCommand(command);
 }
 
-async function restoreSelectedEvent(
+/** Finds an event by its ID, if that still means the same event: the ID can
+ * change when the recording is made again or Trace Processor is updated. */
+export async function findEvent(
   trace: TraceImpl,
-  state: UiState,
-): Promise<boolean> {
-  const event = state.selectedEvent;
-  if (event === undefined) return true;
-  const isSaved = async (trackUri: string, eventId: number) => {
+  event: {
+    readonly track?: string;
+    readonly table?: string;
+    readonly id: number;
+    readonly ts: string;
+    readonly dur?: string;
+  },
+): Promise<{trackUri: string; eventId: number} | undefined> {
+  const isSame = async (trackUri: string, eventId: number) => {
     const details = await trace.tracks
       .getTrack(trackUri)
       ?.renderer.getSelectionDetails?.(eventId)
@@ -223,14 +229,26 @@ async function restoreSelectedEvent(
       (event.dur === undefined || String(details.dur) === event.dur)
     );
   };
-  let {track, id} = event;
-  if (!(await isSaved(track, id))) {
-    // The event may be on a track with another ID now.
-    const moved = await trace.selection.resolveSqlEvent('slice', id);
-    if (moved === undefined) return false;
-    ({trackUri: track, eventId: id} = moved);
-    if (!(await isSaved(track, id))) return false;
+  const {track, table = 'slice', id} = event;
+  if (track !== undefined && (await isSame(track, id))) {
+    return {trackUri: track, eventId: id};
   }
+  // The event may be on a track with another ID now.
+  const found = await trace.selection.resolveSqlEvent(table, id);
+  return found !== undefined && (await isSame(found.trackUri, found.eventId))
+    ? found
+    : undefined;
+}
+
+async function restoreSelectedEvent(
+  trace: TraceImpl,
+  state: UiState,
+): Promise<boolean> {
+  const event = state.selectedEvent;
+  if (event === undefined) return true;
+  const found = await findEvent(trace, event);
+  if (found === undefined) return false;
+  const {trackUri: track, eventId: id} = found;
   trace.selection.deserialize({
     kind: 'TRACK_EVENT',
     trackKey: track,
@@ -321,22 +339,32 @@ export async function reopenWithUiState(
   const file = await current.getTraceFile();
   return openWithUiState(
     state,
-    async (perfetto) =>
-      file.size <= MAX_BUFFER_BYTES
-        ? app.openTraceFromBuffer(
-            {buffer: await file.arrayBuffer(), title, fileName},
-            perfetto,
-          )
-        : app.openTraceFromStream(
-            blobStream(file),
-            {title, getTraceFile: async () => file},
-            perfetto,
-          ),
+    (perfetto) => openBlob(app, file, title, perfetto, fileName),
     navigate,
   );
 }
 
-export function blobStream(blob: Blob) {
+/** Opens a trace that is in memory or on disk, optionally in a saved state. */
+export async function openBlob(
+  app: AppImpl,
+  file: Blob,
+  title: string,
+  perfetto?: SerializedAppState,
+  fileName = title,
+): Promise<TraceImpl> {
+  return file.size <= MAX_BUFFER_BYTES
+    ? app.openTraceFromBuffer(
+        {buffer: await file.arrayBuffer(), title, fileName},
+        perfetto,
+      )
+    : app.openTraceFromStream(
+        blobStream(file),
+        {title, getTraceFile: async () => file},
+        perfetto,
+      );
+}
+
+function blobStream(blob: Blob) {
   const CHUNK_BYTES = 32 * 1024 * 1024;
   let offset = 0;
   return {

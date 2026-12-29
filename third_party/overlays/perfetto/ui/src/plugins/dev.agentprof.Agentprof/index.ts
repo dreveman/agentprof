@@ -59,6 +59,7 @@ import {MUSE_EXAMPLE_TRACE_BASE64} from './muse_example_trace';
 import {SGLANG_EXAMPLE_TRACE_BASE64} from './sglang_example_trace';
 import {GLIMMER_EXAMPLE_TRACE_BASE64} from './glimmer_example_trace';
 import {registerDrive} from './drive';
+import {registerReportLinks} from './report_links';
 import {EXAMPLE_STATES} from './example_states';
 import {
   type Example,
@@ -98,18 +99,19 @@ export default class implements PerfettoPlugin {
     if (!inIOSApp()) registerDrive(app);
     // The example state that the open trace was opened in.
     let opened: {engineId: string; example: string; state: string} | undefined;
+    const loadExample = async ({routeId: id, traceName: title, base64}: BundledExample, perfetto?: SerializedAppState) => {
+      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+      const trace = await AppImpl.instance.openTraceFromBuffer({
+        buffer: bytes.buffer,
+        title,
+        fileName: id === EXAMPLES.endToEnd.routeId ? `${title}.tar` : `${title}.pftrace`,
+      }, perfetto);
+      markExample(trace, id);
+      return trace;
+    };
     const openExample = async (example: BundledExample, route = exampleStartRoute(example), stateName?: string) => {
-      const {routeId: id, traceName: title} = example;
-      const open = async (perfetto?: SerializedAppState) => {
-        const bytes = Uint8Array.from(atob(example.base64), c => c.charCodeAt(0));
-        const trace = await AppImpl.instance.openTraceFromBuffer({
-          buffer: bytes.buffer,
-          title,
-          fileName: id === EXAMPLES.endToEnd.routeId ? `${title}.tar` : `${title}.pftrace`,
-        }, perfetto);
-        markExample(trace, id);
-        return trace;
-      };
+      const {routeId: id} = example;
+      const open = (perfetto?: SerializedAppState) => loadExample(example, perfetto);
       const show = (page: string, state?: string) => {
         // Drop any previous trace cache key without triggering Router's 3-step
         // empty-key normalization, and reload the bundled fixture on refresh.
@@ -151,6 +153,10 @@ export default class implements PerfettoPlugin {
       });
       app.sidebar.addMenuItem({section: 'trace_files', commandId: example.commandId,
         icon: example.icon, sortOrder: 2.6 + index / 10});
+    });
+    registerReportLinks((name) => {
+      const example = examples.find(({routeId}) => routeId === name);
+      return example && ((perfetto) => loadExample(example, perfetto));
     });
     const openLink = ({agentprof_example: requested, example_state: state}: RouteArgs) => {
       const id = requested === 'codemode' ? 'comparison' :
