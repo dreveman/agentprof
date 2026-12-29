@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {script, style} from './assets';
 import {buildReport, ReportError} from './document';
-import {createReportDriveSession} from './drive';
+import {recordingInDrive} from './drive';
 import {ELEMENTS, listProfiles, ReportSource} from './elements';
 import {RpcEngine} from './engine';
 import {readLinkedState, readRecordingId} from './ui_state';
@@ -24,14 +24,14 @@ Usage: node agentprof-report.mjs --trace TRACE --out REPORT.html --out REPORT.md
                           offline, or .md for agents. Can be given twice
   --include-content       Keep recorded prompts, replies, arguments and outputs
   --ui URL                Address of Agent Profiler for the links in the report
-                          (default: https://ui.agentprof.dev)
+                          (default: https://ui.agentprof.dev, or with Google
+                          Drive the uiOrigin in drive.json)
   --example NAME          The trace is this built-in example of Agent Profiler, so
                           readers don't need the file
-  --drive-link            Upload trace (and any <ap-link state="..."> files)
-                          privately to Google Drive using ~/.config/agentprof/drive.json
-                          and embed clickable ui.agentprof.dev deep links
-  --drive-trace-id ID     Reuse an already-uploaded Drive file ID for --trace
-                          (implies --drive-link without re-uploading the trace)
+  --drive-link            Upload the trace to your Google Drive, for the links in
+                          the report. Only you can open it until you share it
+  --drive-trace-id ID     The trace is in Google Drive already, with this file ID.
+                          Links to it like --drive-link, without another upload
   --drive-config FILE     Path to drive.json (default: ~/.config/agentprof/drive.json)
   --trace-processor FILE  Trace processor to use (default: PERFETTO_TRACE_PROCESSOR,
                           the one of this skill, or trace_processor on the PATH)
@@ -90,7 +90,7 @@ async function main(): Promise<void> {
       'trace': {type: 'string'},
       'out': {type: 'string', multiple: true, default: []},
       'include-content': {type: 'boolean', default: false},
-      'ui': {type: 'string', default: 'https://ui.agentprof.dev'},
+      'ui': {type: 'string'},
       'example': {type: 'string'},
       'drive-link': {type: 'boolean', default: false},
       'drive-trace-id': {type: 'string'},
@@ -114,7 +114,7 @@ async function main(): Promise<void> {
   }
   if (making && out.some((file) => path.resolve(page) === path.resolve(file))) throw new ReportError(['--out must not be the page itself.']);
 
-  if (!/^https?:\/\/[^/\s]+/i.test(values.ui)) {
+  if (values.ui !== undefined && !/^https?:\/\/[^/\s]+/i.test(values.ui)) {
     throw new ReportError([`--ui must be a web address such as https://ui.agentprof.dev, not ${values.ui}.`]);
   }
   const timeout = Number(values.timeout);
@@ -142,22 +142,12 @@ async function main(): Promise<void> {
   child.on('close', (code) => engine.fail(`The trace processor stopped (exit code ${code}). ${messages.trim()}`));
   const timer = setTimeout(() => engine.fail(`Gave up after ${timeout} seconds. Use --timeout for a large trace.`), timeout * 1000);
   try {
-    const useDrive = making && (values['drive-link'] || Boolean(values['drive-trace-id']));
-    const drive = useDrive
-      ? await createReportDriveSession({
-        tracePath: trace,
-        pageDir: path.dirname(path.resolve(page)),
-        traceId: values['drive-trace-id'],
-        configPath: values['drive-config'],
-      })
-      : undefined;
     const includeContent = values['include-content'];
     const recordingId = making ? await readRecordingId(engine) : '';
     const omitted = new Map<string, readonly string[]>();
     const source = new ReportSource(engine, includeContent, async (stateFile) => {
       const state = stateFile === undefined ? undefined
         : await readLinkedState(path.resolve(path.dirname(page!), stateFile), stateFile, recordingId, engine, includeContent);
-      if (drive) return {url: await drive.resolveLink(stateFile)};
       if (state && state.omitted.length > 0) omitted.set(stateFile!, state.omitted);
       return {state: state?.text, event: state?.event};
     });
@@ -167,8 +157,14 @@ async function main(): Promise<void> {
       trace: path.basename(trace),
       sha256: await sha256(trace),
       created: new Date().toISOString().slice(0, 10),
-      ...(drive ? {driveLink: drive.traceLink} : {}),
-    }, drive ? undefined : {ui: values.ui, recording: {id: recordingId, file: path.basename(trace), example: values.example}});
+    }, async () => {
+      const recording = {id: recordingId, file: path.basename(trace), example: values.example};
+      const traceId = values['drive-trace-id']?.trim() || undefined;
+      if (!values['drive-link'] && traceId === undefined) return {ui: values.ui ?? 'https://ui.agentprof.dev', recording};
+      const {id, ui, drive} = await recordingInDrive({tracePath: trace, traceId, ui: values.ui, configPath: values['drive-config']});
+      if (traceId === undefined) console.log(`Uploaded ${recording.file} to Google Drive. To make this report again, use --drive-trace-id ${id} instead of --drive-link.`);
+      return {ui, recording: {...recording, drive}};
+    });
     console.log(report.log.join('\n'));
     for (const [file, what] of omitted) console.log(`Left out of ${file}: ${what.join(', ')}. --include-content keeps this.`);
     for (const file of out) {

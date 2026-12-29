@@ -32,7 +32,7 @@ export function isDriveEnabled(app: App): boolean {
   return parseProject({clientId, apiKey}) !== undefined;
 }
 
-export function registerDrive(app: App): void {
+export function registerDrive(app: App): DriveSettings {
   const settings = new DriveSettings(app);
   app.commands.registerCommand({
     id: 'dev.agentprof.SetUpGoogleDrive',
@@ -65,6 +65,7 @@ export function registerDrive(app: App): void {
       );
     });
   }
+  return settings;
 }
 
 /** Loads Google's scripts for the user's project, or asks to set one up. */

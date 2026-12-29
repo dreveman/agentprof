@@ -84,27 +84,7 @@ test('no report is made when an element fails', async () => {
   await expect(buildReport(source({}), '<body><h1>x</h1></body>', ASSETS, PROVENANCE)).rejects.toThrow('only the content');
 });
 
-test('ap-link and provenance driveLink embed deep links when Google Drive is connected', async () => {
-  const driveTraceUrl = 'https://ui.agentprof.dev/?state=%7B%22ids%22%3A%5B%22trace1%22%5D%7D';
-  const driveStateUrl = 'https://ui.agentprof.dev/?state=%7B%22ids%22%3A%5B%22trace1%22%2C%22state2%22%5D%7D';
-  const connected = new ReportSource(
-    new SavedEngine(new Map()),
-    false,
-    async (stateFile) => ({url: stateFile === 'slow.json' ? driveStateUrl : driveTraceUrl}),
-  );
-  const {html, markdown} = await buildReport(
-    connected,
-    '<h1>Deep links</h1><p>Inspect <ap-link state="slow.json" label="Slowest kernel"></ap-link>.</p>',
-    ASSETS,
-    {...PROVENANCE, driveLink: driveTraceUrl},
-  );
-  expect(html).toContain('Open recording in Agent Profiler UI');
-  expect(html).toContain(driveTraceUrl);
-  expect(markdown).toContain(`ui_link: ${driveTraceUrl}`);
-  expect(markdown).toContain(`[Slowest kernel](${driveStateUrl})`);
-});
-
-test('links without Google Drive carry the saved state and the times of events', async () => {
+test('links carry the saved state and the times of events', async () => {
   const events = 'INCLUDE PERFETTO MODULE dev.agentprof.recording;';
   const engine = {
     async query(sql: string) {
@@ -118,11 +98,33 @@ test('links without Google Drive carry the saved state and the times of events',
   const {html, markdown} = await buildReport(
     linked,
     '<h1>Links</h1><p>See <ap-link state="slow.json" label="the slowest kernel"></ap-link>.</p>',
-    ASSETS, PROVENANCE, {ui: 'https://ui.example', recording: {id: 'uuid-1', file: 'run.pftrace'}},
+    ASSETS, PROVENANCE, async () => ({ui: 'https://ui.example', recording: {id: 'uuid-1', file: 'run.pftrace'}}),
   );
   const {items, links} = decode(/id="report-data">(.*?)<\/script>/s.exec(html)![1]!) as ReportData;
   expect(items.e1!.data).toEqual({label: 'the slowest kernel', state: 'state of slow.json'});
   expect(links).toEqual({ui: 'https://ui.example', recording: {id: 'uuid-1', file: 'run.pftrace'},
     events: packTimes(new Map([[7, 9007199254740993n]]))});
   expect(markdown).toContain('See the slowest kernel.');
+});
+
+test('a recording in Google Drive has a link for people without the report', async () => {
+  const state = async () => ({state: 'the state', event: 7});
+  const page = '<h1>Links</h1><p>See <ap-link state="slow.json" label="the slowest kernel"></ap-link>.</p>';
+  const recording = {id: 'uuid-1', file: 'run.pftrace', drive: '?state=%7B%7D&drive_client=a'};
+  const {html, markdown} = await buildReport(new ReportSource(new SavedEngine(new Map()), false, state), page, ASSETS, PROVENANCE,
+    async () => ({ui: 'https://ui.example/', recording}));
+  const {links} = decode(/id="report-data">(.*?)<\/script>/s.exec(html)![1]!) as ReportData;
+  expect(links?.recording).toEqual(recording);
+  expect(html).toContain('href="https://ui.example/?state=%7B%7D&amp;drive_client=a"');
+  expect(markdown).toContain('\nui_link: https://ui.example/?state=%7B%7D&drive_client=a\n');
+  expect(markdown).toContain('See the slowest kernel (event 7).');
+});
+
+test('a page with problems uploads nothing', async () => {
+  let asked = 0;
+  await expect(buildReport(source({}), '<h1>x</h1><ap-value></ap-value>', ASSETS, PROVENANCE, async () => {
+    asked++;
+    return {ui: 'https://ui.example/', recording: {id: 'uuid-1', file: 'run.pftrace'}};
+  })).rejects.toThrow('Write a PerfettoSQL query');
+  expect(asked).toBe(0);
 });

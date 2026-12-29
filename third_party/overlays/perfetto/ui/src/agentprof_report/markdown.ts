@@ -173,7 +173,7 @@ function elementText({title, note, text, query}: PageElement, queries: Queries, 
 export function agentReport(
   page: string,
   elements: readonly PageElement[],
-  {trace, sha256, created, driveLink}: Provenance,
+  {trace, sha256, created, driveLink}: Provenance & {readonly driveLink?: string},
   includeContent: boolean,
 ): string {
   const queries = new Queries();

@@ -182,11 +182,15 @@ Profiler themselves, pass its address to both tools with `--ui`.
 To let readers open the recording without having the file, it must be in Google
 Drive. If Drive is configured (`node "$SKILL_ROOT/bin/agentprof-drive.mjs" status`)
 and the user wants that, pass `--drive-link` (or `--drive-trace-id <FILE_ID>` if
-the recording is in Drive already). `<ap-link>` then opens it from there:
+the recording is in Drive already). All links in the report then open it from there:
 
 ```sh
 node "$SKILL_ROOT/bin/agentprof-report.mjs" --trace run.pftrace --drive-link --out report.html --out report.md page.html
 ```
+
+This uploads the recording and prints its file ID. **To make the report again, use
+`--drive-trace-id` with that ID**, or there will be another copy. Only the user can
+open the recording until they share that file in Google Drive, so tell them to.
 
 On an error, the tool lists every problem with its line and writes nothing.
 Otherwise it prints what every element shows: each `<ap-value>` as readers will see

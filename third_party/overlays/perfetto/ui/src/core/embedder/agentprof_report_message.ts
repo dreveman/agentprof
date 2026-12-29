@@ -30,6 +30,9 @@ const SHOW_SCHEMA = HEADER_SCHEMA.extend({
     file: z.string().min(1).max(500),
     /** The name of the bundled example, if it's one. */
     example: z.string().max(100).optional(),
+    /** How to find its copy in Google Drive: what a link that was made with
+     * “Share with Google Drive” has after the address, from the question mark. */
+    drive: z.string().max(2000).optional(),
   }),
   /** The text of a UI state file. It's checked like any other. */
   state: z.string().optional(),

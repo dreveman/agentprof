@@ -59,7 +59,8 @@ for local harness plugins (**Pi**, **Claude Code**, **Codex**, and **Muse Code**
 - Until Drive is configured, harness plugins show a one-line setup hint at
   startup. Hide it anytime with `/tracing drive dismiss` (Claude Code / Pi) or
   `tracing drive dismiss` (Codex / Muse Code).
-- Evidence Reports can reuse the same config with `--drive-link` (or
-  `--drive-trace-id <id>`) and `<ap-link state="saved-state.json" label="..."></ap-link>`
-  to link to the recording in Drive from `report.html` and `report.md`. [Without
-  Drive](evidence-reports.md#links-to-agent-profiler), readers need the file.
+- Evidence Reports use the same settings with `--drive-link`, or with
+  `--drive-trace-id <id>` for a recording that is in Drive already. All [links in
+  the report](evidence-reports.md#links-to-agent-profiler) then open the recording
+  from there. Without Drive, readers need the file. Share the recording in Google
+  Drive with the people who get the report: they can't open it otherwise.

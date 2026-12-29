@@ -96,7 +96,7 @@ export default class implements PerfettoPlugin {
       // Minimal unit-test harnesses may invoke onActivate without AppImpl.
     }
     registerHostOpenTrace(app);
-    if (!inIOSApp()) registerDrive(app);
+    const drive = inIOSApp() ? undefined : registerDrive(app);
     // The example state that the open trace was opened in.
     let opened: {engineId: string; example: string; state: string} | undefined;
     const loadExample = async ({routeId: id, traceName: title, base64}: BundledExample, perfetto?: SerializedAppState) => {
@@ -157,7 +157,7 @@ export default class implements PerfettoPlugin {
     registerReportLinks((name) => {
       const example = examples.find(({routeId}) => routeId === name);
       return example && ((perfetto) => loadExample(example, perfetto));
-    });
+    }, drive);
     const openLink = ({agentprof_example: requested, example_state: state}: RouteArgs) => {
       const id = requested === 'codemode' ? 'comparison' :
         requested === 'pi-gemma' ? EXAMPLES.endToEnd.routeId : requested;

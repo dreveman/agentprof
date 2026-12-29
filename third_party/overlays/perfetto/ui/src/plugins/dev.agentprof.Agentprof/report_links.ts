@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shows what a link in an evidence report asks for: the report opened this tab,
 // and posts what to show. The recording comes from this tab, from the browser's
-// cache, from the bundled examples, or from a file that the user chooses.
+// cache, from the bundled examples, from Google Drive if the report has a copy
+// there, or from a file that the user chooses.
 import m from 'mithril';
 import type {Result} from '../../base/result';
 import {Time} from '../../base/time';
@@ -23,6 +24,8 @@ import {
 import type {SerializedAppState} from '../../core/state_serialization_schema';
 import type {TraceImpl} from '../../core/trace_impl';
 import {alertModal, closeModal, promptModal} from '../../widgets/modal';
+import {downloadRecording} from './drive_open';
+import {type DriveSettings, parseDriveLink} from './drive_project';
 import {traceHost} from './navigation';
 import {openRoute, pickFile, showMissingUiState} from './ui_state_commands';
 
@@ -30,9 +33,11 @@ const DIALOG = 'AgentprofReportLink';
 
 type Open = (perfetto?: SerializedAppState) => Promise<TraceImpl>;
 
-/** Listens for links in reports. `findExample` returns how to open an example. */
+/** Listens for links in reports. `findExample` returns how to open an example.
+ * Without `drive`, recordings are not opened from Google Drive. */
 export function registerReportLinks(
   findExample: (name: string) => Open | undefined,
+  drive?: DriveSettings,
 ): void {
   let last: string | undefined;
   let next: Result<ShowRequest> | undefined;
@@ -60,7 +65,7 @@ export function registerReportLinks(
       next = undefined;
       try {
         if (!request.ok) throw new Error(request.error);
-        await show(request.value, findExample);
+        await show(request.value, findExample, drive);
       } catch (error) {
         void alertModal({
           key: DIALOG,
@@ -78,6 +83,7 @@ class OtherRecording extends Error {}
 async function show(
   request: ShowRequest,
   findExample: (name: string) => Open | undefined,
+  drive: DriveSettings | undefined,
 ): Promise<void> {
   const app = AppImpl.instance;
   while (app.isLoadingTrace) {
@@ -89,7 +95,7 @@ async function show(
     if (state !== undefined) {
       showMissingUiState(await reopenWithUiState(app, state, openRoute));
     }
-  } else if (!(await openRecording(recording, state, findExample))) {
+  } else if (!(await openRecording(recording, state, findExample, drive))) {
     return;
   }
   const {trace} = app;
@@ -121,9 +127,10 @@ function readState({state: text, recording}: ShowRequest): UiState | undefined {
 
 /** Opens a recording that isn't open. Returns false if the user cancels. */
 async function openRecording(
-  {id, file: fileName, example}: ShowRequest['recording'],
+  {id, file: fileName, example, drive: driveSearch}: ShowRequest['recording'],
   state: UiState | undefined,
   findExample: (name: string) => Open | undefined,
+  drive: DriveSettings | undefined,
 ): Promise<boolean> {
   const app = AppImpl.instance;
   const openChecked = async (open: Open) => {
@@ -155,6 +162,22 @@ async function openRecording(
   }
 
   let problem: string | undefined;
+  const link = driveSearch === undefined ? undefined : parseDriveLink(driveSearch);
+  if (link !== undefined && drive !== undefined) {
+    try {
+      const open = await downloadRecording(link, drive);
+      if (open !== undefined) {
+        await openChecked(open);
+        return true;
+      }
+    } catch (error) {
+      // The user may have the file.
+      problem = `It could not be opened from Google Drive. ${
+        error instanceof OtherRecording ? 'The file there is another recording.'
+          : error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+
   let other: File | undefined;
   for (;;) {
     const file = await askForFile(fileName, problem);

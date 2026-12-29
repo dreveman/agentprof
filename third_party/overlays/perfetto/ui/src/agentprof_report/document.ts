@@ -4,7 +4,7 @@
 import {encode} from './codec';
 import type {SavedTable} from './codec';
 import {ELEMENTS, type ReportElement, type ReportSource, type Request} from './elements';
-import {packTimes, possibleEventIds, readEvents, type UiLinks} from './links';
+import {driveAddress, packTimes, possibleEventIds, readEvents, type UiLinks} from './links';
 import {agentReport, blockMark, type PageElement} from './markdown';
 import {tableText} from './text';
 
@@ -16,7 +16,6 @@ export interface ReportData {
     readonly data: unknown;
   }>>;
   readonly tables: ReadonlyMap<string, SavedTable>;
-  readonly driveLink?: string;
   /** How to show events in the UI. Without it, their IDs are copied. */
   readonly links?: UiLinks;
 }
@@ -30,7 +29,6 @@ export interface Provenance {
   readonly trace: string;
   readonly sha256: string;
   readonly created: string;
-  readonly driveLink?: string;
 }
 
 interface Found {
@@ -137,12 +135,14 @@ export interface BuiltReport {
   readonly log: string[];
 }
 
+/** `linkTo` is asked once the page has no more problems, because it can upload
+ * the recording. */
 export async function buildReport(
   source: ReportSource,
   page: string,
   assets: ReportAssets,
   provenance: Provenance,
-  linkTo?: Pick<UiLinks, 'ui' | 'recording'>,
+  linkTo?: () => Promise<Pick<UiLinks, 'ui' | 'recording'>>,
 ): Promise<BuiltReport> {
   if (/<(html|head|body)[\s>]/i.test(page)) {
     throw new ReportError(['Write only the content of the page, without <html>, <head> or <body>.']);
@@ -182,18 +182,19 @@ export async function buildReport(
   if (problems.length > 0) throw new ReportError(problems);
   body += page.slice(last);
   agentBody += page.slice(last);
-  const markdown = agentReport(agentBody, shown, provenance, source.includeContent);
+  const link = await linkTo?.();
+  const driveLink = link && driveAddress(link);
+  const markdown = agentReport(agentBody, shown, {...provenance, driveLink}, source.includeContent);
   const {tables} = source.saving;
   const data: ReportData = {
     items,
     tables,
-    ...(linkTo ? {links: {...linkTo, events: packTimes(await readEvents(source.engine, possibleEventIds([items, tables])))}} : {}),
-    ...(provenance.driveLink ? {driveLink: provenance.driveLink} : {}),
+    ...(link ? {links: {...link, events: packTimes(await readEvents(source.engine, possibleEventIds([items, tables])))}} : {}),
   };
   // "<" is escaped so that no recorded text can end the script element.
   const json = encode(data, source.shared).replace(/</g, '\\u003c');
-  const driveFooter = provenance.driveLink
-    ? `\n<p><a class="report-link" href="${escapeHtml(provenance.driveLink)}" target="_blank" rel="noopener">Open recording in Agent Profiler UI ↗</a></p>`
+  const driveFooter = driveLink !== undefined
+    ? `\n<p><a class="report-link" href="${escapeHtml(driveLink)}" target="_blank" rel="noopener">Open recording in Agent Profiler UI ↗</a></p>`
     : '';
   const html = `<!doctype html>
 <html lang="en">

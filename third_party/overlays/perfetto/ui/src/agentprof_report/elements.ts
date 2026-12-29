@@ -87,9 +87,9 @@ export interface ReportPage {
   showInUi(target: LinkTarget): void;
 }
 
-/** Where a link goes: an address, or the UI with the text of a saved state. */
+/** What a link shows in the UI. */
 export interface Destination {
-  readonly url?: string;
+  /** The text of a saved state. Without one, it's just the recording. */
   readonly state?: string;
   /** The event that the state selects. */
   readonly event?: number;
@@ -641,11 +641,9 @@ const LINK: ReportElement = {
     return {label, ...await source.resolveLink?.(params.state?.trim() || undefined)};
   },
   // An address can't tell the UI what to show, so agents get the event's ID.
-  text: ({label, url, event}: LinkData) =>
-    url !== undefined ? `[${label}](${url})` : event !== undefined ? `${label} (event ${event})` : label,
-  view: ({label, url, state}: LinkData, page) => url === undefined
-    ? m('button.report-link', {type: 'button', title: 'Open in Agent Profiler', onclick: () => page.showInUi({state})}, `${label} ↗`)
-    : m('a.report-link', {href: url, target: '_blank', rel: 'noopener'}, `${label} ↗`),
+  text: ({label, event}: LinkData) => event !== undefined ? `${label} (event ${event})` : label,
+  view: ({label, state}: LinkData, page) =>
+    m('button.report-link', {type: 'button', title: 'Open in Agent Profiler', onclick: () => page.showInUi({state})}, `${label} ↗`),
 };
 
 /** All elements, by the name after `ap-`. */
