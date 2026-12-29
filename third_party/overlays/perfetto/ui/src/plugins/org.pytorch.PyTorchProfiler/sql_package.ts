@@ -7,6 +7,7 @@ import operatorsSql from '../../../../../../../stdlib/org/pytorch/operators.sql?
 import ranksSql from '../../../../../../../stdlib/org/pytorch/ranks.sql?raw';
 import spansSql from '../../../../../../../stdlib/org/pytorch/spans.sql?raw';
 import stepsSql from '../../../../../../../stdlib/org/pytorch/steps.sql?raw';
+import tensorShapesSql from '../../../../../../../stdlib/org/pytorch/tensor_shapes.sql?raw';
 import tensorsSql from '../../../../../../../stdlib/org/pytorch/tensors.sql?raw';
 import workloadSql from '../../../../../../../stdlib/org/pytorch/workload.sql?raw';
 
@@ -20,6 +21,7 @@ export const PYTORCH_SQL_PACKAGE: SqlPackage = {
     {name: 'org.pytorch.operators', sql: operatorsSql},
     {name: 'org.pytorch.ranks', sql: ranksSql},
     {name: 'org.pytorch.steps', sql: stepsSql},
+    {name: 'org.pytorch.tensor_shapes', sql: tensorShapesSql},
     {name: 'org.pytorch.tensors', sql: tensorsSql},
     {name: 'org.pytorch.workload', sql: workloadSql},
   ],

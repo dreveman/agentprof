@@ -345,16 +345,10 @@ export interface TensorInputSummary {
   readonly operator: string;
   readonly input: string;
   readonly dtype: string | null;
-  readonly dims: ReadonlyArray<string | undefined> | null;
-  readonly strides: ReadonlyArray<string | undefined> | null;
+  /** Text, because sizes can be larger than numbers can be. */
+  readonly dims: ReadonlyArray<string> | null;
+  readonly strides: ReadonlyArray<string> | null;
   readonly count: number;
-}
-
-export interface TensorInputField {
-  readonly id: number;
-  readonly name: string;
-  readonly key: string;
-  readonly value: string;
 }
 
 export interface TensorMemory {
@@ -710,65 +704,6 @@ function spanMembers(span: ProfilerSpan): ReadonlyArray<ProfilerSpanMember> {
   return span.members && span.members.length > 0
     ? span.members
     : [{id: span.id, ts: span.ts, duration: span.duration, upid: span.upid}];
-}
-
-export function aggregateTensorInputs(
-  fields: ReadonlyArray<TensorInputField>,
-): TensorInputSummary[] {
-  const inputs = new Map<
-    string,
-    {
-      operator: string;
-      input: string;
-      dtype: string | null;
-      dims: Array<string | undefined> | null;
-      strides: Array<string | undefined> | null;
-    }
-  >();
-  for (const field of fields) {
-    const match = field.key.match(
-      /^kineto\.inputs\[(\d+)\](?:\.tensor_list\.tensors\[(\d+)\])?\.(dtype|dims|strides)(?:\[(\d+)\])?$/,
-    );
-    if (!match) continue;
-    const input =
-      match[1] + (match[2] === undefined ? '' : ' · tensor ' + match[2]);
-    const key = field.id + ':' + input;
-    let item = inputs.get(key);
-    if (!item) {
-      item = {
-        operator: field.name,
-        input,
-        dtype: null,
-        dims: null,
-        strides: null,
-      };
-      inputs.set(key, item);
-    }
-    if (match[3] === 'dtype') {
-      item.dtype = field.value.replace(/^SCALAR_TYPE_/, '');
-    } else {
-      const attribute = match[3] === 'dims' ? 'dims' : 'strides';
-      if (match[4] !== undefined) {
-        const values = item[attribute] ?? [];
-        values[Number(match[4])] = field.value;
-        item[attribute] = values;
-      } else if (field.value === '[]') {
-        item[attribute] = [];
-      }
-    }
-  }
-  const groups = new Map<string, TensorInputSummary>();
-  for (const input of inputs.values()) {
-    const key = JSON.stringify(input);
-    const old = groups.get(key);
-    groups.set(key, {...input, count: (old?.count ?? 0) + 1});
-  }
-  return [...groups.values()].sort(
-    (a, b) =>
-      b.count - a.count ||
-      a.operator.localeCompare(b.operator) ||
-      a.input.localeCompare(b.input),
-  );
 }
 
 export async function loadKernelInstanceMetrics(
@@ -1558,11 +1493,11 @@ export async function loadProfilerSpanData(
   );
   const tensorResult = await runStep('tensor_inputs', async () => {
     const value = await engine.query(
-      `INCLUDE PERFETTO MODULE org.pytorch.tensors;
-       SELECT id, name, key, value
-       FROM org_pytorch_tensor_input_fields
+      `INCLUDE PERFETTO MODULE org.pytorch.tensor_shapes;
+       SELECT operator, input, tensor, dtype, dims, strides, calls
+       FROM org_pytorch_tensor_shapes
        WHERE span_id = ${span.id}
-       ORDER BY id, key;`,
+       ORDER BY calls DESC, operator, input, tensor;`,
     );
     return {value, rows: value.numRows()};
   });
@@ -1620,22 +1555,29 @@ export async function loadProfilerSpanData(
       sampleDuration: opIt.sample_duration,
     });
   }
-  const tensorFields: TensorInputField[] = [];
+  const tensorInputs: TensorInputSummary[] = [];
   const tensorIt = tensorResult.iter({
-    id: NUM,
-    name: STR,
-    key: STR,
-    value: STR,
+    operator: STR,
+    input: NUM,
+    tensor: NUM_NULL,
+    dtype: STR_NULL,
+    dims: STR_NULL,
+    strides: STR_NULL,
+    calls: NUM,
   });
+  const list = (json: string | null) =>
+    json === null ? null : (JSON.parse(json) as string[]);
   for (; tensorIt.valid(); tensorIt.next()) {
-    tensorFields.push({
-      id: tensorIt.id,
-      name: tensorIt.name,
-      key: tensorIt.key,
-      value: tensorIt.value,
+    const {operator, input, tensor, dtype, dims, strides, calls} = tensorIt;
+    tensorInputs.push({
+      operator,
+      input: tensor === null ? `${input}` : `${input} · tensor ${tensor}`,
+      dtype,
+      dims: list(dims),
+      strides: list(strides),
+      count: calls,
     });
   }
-  const tensorInputs = aggregateTensorInputs(tensorFields);
   const memory: TensorMemory[] = [];
   const memIt = memoryResult.iter({
     device_type: NUM,
