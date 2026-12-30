@@ -1701,8 +1701,8 @@ try {
   await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 3);
   await hybridTabs.getByText('Turns', {exact: true}).click();
-  // The turn and the response are still open, framed inside .ap-turn-response--open, without a Matched by box and with stage bars on step rows.
-  await page.locator('.ap-turn-response--open > .ap-turn-response-body').first().waitFor();
+  // The turn and the response are still open, framed inside .ap-inference-body, without a Matched by box and with stage bars on step rows.
+  await page.locator('.ap-turn-details > .ap-inference-body').first().waitFor();
   await page.locator('.ap-inference-metric').filter({hasText: 'Server prompt tokens'}).waitFor();
   assert.equal(await page.locator('.ap-inference-metric').filter({hasText: 'Matched by'}).count(), 0);
   assert.equal(await page.locator('.ap-inference-step').count(), 3);
