@@ -6,6 +6,7 @@ import type {SqlValue} from '../../trace_processor/query_result';
 import {Button, ButtonVariant} from '../../widgets/button';
 import {Card} from '../../widgets/card';
 import {inferenceStep, pageOffset, stepMode} from './inference_view';
+import {SelectMenu} from './select_menu';
 import {stageName} from './stage_table';
 import {inferenceWindowQuery, INFERENCE_PAGE_SIZE} from './overview_queries';
 
@@ -99,15 +100,24 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
     const end = Math.min(first + INFERENCE_PAGE_SIZE, items.length);
     return m(Card, {className: 'ap-card ap-engine-analysis'},
       m('.ap-card-header', m('h2', title),
-        steps ? m('label.ap-selector', 'Response ', m('select', {
-          value: String(messageId ?? ''),
-          onchange: (event: Event) => {
-            offset.set(0);
-            const value = (event.target as HTMLSelectElement).value;
-            selectSteps?.(value ? Number(value) : undefined);
-          },
-        }, m('option', {value: ''}, 'All linked responses'),
-        [...messages].map(id => m('option', {value: String(id)}, `Model response #${id}`))))
+        steps ? m('.ap-selector',
+          m('span.ap-label', 'Response'),
+          m(SelectMenu, {
+            ariaLabel: 'Inference response',
+            menuLabel: 'Inference responses',
+            value: String(messageId ?? ''),
+            options: [
+              {value: '', description: 'All linked responses', content: 'All linked responses'},
+              ...[...messages].map((id) => {
+                const label = `Model response #${id}`;
+                return {value: String(id), description: label, content: label};
+              }),
+            ],
+            onChange: (next) => {
+              offset.set(0);
+              selectSteps?.(next ? Number(next) : undefined);
+            },
+          }))
         : selectSteps && m(Button, {label: 'Explore steps', rightIcon: 'arrow_forward',
             variant: ButtonVariant.Minimal, onclick: () => selectSteps()})),
       m('p.ap-muted', 'Only captured steps linked to this agent profile are included. Shared batches count once, not once per request.'),

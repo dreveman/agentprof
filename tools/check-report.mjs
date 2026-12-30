@@ -130,7 +130,7 @@ try {
   const expandAll = page => page.evaluate(async () => {
     const seen = new Set();
     for (let round = 0; round < 6; round++) {
-      const buttons = [...document.querySelectorAll('button[aria-expanded=false]')].filter(button => !seen.has(button)).slice(0, 40);
+      const buttons = [...document.querySelectorAll('button[aria-expanded=false]:not([aria-haspopup])')].filter(button => !seen.has(button)).slice(0, 40);
       if (buttons.length === 0) return;
       for (const button of buttons) {seen.add(button); button.click();}
       await new Promise(resolve => setTimeout(resolve, 200));

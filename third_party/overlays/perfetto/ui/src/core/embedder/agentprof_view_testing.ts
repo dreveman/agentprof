@@ -77,7 +77,7 @@ export function drawView(host: ViewHost, view: () => m.Children): DrawnView {
     async openAllRows() {
       const opened = new Set<Element>();
       for (;;) {
-        const next = [...root.querySelectorAll<HTMLElement>('button[aria-expanded="false"]')].find((element) => !opened.has(element));
+        const next = [...root.querySelectorAll<HTMLElement>('button[aria-expanded="false"]:not([aria-haspopup])')].find((element) => !opened.has(element));
         if (next === undefined) return;
         opened.add(next);
         next.click();

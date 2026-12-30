@@ -7,6 +7,8 @@ import {eventLinkIcon, eventLinkTitle, type ViewHost} from '../../core/embedder/
 import {isFlag, isId, isOneOf, viewState} from '../../core/embedder/agentprof_view_state';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {deltaInfo, type DeltaKind, type DeltaMode, type MetricPolarity} from './baseline';
+import {harnessIcons} from './profile_cells';
+import {SelectMenu} from './select_menu';
 
 type Row = Record<string, SqlValue>;
 export interface ContextBaselineData {
@@ -370,24 +372,45 @@ export class ContextView implements m.ClassComponent<Attrs> {
         style: {width: `${amount / (hasBaseSample ? Math.max(1, barTotal) : capacityScale) * 100}%`, background: CATEGORIES[k]?.[1] ?? '#979a9e'},
         title: `${CATEGORIES[k]?.[0] ?? k}: ${format(amount)} estimated tokens`,
       })));
+    const sessionOptions = [...sessions.entries()].map(([id, s]) => {
+      const text = `${s.harness ? `${s.harness} · ` : ''}${String(s.session).slice(0, 20)}${String(s.session).length > 20 ? '…' : ''}${n(s.root_capture_id) !== id ? ' · subagent' : ''}`;
+      return {
+        value: String(id),
+        description: text,
+        content: () => m('span.ap-select-option',
+          s.harness ? harnessIcons(s.harness) : undefined,
+          m('span.ap-select-option-text', text)),
+      };
+    });
+    const categoryOptions = [
+      {value: '', description: 'All categories', content: 'All categories'},
+      ...Object.entries(CATEGORIES).map(([key, [label, color]]) => ({
+        value: key,
+        description: label,
+        content: () => m('span.ap-select-option',
+          m('i.ap-select-swatch', {style: {background: color}}),
+          m('span.ap-select-option-text', label)),
+      })),
+    ];
+    const orderOptions = [
+      {value: 'size', description: 'Largest change', content: 'Largest change'},
+      {value: 'time', description: 'Time', content: 'Time'},
+    ];
     return m('.ap-context',
       compareCards,
       m('.ap-context-controls',
-        m('label', 'Session ', m('select', {
-          value: String(capture),
-          'aria-label': 'Context session',
-          onupdate: ({dom}) => {
-            const el = dom as HTMLSelectElement;
-            if (capture !== undefined && el.value !== String(capture)) {
-              el.value = String(capture);
-            }
-          },
-          onchange: (e: Event) => {
-            saved.session.set(Number((e.target as HTMLSelectElement).value));
-            saved.sample.set(undefined);
-          },
-        }, [...sessions.entries()].map(([id, s]) => m('option', {value: String(id), selected: id === capture},
-          `${s.harness ? `${s.harness} · ` : ''}${String(s.session).slice(0, 20)}${String(s.session).length > 20 ? '…' : ''}${n(s.root_capture_id) !== id ? ' · subagent' : ''}`)))),
+        m('.ap-selector',
+          m('span.ap-label', 'Session'),
+          m(SelectMenu, {
+            ariaLabel: 'Context session',
+            menuLabel: 'Context sessions',
+            value: String(capture ?? ''),
+            options: sessionOptions,
+            onChange: (next) => {
+              saved.session.set(Number(next));
+              saved.sample.set(undefined);
+            },
+          })),
         selected && m('span.ap-muted', `${quality} · ${selected.coverage === 'complete' ? 'Complete' : 'Partial attribution'}`)),
       !retained.length && samples.length > 0 && m('p.ap-muted', 'Only the latest sample is shown for this session; older detail is outside the bounded overview.'),
       samples.length === 0 && m('p.ap-muted', 'Category breakdown not recorded. Showing total context usage.'),
@@ -465,11 +488,26 @@ export class ContextView implements m.ClassComponent<Attrs> {
           saved.allChanges.set((e.target as HTMLInputElement).checked);
         }}), ' Include baseline and removals')),
       detailed && m('.ap-context-controls',
-        m('label', 'Category ', m('select', {value: category, 'aria-label': 'Context category', onchange: (e: Event) => {saved.category.set((e.target as HTMLSelectElement).value);}},
-          m('option', {value: ''}, 'All categories'), Object.entries(CATEGORIES).map(([key, [label]]) => m('option', {value: key}, label)))),
-        m('label', 'Order ', m('select', {value: sort, 'aria-label': 'Context order', onchange: (e: Event) => {saved.sort.set((e.target as HTMLSelectElement).value as 'size' | 'time');}},
-          m('option', {value: 'size'}, 'Largest change'), m('option', {value: 'time'}, 'Time'))),
-        m('label', m('input', {type: 'checkbox', checked: selectedOnly, onchange: (e: Event) => {saved.selectedOnly.set((e.target as HTMLInputElement).checked);}}), ' Selected observation only')),
+        m('.ap-context-filters',
+          m('.ap-selector',
+            m('span.ap-label', 'Category'),
+            m(SelectMenu, {
+              ariaLabel: 'Context category',
+              menuLabel: 'Context categories',
+              value: category,
+              options: categoryOptions,
+              onChange: (next) => {saved.category.set(next);},
+            })),
+          m('.ap-selector',
+            m('span.ap-label', 'Order'),
+            m(SelectMenu, {
+              ariaLabel: 'Context order',
+              menuLabel: 'Context order',
+              value: sort,
+              options: orderOptions,
+              onChange: (next) => {saved.sort.set(next as 'size' | 'time');},
+            }))),
+        m('label.ap-context-checkbox', m('input', {type: 'checkbox', checked: selectedOnly, onchange: (e: Event) => {saved.selectedOnly.set((e.target as HTMLInputElement).checked);}}), ' Selected observation only')),
       !additions.length ? m('p.ap-muted',
         'No attributed additions in the retained 500 largest changes for this selection. Older or smaller changes may exist in the ' +
           (host.live ? 'timeline.' : 'trace.')) :
