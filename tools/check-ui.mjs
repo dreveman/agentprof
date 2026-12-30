@@ -1126,7 +1126,7 @@ try {
   await page.getByRole('heading', {name: 'What filled the context?', exact: true}).waitFor();
   const contextCard = page.locator('.ap-card').filter({has: page.getByRole('heading', {name: 'What filled the context?', exact: true})});
   await contextCard.getByRole('img', {name: 'Aggregated estimated context composition', exact: true}).waitFor();
-  assert.equal(await contextCard.locator('.ap-context-chart, .ap-context-table, select').count(), 0);
+  assert.equal(await contextCard.locator('.ap-context-chart, .ap-context-table, select, .ap-select-trigger').count(), 0);
   const cardTitles = await page.locator('.ap-card-header h2').allTextContents();
   assert.equal(cardTitles.indexOf('What filled the context?'), cardTitles.indexOf('Where was time spent?') + 1);
   const latestContextByProfile = await page.evaluate(async () => {
@@ -1161,8 +1161,8 @@ try {
     await page.locator('.ap-context-chart polygon').first().waitFor();
     // Every harness exposes measured composition. The new profile may still load.
     await page.locator('.ap-context-category').first().waitFor();
-    const selectedLabel = await page.getByLabel('Context session', {exact: true})
-      .evaluate(el => el.selectedOptions[0]?.textContent?.trim() ?? '');
+    const selectedLabel = await page.getByRole('button', {name: 'Context session', exact: true})
+      .evaluate(el => el.getAttribute('title')?.trim() ?? '');
     assert.ok(selectedLabel.length > 0, 'Context session selector keeps an active option after profile switch');
   }
   // Comparing on the Context tab shows headline deltas, baseline trajectory overlay, and parallel category bars.
@@ -1187,11 +1187,14 @@ try {
   await page.locator('#agentprof-profile').click();
   await openPopup().getByRole('menuitemradio', {name: /Profile 1/}).click();
   await page.locator('.ap-context-chart polygon').first().waitFor();
-  await page.getByLabel('Context category', {exact: true}).selectOption('results');
-  await page.getByLabel('Context order', {exact: true}).selectOption('time');
+  await page.getByRole('button', {name: 'Context category', exact: true}).click();
+  await openPopup().getByRole('menuitemradio', {name: 'Tool results', exact: true}).click();
+  await page.getByRole('button', {name: 'Context order', exact: true}).click();
+  await openPopup().getByRole('menuitemradio', {name: 'Time', exact: true}).click();
   await page.getByLabel('Selected observation only').check();
   await page.getByLabel('Selected observation only').uncheck();
-  await page.getByLabel('Context category', {exact: true}).selectOption('');
+  await page.getByRole('button', {name: 'Context category', exact: true}).click();
+  await openPopup().getByRole('menuitemradio', {name: 'All categories', exact: true}).click();
   for (const width of [1440, 1024, 768, 480]) {
     await page.setViewportSize({width, height: 1000});
     const extra = await page.locator('.ap-context').evaluate(el => el.scrollWidth - el.clientWidth);
@@ -1641,8 +1644,8 @@ try {
   await page.getByRole('button', {name: 'Model response, SGLang · 3 steps', expanded: true}).waitFor();
   await page.getByRole('button', {name: 'Explore inference for this response'}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/steps/);
-  const responseFilter = page.locator('.ap-engine-analysis select');
-  assert.notEqual(await responseFilter.inputValue(), '');
+  const responseFilter = page.locator('.ap-engine-analysis').getByRole('button', {name: 'Inference response', exact: true});
+  assert.match(await responseFilter.getAttribute('title') ?? '', /^Model response #\d+$/);
   await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 3);
   await hybridTabs.getByText('Turns', {exact: true}).click();

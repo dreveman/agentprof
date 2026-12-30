@@ -9,8 +9,6 @@ import {Icon} from '../../widgets/icon';
 import {renderProfileLoadProgress, renderProfileLoadTimings, type ProfileLoadStep} from '../org.pytorch.PyTorchProfiler/profile_load_progress';
 import {isIPhone} from '../../core/embedder/agentprof_open_trace';
 import {isFlag, isId, isOneOf, viewState} from '../../core/embedder/agentprof_view_state';
-import {Menu, MenuItem} from '../../widgets/menu';
-import {Popup, PopupPosition} from '../../widgets/popup';
 import {
   closeSecondaryPane,
   isOverviewCollapsed,
@@ -51,6 +49,7 @@ import {ProfileViews, type ProfileData} from './profile_views';
 import {addInference} from './turn_inference';
 import {loadedTurns, TurnsView} from './turns_view';
 import {InferenceAnalysis} from './inference_analysis';
+import {SelectMenu} from './select_menu';
 import './overview.scss';
 
 type Tab = OverviewTab;
@@ -80,7 +79,7 @@ function customTabKeyFromSubpage(subpage?: string): string | undefined {
 
 /** One profile in the Profile dropdown: harness icon, profile index +
  * label/excerpt, any session labels, model, subagent count, and duration. */
-function profilePickerOption(row: Row, index: number): {description: string; content: m.Children} {
+function profilePickerOption(row: Row, index: number): {description: string; content: () => m.Children} {
   const name = profileDisplayLabel(row);
   const labels = sessionLabels(row);
   const model = modelDisplayName(value(row.model));
@@ -95,7 +94,7 @@ function profilePickerOption(row: Row, index: number): {description: string; con
     .filter(part => part && part !== 'Not recorded').join(' · ');
   return {
     description,
-    content: m('span.ap-profile-option', harnessIcons(row.harness),
+    content: () => m('span.ap-profile-option', harnessIcons(row.harness),
       m('span.ap-profile-option-text', label,
         model !== 'Not recorded' && [' · ', m('span.ap-profile-option-model', model)],
         details && [' · ', m('span.ap-profile-option-details', details)])),
@@ -135,8 +134,6 @@ export class Overview implements m.ClassComponent<Attrs> {
   private linkedReady: Promise<unknown> = Promise.resolve();
   private readonly linkedSpans: LinkedSpan[] = [];
   private profilesError?: string;
-  private profilePickerOpen = false;
-  private profilePickerTrigger?: HTMLButtonElement;
   private data: ProfileData = {};
   private readonly profileCaches = new Map<number | 'all', {loader: OverviewLoader<Row>; data: ProfileData}>();
   private views!: ProfileViews;
@@ -513,78 +510,29 @@ export class Overview implements m.ClassComponent<Attrs> {
   }
 
   private renderProfilePicker(profiles: Row[], selected: Row): m.Children {
-    const selectedIndex = profiles.findIndex(row => number(row.capture_id) === number(selected.capture_id));
-    const current = profilePickerOption(selected, Math.max(0, selectedIndex));
+    const selectedId = String(number(selected.capture_id));
+    const options = profiles.map((candidate, index) => {
+      const option = profilePickerOption(candidate, index);
+      return {
+        value: String(number(candidate.capture_id)),
+        content: option.content,
+        description: option.description,
+      };
+    });
+    const current = options.find((opt) => opt.value === selectedId) ?? options[0];
     return m('.ap-profile-picker',
-      m(Popup, {
-        className: 'pf-popup-menu ap-profile-menu',
-        position: PopupPosition.BottomStart,
-        showArrow: false,
-        fitContent: true,
-        onChange: (open) => {
-          this.profilePickerOpen = open;
-          if (!open) this.profilePickerTrigger?.focus();
-        },
-        trigger: m(MenuItem, {
-          'id': 'agentprof-profile',
-          'className': 'ap-profile-trigger',
-          'label': current.content,
-          'title': current.description,
-          'aria-label': current.description,
-          'aria-expanded': String(this.profilePickerOpen),
-          'aria-haspopup': 'menu',
-          'rightIcon': 'expand_more',
-          'closePopupOnClick': false,
-          'oncreate': ({dom}) => {this.profilePickerTrigger = dom as HTMLButtonElement;},
-          'onremove': () => {this.profilePickerOpen = false; this.profilePickerTrigger = undefined;},
-          'onkeydown': (e: KeyboardEvent) => {
-            if (!this.profilePickerOpen && e.key === 'ArrowDown') {
-              e.preventDefault();
-              this.profilePickerTrigger?.click();
-            }
-          },
-        }),
-      },
-      this.profilePickerOpen && m(Menu, {
-        'role': 'menu',
-        'aria-label': 'Profiles',
-        'onkeydown': (e: KeyboardEvent) => {
-          if (e.key === 'Tab') {
-            this.profilePickerTrigger?.click();
-            return;
-          }
-          const item = e.target as HTMLButtonElement;
-          const menu = e.currentTarget as HTMLElement;
-          let next: Element | null;
-          switch (e.key) {
-            case 'Home': next = menu.firstElementChild; break;
-            case 'End': next = menu.lastElementChild; break;
-            case 'ArrowDown': next = item.nextElementSibling ?? menu.firstElementChild; break;
-            case 'ArrowUp': next = item.previousElementSibling ?? menu.lastElementChild; break;
-            default: return;
-          }
-          if (next instanceof HTMLButtonElement) {e.preventDefault(); next.focus();}
-        },
-      },
-      profiles.map((candidate, index) => {
-        const option = profilePickerOption(candidate, index);
-        const candidateId = number(candidate.capture_id);
-        const isCurrent = candidateId === number(selected.capture_id);
-        return m(MenuItem, {
-          'key': candidateId,
-          'label': option.content,
-          'title': option.description,
-          'aria-label': option.description,
-          'role': 'menuitemradio',
-          'aria-checked': String(isCurrent),
-          'tabindex': -1,
-          'active': isCurrent,
-          'rightIcon': isCurrent ? 'check' : undefined,
-          'className': 'ap-profile-item',
-          'oncreate': ({dom}) => {if (isCurrent) (dom as HTMLButtonElement).focus();},
-          'onclick': () => {if (!isCurrent) this.selectProfile(candidateId);},
-        });
-      }))),
+      m(SelectMenu, {
+        id: 'agentprof-profile',
+        ariaLabel: 'Profile',
+        triggerAriaLabel: current?.description,
+        menuLabel: 'Profiles',
+        value: selectedId,
+        options,
+        triggerClassName: 'ap-profile-trigger',
+        menuClassName: 'ap-profile-menu',
+        itemClassName: 'ap-profile-item',
+        onChange: (next) => this.selectProfile(Number(next)),
+      }),
       m('span.ap-profile-count', `${profiles.length} profile${profiles.length === 1 ? '' : 's'}`));
   }
 
@@ -640,11 +588,17 @@ export class Overview implements m.ClassComponent<Attrs> {
         m('strong', 'SGLang'),
         model && m('span', model),
         hardwareText && m('span.ap-inference-hardware', icons, hardwareText),
-        linked.length > 1 && m('label.ap-selector', 'Profiling window ',
-          m('select', {
+        linked.length > 1 && m('.ap-selector',
+          m('span.ap-label', 'Profiling window'),
+          m(SelectMenu, {
+            ariaLabel: 'Profiling window',
             value: String(active.id),
-            onchange: (e: Event) => this.selectInference('summary', Number((e.target as HTMLSelectElement).value)),
-          }, linked.map(({span}) => m('option', {value: String(span.id)}, `${span.name} #${span.id}`)))),
+            options: linked.map(({span}) => {
+              const label = `${span.name} #${span.id}`;
+              return {value: String(span.id), content: label, description: label};
+            }),
+            onChange: (next) => this.selectInference('summary', Number(next)),
+          })),
         m('span.ap-muted', `${duration(Number(active.duration) / 1e6)} profiling window`)),
       m(PyTorchOverview, {
         trace, spans: [active],

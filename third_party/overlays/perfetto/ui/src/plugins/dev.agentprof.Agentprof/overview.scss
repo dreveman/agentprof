@@ -205,9 +205,9 @@
   .ap-selectors {gap: 16px; min-width: 0; flex: 1 1 auto;}
   .ap-selector {gap: 8px; min-width: 0;}
   .ap-profile-picker {display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%;}
-  .ap-profile-trigger.pf-menu-item {align-items: center; min-width: 0; max-width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; border: 1px solid var(--pf-color-border); border-radius: 4px; padding: 4px 8px;}
-  .ap-profile-trigger.pf-menu-item > .pf-menu-item__label {display: flex; align-items: center; min-width: 0;}
-  .ap-profile-trigger.pf-menu-item > .pf-menu-item__right-icon {display: inline-flex; align-items: center; line-height: 1;}
+  .ap-select-trigger.pf-menu-item {align-items: center; min-width: 0; max-width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; border: 1px solid var(--pf-color-border); border-radius: 4px; padding: 4px 8px; background: var(--pf-color-background);}
+  .ap-select-trigger.pf-menu-item > .pf-menu-item__label {display: flex; align-items: center; min-width: 0; overflow: hidden; text-overflow: ellipsis;}
+  .ap-select-trigger.pf-menu-item > .pf-menu-item__right-icon {display: inline-flex; align-items: center; line-height: 1;}
   .ap-profile-count {color: var(--pf-color-text-muted); font-size: var(--pf-font-size-s); white-space: nowrap; flex-shrink: 0;}
   .ap-baseline-hint {margin: 10px 0 0; color: var(--pf-color-text-muted); font-size: var(--pf-font-size-s);}
   .ap-banner {display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 12px; background: var(--pf-color-background-secondary); border-radius: 3px; overflow-wrap: anywhere;}
@@ -578,16 +578,17 @@
   @container agentprof-overview (max-width: 768px) {.ap-inner {width: 100%;} .ap-header, .ap-content {padding: 16px;} .ap-tabs > .pf-tab-strip {padding-inline: 10px;} .ap-headline-row, .ap-context-compare-row {grid-template-columns: 1fr;}}
 }
 
-.ap-profile-menu .pf-menu {max-width: min(36rem, 90vw); max-height: min(24rem, 60vh); overflow: auto;}
-.ap-profile-option {display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; line-height: 1.3;}
-.ap-profile-option-text {min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.ap-select-menu .pf-menu {max-width: min(36rem, 90vw); max-height: min(24rem, 60vh); overflow: auto;}
+.ap-select-option, .ap-profile-option {display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; line-height: 1.3;}
+.ap-select-option-text, .ap-profile-option-text {min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.ap-select-swatch {display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none;}
 .ap-profile-option-model, .ap-profile-option-details {color: var(--pf-color-text-muted);}
-.ap-profile-item.pf-menu-item {align-items: center; min-width: 0; grid-template-columns: auto minmax(0, 1fr) auto;}
-.ap-profile-item.pf-menu-item > .pf-menu-item__label {display: flex; align-items: center; min-width: 0;}
-.ap-profile-item.pf-menu-item > .pf-menu-item__right-icon {display: inline-flex; align-items: center; line-height: 1;}
-.ap-profile-option .ap-harness-icons, .ap-baseline-bar .ap-harness-icons {display: inline-flex; align-items: center; gap: 4px; flex: none;}
-.ap-profile-option .ap-harness-icon, .ap-baseline-bar .ap-harness-icon {display: inline-flex; align-items: center; width: 16px; height: 16px;}
-.ap-profile-option .ap-harness-icon svg, .ap-baseline-bar .ap-harness-icon svg {width: 100%; height: 100%;}
+.ap-select-item.pf-menu-item {align-items: center; min-width: 0; grid-template-columns: auto minmax(0, 1fr) auto;}
+.ap-select-item.pf-menu-item > .pf-menu-item__label {display: flex; align-items: center; min-width: 0;}
+.ap-select-item.pf-menu-item > .pf-menu-item__right-icon {display: inline-flex; align-items: center; line-height: 1;}
+.ap-select-option .ap-harness-icons, .ap-profile-option .ap-harness-icons, .ap-baseline-bar .ap-harness-icons {display: inline-flex; align-items: center; gap: 4px; flex: none;}
+.ap-select-option .ap-harness-icon, .ap-profile-option .ap-harness-icon, .ap-baseline-bar .ap-harness-icon {display: inline-flex; align-items: center; width: 16px; height: 16px;}
+.ap-select-option .ap-harness-icon svg, .ap-profile-option .ap-harness-icon svg, .ap-baseline-bar .ap-harness-icon svg {width: 100%; height: 100%;}
 
 .ap-context {
   min-width: 0;
@@ -600,14 +601,19 @@
     gap: 12px;
     margin: 12px 0;
   }
-  select {
-    max-width: 100%;
-    padding: 6px 8px;
-    border: 1px solid var(--pf-color-border);
-    border-radius: 4px;
-    color: inherit;
-    background: var(--pf-color-background);
-    font: inherit;
+  .ap-context-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    min-width: 0;
+  }
+  .ap-context-checkbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    user-select: none;
   }
   .ap-context-chart { width: 100%; height: auto; display: block; overflow: hidden; }
   .ap-context-chart text { font-size: 13px; }

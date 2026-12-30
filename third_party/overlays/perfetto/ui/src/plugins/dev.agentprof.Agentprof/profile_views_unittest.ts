@@ -124,18 +124,24 @@ test.each(Object.keys(CARDS))('%s looks the same when it is drawn again from its
 test('the context view keeps its session, sample and filters', async () => {
   const {host} = liveHost();
   const before = draw(host, 'contextCard');
-  const change = (selector: string, value: string) => {
-    const element = before.root.querySelector<HTMLSelectElement>(selector)!;
-    element.value = value;
-    element.dispatchEvent(new Event('change'));
+  const choose = async (triggerLabel: string, optionLabel: string) => {
+    const trigger = before.root.querySelector<HTMLButtonElement>(`[aria-label="${triggerLabel}"]`)!;
+    trigger.click();
+    await before.redraw();
+    const option = document.body.querySelector<HTMLButtonElement>(
+      `.ap-select-menu [role="menuitemradio"][aria-label="${optionLabel}"]`,
+    )!;
+    option.click();
+    await before.redraw();
   };
-  change('[aria-label="Context order"]', 'time');
-  change('[aria-label="Context category"]', 'results');
+  await choose('Context order', 'Time');
+  await choose('Context category', 'Tool results');
   before.root.querySelector<SVGElement>('.ap-context-chart g')!.dispatchEvent(new Event('click'));
   await before.redraw();
   const after = draw(host, 'contextCard');
   expect(after.root.innerHTML).toBe(before.root.innerHTML);
-  expect(after.root.querySelector<HTMLSelectElement>('[aria-label="Context order"]')!.value).toBe('time');
+  expect(after.root.querySelector('[aria-label="Context order"]')?.getAttribute('title')).toBe('Time');
+  expect(after.root.querySelector('[aria-label="Context category"]')?.getAttribute('title')).toBe('Tool results');
 });
 
 test('sorting and open rows last until the views are reset', async () => {
