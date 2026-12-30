@@ -33,11 +33,12 @@ const tool = (id: bigint, name: string, extra: Row = {}): Row => ({
   id, tool: name, duration_ms: 120.5, incomplete: 0n, is_error: 0n, intent: null, arguments: '{"command":"cat secret.txt"}',
   args_truncated: 0n, output: 'secret output', output_truncated: 0n, kind: 'tool-execution', language: null, line_count: null, ...extra,
 });
-const observation = (event: bigint, offset: bigint, tokens: bigint, stage: string): Row => ({
+const observation = (event: bigint, offset: bigint, tokens: bigint, stage: string, linkedResponseId: bigint | null = null): Row => ({
   event_id: event, arg_set_id: event, capture_id: 1n, root_capture_id: 1n, session: piSession.session!, ts: T0 + offset, stage,
   basis: 'chars/4', coverage: 'complete', baseline: 0n, model: 'model-a', harness: 'pi', estimated_tokens: tokens,
   reported_tokens: null, window_tokens: 200000n, effective_window_tokens: 200000n, compact_threshold_tokens: 167000n,
   omitted_changes: 0n, categories: JSON.stringify({system: 1000, tools: 1500, messages: Number(tokens) - 2500}), sample_rank: 1n,
+  linked_response_id: linkedResponseId,
 });
 
 const rows: Record<string, Row[]> = {
@@ -63,8 +64,8 @@ const rows: Record<string, Row[]> = {
     arguments: '{"code":"secret()"}', args_truncated: 0n, kind: 'script', language: 'JavaScript', line_count: 3n, calls: 1n}],
   script_calls: [{...tool(301n, 'read'), script_id: 300n, ts: T0, depth: 1n}],
   health: [{metric: 'Dropped events', value: 0n}, {metric: 'Lane overflows', value: 2n}],
-  context_latest: [observation(402n, 9_000_000_000n, 5000n, 'request-input')],
-  context_snapshots: [observation(401n, 0n, 2600n, 'capture-start'), observation(402n, 9_000_000_000n, 5000n, 'request-input')],
+  context_latest: [observation(402n, 9_000_000_000n, 5000n, 'request-input', 502n)],
+  context_snapshots: [observation(401n, 0n, 2600n, 'capture-start', null), observation(402n, 9_000_000_000n, 5000n, 'request-input', 502n)],
   context_changes: [{snapshot_id: 402n, arg_set_id: 402n, prefix: 'c[0]', capture_id: 1n, session: piSession.session!, ts: T0 + 9_000_000_000n,
     stage: 'request-input', basis: 'chars/4', baseline: 0n, estimated_tokens: 5000n, reported_tokens: null, previous_estimated_tokens: 2600n,
     item_id: 'result:1', category: 'results', change: 'added', tokens: 2400n, delta_tokens: 2400n, chars: 9600n, source_id: '1',
@@ -72,6 +73,18 @@ const rows: Record<string, Row[]> = {
   context_history: [{ts: T0, tokens: 0, capture_id: 1n, root_capture_id: 1n, session: piSession.session!, window_tokens: 200000n},
     {ts: T0 + 9_000_000_000n, tokens: 5000, capture_id: 1n, root_capture_id: 1n, session: piSession.session!, window_tokens: 200000n}],
   context_compactions: [],
+  context_cache: [
+    {event_id: 501n, capture_id: 1n, root_capture_id: 1n, session: piSession.session!, ts: T0 + 1_000_000_000n,
+      end_ts: T0 + 4_000_000_000n, provider: 'example', model: 'model-a', query_source: null, request_id: 'req-1',
+      prompt_tokens: 3000n, prompt_tokens_basis: 'recorded', cache_read_tokens: 0n, cache_write_tokens: 3000n,
+      prev_prompt_tokens: null, reusable_tokens: null, raw_cache_gap: null, lost_tokens: null, new_tokens: 3000n,
+      idle_gap_ms: null, prior_cache_seen: 0n, cache_loss_cause: null},
+    {event_id: 502n, capture_id: 1n, root_capture_id: 1n, session: piSession.session!, ts: T0 + 9_000_000_000n,
+      end_ts: T0 + 10_000_000_000n, provider: 'example', model: 'model-a', query_source: null, request_id: 'req-2',
+      prompt_tokens: 5000n, prompt_tokens_basis: 'recorded', cache_read_tokens: 2995n, cache_write_tokens: 2005n,
+      prev_prompt_tokens: 3000n, reusable_tokens: 3000n, raw_cache_gap: 5n, lost_tokens: 0n, new_tokens: 2005n,
+      idle_gap_ms: 5000, prior_cache_seen: 1n, cache_loss_cause: null},
+  ],
   turn_unassigned: [{root_capture_id: 1n, events: 3n, responses: 1n, tools: 2n}],
   responses: [{id: 501n, session: piSession.session!, provider: 'example', model: 'model-a', first_content_ms: 150, duration_ms: 3000,
     input_tokens: 1200n, prompt_tokens: 1200n, cache_read_tokens: 0n, output_tokens: 300n}],

@@ -745,19 +745,29 @@ export class ProfileViews {
 
   private context(baselineData?: ProfileData): m.Children {
     const baseline = baselineData && (baselineData.context_latest?.rows || baselineData.context_snapshots?.rows ||
-      baselineData.context_history?.rows) ? {
+      baselineData.context_history?.rows || baselineData.context_cache?.rows) ? {
         latest: baselineData.context_latest?.rows ?? [],
         snapshots: baselineData.context_snapshots?.rows ?? [],
         history: baselineData.context_history?.rows ?? [],
         compactions: baselineData.context_compactions?.rows ?? [],
+        cache: baselineData.context_cache?.rows ?? [],
       } : undefined;
     return this.section('context_latest', latest => this.section('context_snapshots', snapshots =>
       this.section('context_changes', changes => this.section('context_history', history =>
-        this.section('context_compactions', compactions =>
-          m(ContextView, {
+        this.section('context_compactions', compactions => {
+          const cacheState = this.scope.data.context_cache;
+          if (cacheState?.error) {
+            return m('.ap-error', {role: 'alert'}, `Could not read this section: ${cacheState.error}`);
+          }
+          if (cacheState !== undefined && !cacheState.rows) {
+            return m('.ap-muted', {role: 'status'}, 'Reading the trace…');
+          }
+          return m(ContextView, {
             host: this.host, latest, snapshots, changes, history, compactions,
+            cache: cacheState?.rows ?? [],
             detailed: true, baseline, deltaMode: this.scope.deltaMode,
-          }), true), true), true), true), true);
+          });
+        }, true), true), true), true), true);
   }
 
   private card(title: string, description: string, body: m.Children, tab?: OverviewTab): m.Children {

@@ -260,6 +260,14 @@ try {
     await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Context', {exact: true}).click();
     await page.locator('.ap-context-chart polygon').first().waitFor();
     assert.ok(await page.locator('.ap-context-category').count() > 0, `${agent} example includes context composition`);
+    await page.locator('.ap-context-cache__chart').waitFor();
+    assert.ok(await page.locator('.ap-context-cache__bar').count() > 0, `${agent} example shows prompt cache reuse strip`);
+    if (agent === 'Claude Code') {
+      assert.equal(await page.locator('.ap-context-linked-cache').count(), 0,
+        'Claude telemetry snapshots have no deterministic response link');
+    } else {
+      await page.locator('.ap-context-linked-cache').waitFor();
+    }
     await page.screenshot({path: `artifacts/screenshots/agentprof-${route}-context.png`});
     await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
     if (agent === 'Claude Code') {
@@ -1207,6 +1215,7 @@ try {
   await page.locator('.ap-context-compare-row').waitFor({timeout: 60000});
   await page.locator('.ap-context-chart__baseline-line').waitFor({timeout: 60000});
   assert.equal(await page.locator('.ap-context-compare-row .ap-headline-metric').count(), 4);
+  await page.locator('.ap-context-cache__compare').waitFor();
   assert.equal(await page.locator('.ap-context .ap-compare-bars-stack .ap-context-capacity').count(), 2);
   assert.ok(await page.locator('.ap-context-category--compare').count() > 0, 'Context categories show parallel comparison bars');
   assert.ok(await page.locator('.ap-context .ap-delta--better').count() > 0, 'Context comparison shows green better deltas');

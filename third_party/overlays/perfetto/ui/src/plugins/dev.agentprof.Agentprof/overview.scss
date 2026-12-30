@@ -618,6 +618,76 @@
   .ap-context-chart text { font-size: 13px; }
   .ap-context-chart g[role="button"] { cursor: pointer; }
   .ap-context-chart g:focus circle { stroke: currentColor; stroke-width: 2px; }
+  .ap-context-cache {
+    margin: 16px 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--pf-color-border);
+  }
+  .ap-context-cache__stats {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: var(--pf-font-size-s);
+    font-variant-numeric: tabular-nums;
+  }
+  .ap-context-cache__stat { font-weight: 600; }
+  .ap-context-cache__stat--warn { color: #dc4c41; }
+  .ap-context-cache__compare {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: 10px 16px;
+    margin: 8px 0 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--pf-color-border);
+    border-radius: 6px;
+    background: var(--pf-color-background-secondary);
+  }
+  .ap-context-cache__compare-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    strong { font-size: var(--pf-font-size-l); font-variant-numeric: tabular-nums; }
+    .ap-compare-bars { width: 100%; min-width: 0; max-width: 220px; margin-left: 0; }
+  }
+  .ap-context-cache__chart { width: 100%; height: auto; display: block; overflow: hidden; }
+  .ap-context-cache__chart text { font-size: 12px; }
+  .ap-context-cache__cause-tag { font-size: 11px; font-weight: 600; }
+  .ap-context-cache__bar { cursor: pointer; }
+  .ap-context-cache__bar:focus { outline: none; }
+  .ap-context-cache__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin: 6px 0 8px;
+    font-size: var(--pf-font-size-s);
+    > span { display: inline-flex; align-items: center; gap: 6px; }
+    i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
+    .ap-context-cache__diamond { width: 8px; height: 8px; border-radius: 1px; transform: rotate(45deg); }
+  }
+  .ap-context-cache__detail {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--pf-color-background-secondary);
+    font-size: var(--pf-font-size-s);
+    font-variant-numeric: tabular-nums;
+  }
+  .ap-context-linked-cache {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0 8px;
+    font-size: var(--pf-font-size-s);
+    font-variant-numeric: tabular-nums;
+  }
   .ap-context-capacity {
     display: flex;
     height: 14px;

@@ -18,6 +18,8 @@ SELECT
   arg_set_id,
   capture_id,
   session,
+  kind AS event_kind,
+  EXTRACT_ARG(arg_set_id, 'debug.request_id') AS request_id,
   ts + COALESCE(EXTRACT_ARG(arg_set_id, 'debug.context.sample_offset_ns'), 0) AS ts,
   EXTRACT_ARG(arg_set_id, 'debug.context.stage') AS stage,
   EXTRACT_ARG(arg_set_id, 'debug.context.basis') AS basis,
@@ -147,13 +149,6 @@ WHERE
 ORDER BY
   s.ts,
   s.event_id;
-
--- Context snapshots enriched with root capture and harness for UI filtering.
-CREATE PERFETTO VIEW dev_agentprof_context_observations AS
-SELECT s.*, h.root_capture_id, r.harness
-FROM dev_agentprof_context_snapshots AS s
-JOIN dev_agentprof_capture_hierarchy AS h USING (capture_id)
-JOIN dev_agentprof_capture_runs AS r USING (capture_id);
 
 -- Per-capture context pressure summary combining counter peak, baseline (first)
 -- snapshot, and latest snapshot.
@@ -553,3 +548,45 @@ CROSS JOIN has_sglang AS hs
 ORDER BY
   g.start_ts,
   g.event_id;
+
+-- Context snapshots enriched with root capture, harness, and deterministic
+-- link to the matching response in dev_agentprof_context_cache (same event,
+-- request_id, or flow from a provider-request event; never matched by time).
+CREATE PERFETTO VIEW dev_agentprof_context_observations AS
+WITH
+  by_request AS (
+    SELECT capture_id, request_id, MIN(event_id) AS response_id
+    FROM dev_agentprof_context_cache
+    WHERE
+      request_id IS NOT NULL
+      AND request_id != ''
+    GROUP BY
+      capture_id,
+      request_id
+  ),
+  by_flow AS (
+    SELECT f.slice_out AS event_id, c.capture_id, MIN(c.event_id) AS response_id
+    FROM dev_agentprof_context_cache AS c
+    CROSS JOIN flow AS f ON f.slice_in = c.event_id
+    GROUP BY
+      f.slice_out,
+      c.capture_id
+  )
+SELECT
+  s.*,
+  h.root_capture_id,
+  r.harness,
+  COALESCE(same_resp.event_id, req_resp.response_id, flow_resp.response_id) AS linked_response_id
+FROM dev_agentprof_context_snapshots AS s
+JOIN dev_agentprof_capture_hierarchy AS h USING (capture_id)
+JOIN dev_agentprof_capture_runs AS r USING (capture_id)
+LEFT JOIN dev_agentprof_context_cache AS same_resp
+  ON s.event_kind = 'assistant-message'
+  AND same_resp.event_id = s.event_id
+LEFT JOIN by_request AS req_resp
+  ON req_resp.capture_id = s.capture_id
+  AND req_resp.request_id = s.request_id
+LEFT JOIN by_flow AS flow_resp
+  ON s.event_kind = 'provider-request'
+  AND flow_resp.event_id = s.event_id
+  AND flow_resp.capture_id = s.capture_id;
