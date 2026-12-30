@@ -1660,6 +1660,8 @@ try {
   await page.waitForURL(/#!\/agentprof\/inference\/steps/);
   await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 10);
+  await page.locator('.ap-engine-analysis .ap-inference-step').first().getByText(/1,784 new, 1,784 KV/).waitFor();
+  await page.locator('.ap-engine-analysis .ap-inference-step').first().getByText(/ms batch GPU/).waitFor();
   await page.locator('.ap-engine-analysis').getByText('1–10 of 15').waitFor();
   await inferenceTabs.getByText('Functions', {exact: true}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/functions/);
@@ -1700,6 +1702,8 @@ try {
   // The turn and the response are still open.
   await page.locator('.ap-inference-metric').filter({hasText: 'Matched by'}).getByText('Request ID', {exact: true}).waitFor();
   assert.equal(await page.locator('.ap-inference-step').count(), 3);
+  assert.equal(await page.locator('.ap-inference-step .ap-inference-step-gpu').count(), 0,
+    'Turns step rows omit whole-batch GPU ms to avoid loading stage work');
   const step = page.locator('.ap-inference-step').first();
   const prefill = step.getByRole('button', {name: 'Prefill (EXTEND) #1817', exact: true});
   await checkDisclosure(step.locator('.ap-inference-summary').first());

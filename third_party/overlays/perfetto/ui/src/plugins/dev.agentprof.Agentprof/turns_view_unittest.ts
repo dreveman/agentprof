@@ -8,6 +8,7 @@ import {drawView, liveHost, onlyIn, reportHost} from '../../core/embedder/agentp
 import {CustomSqlCard} from './custom_tab_view';
 import type {CustomCardState} from './custom_tabs';
 import {InferenceAnalysis} from './inference_analysis';
+import {formatStepTokens} from './inference_view';
 import type {Row} from './profile_format';
 import {inferenceMatch, messageSteps, stageRows, turnEvents, turnRow, windowSteps} from './profile_testing';
 import {addInference} from './turn_inference';
@@ -147,4 +148,33 @@ test('a report offers filters when a table has more rows than it shows', () => {
   const saved = drawView(host, () => m(CustomSqlCard, {host, card: queryCard(12)}));
   expect(saved.content()).toContain('[input Filter Duration]');
   expect(saved.content()).toContain('[Show all 12 rows]');
+});
+
+test('step rows format stage-aware tokens, shared batches, prior KV, and batch GPU only in Inference Steps', async () => {
+  expect(formatStepTokens({stage: 'EXTEND', batch_size: 1n, query_tokens: 30n, kv_tokens: 3866n, prior_kv_tokens: 3836n,
+    kv_cache_source: 'response_usage'})).toEqual(['Batch size 1', '30 new, 3,866 KV']);
+  expect(formatStepTokens({stage: 'EXTEND', batch_size: 1n, query_tokens: 3616n, kv_tokens: 20000n, prior_kv_tokens: 16384n,
+    kv_cache_source: 'prior_kv_only'})).toEqual(['Batch size 1', '3,616 new, 20,000 KV (16,384 prior KV)']);
+  expect(formatStepTokens({stage: 'DECODE', batch_size: 1n, query_tokens: 1n, kv_tokens: 1785n, prior_kv_tokens: null}))
+    .toEqual(['Batch size 1', '1 query, 1,785 KV']);
+  expect(formatStepTokens({stage: 'EXTEND', batch_size: 4n, query_tokens: 30n, kv_tokens: 3866n, prior_kv_tokens: 3836n,
+    batch_query_tokens: 512n, batch_kv_tokens: 14200n, kv_cache_source: 'sglang_request'}))
+    .toEqual(['This request: 30 new, 3,866 KV', 'Batch of 4: 512 new, 14,200 KV']);
+  expect(formatStepTokens({stage: 'MIXED', batch_size: 3n, query_tokens: null, kv_tokens: null,
+    batch_query_tokens: 256n, batch_kv_tokens: 9000n}))
+    .toEqual(['Batch of 3: 256 new, 9,000 KV']);
+
+  // Inference -> Steps shows whole-batch GPU ms on step rows; Turns does not.
+  const infSteps = drawView(liveHost().host, () => m(InferenceAnalysis, {
+    host: liveHost().host, profileId: 1, spanId: 8, steps: true, read,
+  }));
+  await infSteps.redraw();
+  expect(infSteps.root.textContent).toContain('28.00 ms batch GPU');
+  expect(infSteps.root.textContent).toContain('1 query, 1,201 KV');
+
+  const turns = drawTurns(liveHost().host, {read});
+  await turns.openAllRows();
+  expect(turns.root.textContent).toContain('Cached prompt KV');
+  expect(turns.root.textContent).toContain('900 (response usage)');
+  expect(turns.root.textContent).not.toContain('batch GPU');
 });

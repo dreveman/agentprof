@@ -21,7 +21,17 @@ SELECT
   nullif(json_extract(j.value, '$.request_id'), '') AS request_id,
   nullif(json_extract(j.value, '$.response_id'), '') AS response_id,
   json_extract(j.value, '$.prompt_tokens') AS prompt_tokens,
-  json_extract(j.value, '$.completion_tokens') AS completion_tokens
+  json_extract(j.value, '$.completion_tokens') AS completion_tokens,
+  CASE
+    WHEN json_extract(j.value, '$.cached_tokens') IS NOT NULL
+    AND json_extract(j.value, '$.cached_tokens') >= 0
+    AND (json_extract(j.value, '$.prompt_tokens') IS NULL
+    OR json_extract(j.value, '$.cached_tokens')
+    <= json_extract(j.value, '$.prompt_tokens')) THEN json_extract(
+      j.value,
+      '$.cached_tokens'
+    )
+  END AS exported_cached_tokens
 FROM _dev_agentprof_sglang_metadata AS m, json_each(m.str_value) AS j
 WHERE
   m.name = 'trace_attribute.sglang_requests'
@@ -124,21 +134,67 @@ WHERE
   r.forward_id IS NOT NULL;
 
 -- One row per request in the batch, not one independently timed step per request.
+-- Full-batch token totals sum across all requests in $.reqs, including external
+-- clients that do not belong to this agent.
 CREATE PERFETTO TABLE dev_agentprof_inference_steps AS
+WITH
+  raw_reqs AS (
+    SELECT
+      s.file_id,
+      s.forward_id,
+      s.step_id,
+      json_extract(s.payload, '$.stage') AS stage,
+      json_extract(s.payload, '$.bs') AS batch_size,
+      json_extract(s.payload, '$.graph_key') AS graph_key,
+      nullif(json_extract(j.value, '$.rid'), '') AS rid,
+      json_extract(j.value, '$.n_q') AS query_tokens,
+      json_extract(j.value, '$.n_kv') AS kv_tokens
+    FROM _dev_agentprof_sglang_steps AS s, json_each(s.payload, '$.reqs') AS j
+    WHERE
+      j.type = 'object'
+  ),
+  with_batch AS (
+    SELECT
+      *,
+      count(*) OVER (PARTITION BY file_id, forward_id) AS batch_reqs,
+      CASE
+        WHEN count(query_tokens) OVER (PARTITION BY file_id, forward_id)
+        = count(*) OVER (PARTITION BY file_id, forward_id) THEN sum(
+          query_tokens
+        ) OVER (PARTITION BY file_id, forward_id)
+      END AS batch_query_tokens,
+      CASE
+        WHEN count(kv_tokens) OVER (PARTITION BY file_id, forward_id)
+        = count(*) OVER (PARTITION BY file_id, forward_id) THEN sum(kv_tokens) OVER (
+          PARTITION BY
+            file_id,
+            forward_id
+        )
+      END AS batch_kv_tokens
+    FROM raw_reqs
+  )
 SELECT
-  s.file_id,
-  json_extract(j.value, '$.rid') AS rid,
-  s.forward_id,
-  s.step_id,
-  json_extract(s.payload, '$.stage') AS stage,
-  json_extract(s.payload, '$.bs') AS batch_size,
-  json_extract(s.payload, '$.graph_key') AS graph_key,
-  json_extract(j.value, '$.n_q') AS query_tokens,
-  json_extract(j.value, '$.n_kv') AS kv_tokens
-FROM _dev_agentprof_sglang_steps AS s, json_each(s.payload, '$.reqs') AS j
+  file_id,
+  rid,
+  forward_id,
+  step_id,
+  stage,
+  coalesce(batch_size, batch_reqs) AS batch_size,
+  graph_key,
+  query_tokens,
+  kv_tokens,
+  CASE
+    WHEN stage IN ('EXTEND', 'MIXED')
+    AND kv_tokens IS NOT NULL
+    AND query_tokens IS NOT NULL
+    AND kv_tokens >= query_tokens THEN kv_tokens - query_tokens
+  END AS prior_kv_tokens,
+  batch_reqs,
+  batch_query_tokens,
+  batch_kv_tokens
+FROM with_batch
 WHERE
-  j.type = 'object'
-  AND nullif(json_extract(j.value, '$.rid'), '') IS NOT NULL;
+  rid IS NOT NULL;
 
 -- Step-level evidence, not exclusive per-request time. Use host containment
 -- on the same thread and an explicit launch flow, never GPU time overlap:
@@ -172,6 +228,17 @@ HAVING
   count(DISTINCT s.id) = 1
   AND count(DISTINCT launch.id) = 1;
 
+-- Captures where at least one response reported cache_read_tokens > 0.
+-- Server-wide cache reporting (e.g. SGLang --enable-cache-report) means a 0 on
+-- another response in the same capture is a confirmed 0 rather than unreported.
+CREATE PERFETTO TABLE _dev_agentprof_inference_cache_captures AS
+SELECT capture_id
+FROM dev_agentprof_messages
+WHERE
+  cache_read_tokens > 0
+GROUP BY
+  capture_id;
+
 -- Recorded steps of each response with its server request. A response without a
 -- recorded step keeps one row, with a NULL forward_id.
 CREATE PERFETTO VIEW dev_agentprof_message_steps AS
@@ -180,12 +247,39 @@ SELECT
   c.match_status,
   r.prompt_tokens,
   r.completion_tokens,
+  r.exported_cached_tokens,
+  CASE
+    WHEN r.exported_cached_tokens IS NOT NULL THEN r.exported_cached_tokens
+    WHEN r.prompt_tokens IS NOT NULL
+    AND m.prompt_tokens = r.prompt_tokens
+    AND m.cache_read_tokens IS NOT NULL
+    AND m.cache_read_tokens >= 0
+    AND m.cache_read_tokens <= r.prompt_tokens
+    AND cc.capture_id IS NOT NULL THEN m.cache_read_tokens
+  END AS kv_cached_tokens,
+  CASE
+    WHEN r.exported_cached_tokens IS NOT NULL THEN 'sglang_request'
+    WHEN r.prompt_tokens IS NOT NULL
+    AND m.prompt_tokens = r.prompt_tokens
+    AND m.cache_read_tokens IS NOT NULL
+    AND m.cache_read_tokens >= 0
+    AND m.cache_read_tokens <= r.prompt_tokens
+    AND cc.capture_id IS NOT NULL THEN 'response_usage'
+    WHEN r.rid IS NOT NULL THEN 'prior_kv_only'
+  END AS kv_cache_source,
   s.forward_id,
   s.stage,
   s.batch_size,
   s.query_tokens,
   s.kv_tokens,
+  s.prior_kv_tokens,
+  s.batch_reqs,
+  s.batch_query_tokens,
+  s.batch_kv_tokens,
   s.step_id
 FROM dev_agentprof_inference_calls AS c
+LEFT JOIN dev_agentprof_messages AS m ON m.id = c.message_id
+LEFT JOIN _dev_agentprof_inference_cache_captures AS cc
+  ON cc.capture_id = c.capture_id
 LEFT JOIN dev_agentprof_inference_requests AS r USING (file_id, rid)
 LEFT JOIN dev_agentprof_inference_steps AS s USING (file_id, rid);

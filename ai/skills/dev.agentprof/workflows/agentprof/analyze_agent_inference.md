@@ -34,6 +34,13 @@ SELECT * FROM dev_agentprof_message_inference ORDER BY message_id LIMIT 100;
 - `recorded_steps` is how many steps the profiler kept for a response, not how many
   ran. Profilers usually record only the first few: compare it with
   `completion_tokens`. Never add up recorded steps to explain a whole response.
+- `kv_cached_tokens` and `kv_cache_source` attribute confirmed prompt KV cache reuse
+  in priority order: `sglang_request` (`exported_cached_tokens` from server metadata,
+  ignoring any value larger than `prompt_tokens`), `response_usage` (the agent
+  response's `cache_read_tokens` when `prompt_tokens` matches the server and the
+  capture reported cache reads), or `prior_kv_only` (`kv_cached_tokens` is `NULL`).
+  Never treat `prior_kv_tokens` (`kv_tokens - query_tokens`) as a confirmed cache hit,
+  because recording that starts mid-prefill includes earlier chunks in `prior_kv_tokens`.
 
 ## 2. Compare steps and stages
 
@@ -53,19 +60,25 @@ LIMIT 200;
 SELECT * FROM dev_agentprof_message_steps ORDER BY message_id, forward_id LIMIT 100;
 ```
 
-- `stage` is `EXTEND` for prefill, which reads the prompt, and `DECODE` for the steps
-  that write one token at a time. Compare each kind only with itself.
+- `stage` can be `EXTEND` (prefill), `DECODE`, `MIXED`, `VERIFY`, or `DRAFT`.
+  Compare each kind only with itself. With speculative decoding, draft and target
+  models may reuse `forward_id` values, which can leave `step_id` NULL.
 - `step_ns` is how long the step took on the CPU. The GPU can still be working on it
-  afterwards. `summed_gpu_ns` is **summed GPU work**, not elapsed time: kernels on
-  several streams can overlap. `component` is the part of the model, such as
-  `attention`.
+  afterwards. `summed_gpu_ns` is **summed GPU work for the whole batch**, not elapsed
+  time: kernels on several streams can overlap. `component` is the part of the model,
+  such as `attention`.
 - `step_ns` can be much longer than the GPU work. The CPU may be too slow to launch the
   kernels, which running without graphs and recording with a profiler both make
   worse. To show that the GPU really waited, look for gaps between the kernels on the
   timeline.
-- `query_tokens` are the tokens a step processed, `kv_tokens` the ones in its cache.
-  A slow response usually has many tokens, not slow steps: compare its duration and
-  `output_tokens` in `dev_agentprof_responses` (`dev.agentprof.models`) first.
+- `query_tokens` and `kv_tokens` are this request's tokens on a step;
+  `batch_query_tokens` and `batch_kv_tokens` sum across **all** `batch_reqs` in the
+  batch (including external clients not belonging to this agent, while
+  `linked_requests` counts only this profile's requests). `prior_kv_tokens`
+  (`kv_tokens - query_tokens`) is populated only on `EXTEND` and `MIXED` steps (NULL
+  on `DECODE`, `VERIFY`, and `DRAFT`). A slow response usually has many tokens, not
+  slow steps: compare its duration and `output_tokens` in `dev_agentprof_responses`
+  (`dev.agentprof.models`) first.
 - A batch shares its steps and kernels. Do not charge each request the full
   duration, or add it up across requests.
 - A step without `step_id` has no slice, so its GPU work is unknown.

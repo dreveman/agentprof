@@ -25,6 +25,10 @@ SELECT
   s.batch_size,
   s.query_tokens,
   s.kv_tokens,
+  s.prior_kv_tokens,
+  s.batch_reqs,
+  s.batch_query_tokens,
+  s.batch_kv_tokens,
   cpu.ts
 FROM dev_agentprof_inference_calls AS c
 JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
@@ -62,8 +66,8 @@ FROM linked AS l
 JOIN totals AS t USING (root_capture_id)
 JOIN org_pytorch_span_stats AS s USING (span_id);
 
--- Recorded steps, usage, and profiler spans of each response with an
--- unambiguous server request.
+-- Recorded steps, usage, KV cache attribution, and profiler spans of each
+-- response with an unambiguous server request.
 CREATE PERFETTO TABLE dev_agentprof_message_inference AS
 SELECT
   c.message_id,
@@ -72,8 +76,31 @@ SELECT
   count(DISTINCT CASE WHEN s.stage = 'DECODE' THEN s.forward_id END) AS decode_steps,
   r.prompt_tokens,
   r.completion_tokens,
+  r.exported_cached_tokens,
+  CASE
+    WHEN r.exported_cached_tokens IS NOT NULL THEN r.exported_cached_tokens
+    WHEN r.prompt_tokens IS NOT NULL
+    AND m.prompt_tokens = r.prompt_tokens
+    AND m.cache_read_tokens IS NOT NULL
+    AND m.cache_read_tokens >= 0
+    AND m.cache_read_tokens <= r.prompt_tokens
+    AND cc.capture_id IS NOT NULL THEN m.cache_read_tokens
+  END AS kv_cached_tokens,
+  CASE
+    WHEN r.exported_cached_tokens IS NOT NULL THEN 'sglang_request'
+    WHEN r.prompt_tokens IS NOT NULL
+    AND m.prompt_tokens = r.prompt_tokens
+    AND m.cache_read_tokens IS NOT NULL
+    AND m.cache_read_tokens >= 0
+    AND m.cache_read_tokens <= r.prompt_tokens
+    AND cc.capture_id IS NOT NULL THEN 'response_usage'
+    ELSE 'prior_kv_only'
+  END AS kv_cache_source,
   group_concat(DISTINCT cpu.span_id) AS span_ids
 FROM dev_agentprof_inference_calls AS c
+LEFT JOIN dev_agentprof_messages AS m ON m.id = c.message_id
+LEFT JOIN _dev_agentprof_inference_cache_captures AS cc
+  ON cc.capture_id = c.capture_id
 LEFT JOIN dev_agentprof_inference_requests AS r USING (file_id, rid)
 LEFT JOIN dev_agentprof_inference_steps AS s USING (file_id, rid)
 LEFT JOIN _org_pytorch_cpu_slices AS cpu ON cpu.id = s.step_id
@@ -82,4 +109,8 @@ WHERE
 GROUP BY
   c.message_id,
   r.prompt_tokens,
-  r.completion_tokens;
+  r.completion_tokens,
+  r.exported_cached_tokens,
+  m.prompt_tokens,
+  m.cache_read_tokens,
+  cc.capture_id;

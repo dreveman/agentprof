@@ -178,7 +178,8 @@ const TURN_COLUMNS = ['prompt_id', 'turn_number', 'capture_id', 'incomplete', 'm
 const EVENT_COLUMNS = ['id', 'kind', 'name', 'measured_ns', 'first_content_ms', 'output_tokens', 'incomplete', 'is_error', 'child_session',
   'child_prompt_id'];
 const EVENT_TEXT = ['intent', 'arguments', 'response_text'];
-const STEP_COLUMNS = ['message_id', 'forward_id', 'step_id', 'stage', 'batch_size', 'query_tokens', 'kv_tokens'];
+const STEP_COLUMNS = ['message_id', 'forward_id', 'step_id', 'stage', 'batch_size', 'query_tokens', 'kv_tokens',
+  'prior_kv_tokens', 'batch_query_tokens', 'batch_kv_tokens'];
 
 const inTurns = (turns: readonly Row[]) => `prompt_id IN (${turns.map((turn) => turn.prompt_id).join(', ')})`;
 /** Rows about the model responses of these turns. */
@@ -235,6 +236,8 @@ export function turnTables(
         message_id: event.id, recorded_steps: event.inference_steps, prefill_steps: event.inference_prefill,
         decode_steps: event.inference_decode, prompt_tokens: event.inference_prompt_tokens,
         completion_tokens: event.inference_completion_tokens,
+        kv_cached_tokens: event.inference_kv_cached_tokens,
+        kv_cache_source: event.inference_kv_cache_source,
       })),
     }] : [],
     ...steps.length > 0 ? [{
@@ -278,7 +281,8 @@ export function inferenceTables(profileId: number, spanId: number, rows: readonl
       title: 'dev_agentprof_profile_step_totals',
       queries: [`INCLUDE PERFETTO MODULE dev.agentprof.inference_profile; SELECT * FROM dev_agentprof_profile_step_totals WHERE root_capture_id = ${profileId} AND span_id = ${spanId} ORDER BY ts`],
       rows: [...selected.values()].map((row) => ({
-        ...choose(row, ['step_id', 'forward_id', 'stage', 'batch_size', 'query_tokens', 'kv_tokens', 'message_ids']),
+        ...choose(row, ['step_id', 'forward_id', 'stage', 'batch_size', 'linked_requests',
+          'query_tokens', 'kv_tokens', 'prior_kv_tokens', 'batch_query_tokens', 'batch_kv_tokens', 'message_ids']),
         summed_gpu_ns: gpu.get(number(row.step_id)),
       })),
     }] : [],

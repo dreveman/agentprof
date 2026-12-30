@@ -28,6 +28,7 @@ export function inferenceWork(rows: readonly Row[], messageId?: number) {
   const phases = new Map<string, Set<number>>();
   const work = new Map<string, Map<string, number>>();
   const totals = new Map<string, number>();
+  const stepGpuNs = new Map<number, number>();
   for (const row of rows) {
     const id = Number(row.step_id);
     const members = String(row.message_ids).split(',').map(Number);
@@ -38,13 +39,15 @@ export function inferenceWork(rows: readonly Row[], messageId?: number) {
     if (!phases.has(phase)) phases.set(phase, new Set());
     phases.get(phase)!.add(id);
     if (row.summed_gpu_ns == null) continue;
-    totals.set(phase, (totals.get(phase) ?? 0) + Number(row.summed_gpu_ns));
+    const gpuNs = Number(row.summed_gpu_ns);
+    stepGpuNs.set(id, (stepGpuNs.get(id) ?? 0) + gpuNs);
+    totals.set(phase, (totals.get(phase) ?? 0) + gpuNs);
     const name = stageName(String(row.component));
     if (!work.has(name)) work.set(name, new Map());
     const group = work.get(name)!;
-    group.set(phase, (group.get(phase) ?? 0) + Number(row.summed_gpu_ns));
+    group.set(phase, (group.get(phase) ?? 0) + gpuNs);
   }
-  return {messages, selected, phases, work, totals};
+  return {messages, selected, phases, work, totals, stepGpuNs};
 }
 
 // Keep the window and request scopes distinct. A batched step can appear in
@@ -80,7 +83,7 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
       m(Button, {label: 'Retry', onclick: () => void this.load(attrs)}));
     if (!this.rows) return m('p.ap-muted', {role: 'status'}, 'Reading inference steps…');
     const {messageId, steps, selectSteps, host, read} = attrs;
-    const {messages, selected, phases, work, totals} = inferenceWork(this.rows, messageId);
+    const {messages, selected, phases, work, totals, stepGpuNs} = inferenceWork(this.rows, messageId);
     const items = [...selected.values()];
     const title = steps ? 'Recorded inference steps' : 'How was GPU work distributed across inference stages?';
     const durationCell = (phase: string, ns?: number) => {
@@ -134,7 +137,10 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
         )),
         work.size > 0 && m('p.ap-muted', 'Each percentage is a share of the column’s summed kernel durations, not elapsed time. A dash means no timing was recorded.'),
         steps && m('.ap-turns', items.slice(first, end).map(row =>
-          inferenceStep(row, {host, read, state: this.state, select: id => host.open({id})}))),
+          inferenceStep(row, {
+            host, read, state: this.state, select: id => host.open({id}),
+            stepGpuNs: stepGpuNs.get(Number(row.step_id)),
+          }))),
         steps && items.length > INFERENCE_PAGE_SIZE && m('.ap-inference-counts',
           m(Button, {label: 'Previous', disabled: !first, onclick: () => offset.set(first - INFERENCE_PAGE_SIZE)}),
           `${first + 1}–${end} of ${items.length}`,

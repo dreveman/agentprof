@@ -194,11 +194,11 @@ class SkillsSqlTest(unittest.TestCase):
         out = self.query("""
           INCLUDE PERFETTO MODULE dev.agentprof.models;
           DROP TABLE dev_agentprof_messages;
-          CREATE TABLE dev_agentprof_messages(id, capture_id, session, model, request_id, response_id);
+          CREATE TABLE dev_agentprof_messages(id, capture_id, session, model, request_id, response_id, prompt_tokens, cache_read_tokens);
           INSERT INTO dev_agentprof_messages VALUES
-            (1,1,'s','m','a',NULL), (2,1,'s','m',NULL,'b-response'),
-            (3,1,'s','m','a','conflict'), (4,1,'s','m','reused',NULL),
-            (5,1,'s','m',NULL,NULL);
+            (1,1,'s','m','a',NULL,NULL,NULL), (2,1,'s','m',NULL,'b-response',NULL,NULL),
+            (3,1,'s','m','a','conflict',NULL,NULL), (4,1,'s','m','reused',NULL,NULL,NULL),
+            (5,1,'s','m',NULL,NULL,NULL,NULL);
           CREATE TEMP TABLE metadata(trace_id, machine_id, name, str_value);
           INSERT INTO metadata VALUES
             (1,0,'trace_attribute.sglang_requests',
@@ -515,6 +515,22 @@ class SkillsSqlTest(unittest.TestCase):
         """, ROOT / "examples/harness-comparison/pi-codemode.pftrace")
         self.assertIn("CACHE_OK", out, out)
 
+    def test_sglang_kv_cache_and_batch_totals_on_glimmer(self):
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;
+          SELECT CASE WHEN
+            (SELECT COUNT(*) FROM dev_agentprof_message_inference) = 5
+            AND (SELECT COUNT(*) FROM dev_agentprof_message_inference WHERE kv_cache_source = 'response_usage') = 5
+            AND (SELECT SUM(kv_cached_tokens) FROM dev_agentprof_message_inference) = 13780
+            AND (SELECT MIN(kv_cached_tokens) FROM dev_agentprof_message_inference) = 0
+            AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE stage = 'EXTEND' AND prior_kv_tokens IS NOT NULL) = 5
+            AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE stage = 'DECODE' AND prior_kv_tokens IS NULL) = 10
+            AND (SELECT SUM(prior_kv_tokens) FROM dev_agentprof_profile_step_totals WHERE stage = 'EXTEND') = 13780
+            AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE batch_reqs = 1 AND batch_query_tokens = query_tokens AND batch_kv_tokens = kv_tokens) = 15
+          THEN 'SGLANG_OK' ELSE 'FAILED' END AS result;
+        """, ROOT / "examples/glimmer/glimmer-all-traces.tar")
+        self.assertIn("SGLANG_OK", out, out)
+
     def test_prompt_and_tool_payloads_are_not_materialized_on_base_tables(self):
         for directory in ("pi-opus-5", "claude-coding", "muse-coding"):
             source = ROOT / "examples" / directory
@@ -806,6 +822,100 @@ class SqlViewSemanticsTest(unittest.TestCase):
         self.assertEqual(30, obs[29]["linked_response_id"])
         self.assertIsNone(obs[31]["linked_response_id"])
         self.assertIsNone(obs[32]["linked_response_id"])
+
+    def test_sglang_step_kv_and_batch_semantics(self):
+        def clean(name):
+            text = (STDLIB_PKG_DIR / name).read_text()
+            text = "\n".join(l for l in text.splitlines() if not l.strip().startswith("INCLUDE PERFETTO MODULE"))
+            return text.replace("CREATE PERFETTO TABLE", "CREATE TABLE").replace("CREATE PERFETTO VIEW", "CREATE VIEW")
+
+        sql = clean("inference.sql") + "\n" + clean("inference_links.sql") + "\n" + clean("inference_profile.sql")
+        requests_json = json.dumps([
+            # r1: valid exported cached_tokens wins over response_usage.
+            {"rid": "r1", "request_id": "req1", "prompt_tokens": 4000, "completion_tokens": 50, "cached_tokens": 3500},
+            # r2: exported cached_tokens > prompt_tokens -> NULL (never clamped), falls back to response_usage (0 confirmed by capture).
+            {"rid": "r2", "request_id": "req2", "prompt_tokens": 1784, "completion_tokens": 20, "cached_tokens": 9999},
+            # r3: capture 2 has NO cache_read > 0 and no exported cached_tokens -> prior_kv_only (mid-prefill recording).
+            {"rid": "r3", "request_id": "req3", "prompt_tokens": 20000, "completion_tokens": 10},
+        ])
+        steps_json = json.dumps([
+            # Step 1: shared EXTEND batch of 3 (r1 + two external clients not in dev_agentprof_messages).
+            {"forward_id": 101, "stage": "EXTEND", "bs": 3, "reqs": [
+                {"rid": "r1", "n_q": 500, "n_kv": 4000},
+                {"rid": "ext1", "n_q": 100, "n_kv": 1000},
+                {"rid": "ext2", "n_q": 200, "n_kv": 2000},
+            ]},
+            # Step 2: MIXED stage -> prior_kv_tokens populated.
+            {"forward_id": 102, "stage": "MIXED", "bs": 1, "reqs": [{"rid": "r1", "n_q": 1, "n_kv": 4001}]},
+            # Step 3: DECODE -> prior_kv_tokens NULL.
+            {"forward_id": 103, "stage": "DECODE", "bs": 1, "reqs": [{"rid": "r1", "n_q": 1, "n_kv": 4002}]},
+            # Step 4: VERIFY -> prior_kv_tokens NULL.
+            {"forward_id": 104, "stage": "VERIFY", "bs": 1, "reqs": [{"rid": "r1", "n_q": 4, "n_kv": 4002}]},
+            # Step 5: DRAFT -> prior_kv_tokens NULL.
+            {"forward_id": 105, "stage": "DRAFT", "bs": 1, "reqs": [{"rid": "r1", "n_q": 1, "n_kv": 4002}]},
+            # Step 6: mid-prefill EXTEND on r3 (capture 2 without cache reporting): prior_kv=16384, NOT a cache hit!
+            {"forward_id": 106, "stage": "EXTEND", "bs": 1, "reqs": [{"rid": "r3", "n_q": 3616, "n_kv": 20000}]},
+        ])
+        with sqlite3.connect(":memory:") as db:
+            arg_sets = {100 + i: {"debug.forward_id": 100 + i} for i in range(1, 7)}
+            db.create_function("extract_arg", 2, lambda arg_set_id, key: arg_sets.get(arg_set_id, {}).get(key))
+            db.executescript("""
+              CREATE TABLE metadata(trace_id INTEGER, machine_id INTEGER, name TEXT, str_value TEXT);
+              CREATE TABLE thread_track(id INTEGER, machine_id INTEGER, utid INTEGER);
+              CREATE TABLE slice(id INTEGER, track_id INTEGER, ts INTEGER, dur INTEGER, name TEXT,
+                category TEXT, arg_set_id INTEGER);
+              CREATE TABLE flow(slice_out INTEGER, slice_in INTEGER);
+              CREATE TABLE gpu_slice(id INTEGER, name TEXT, ts INTEGER, dur INTEGER, render_stage_category INTEGER);
+              CREATE TABLE dev_agentprof_messages(id INTEGER, capture_id INTEGER, session TEXT, model TEXT,
+                request_id TEXT, response_id TEXT, prompt_tokens INTEGER, cache_read_tokens INTEGER);
+              CREATE TABLE _dev_agentprof_profile_captures(capture_id INTEGER, root_capture_id INTEGER);
+              CREATE TABLE _org_pytorch_cpu_slices(id INTEGER, span_id INTEGER, ts INTEGER);
+              CREATE TABLE org_pytorch_span_stats(span_id INTEGER, device_work INTEGER);
+              CREATE TABLE dev_agentprof_step_stages(step_id INTEGER, stage TEXT, summed_gpu_ns INTEGER);
+              CREATE TABLE dev_agentprof_stage_steps(step_id INTEGER, dur INTEGER);
+              INSERT INTO thread_track VALUES (1, 1, 10);
+              INSERT INTO org_pytorch_span_stats VALUES (1, 1000);
+              INSERT INTO _dev_agentprof_profile_captures VALUES (1, 1), (2, 2);
+              INSERT INTO dev_agentprof_messages VALUES
+                (1, 1, 's1', 'm', 'req1', NULL, 4000, 3000),
+                (2, 1, 's1', 'm', 'req2', NULL, 1784, 0),
+                (3, 2, 's2', 'm', 'req3', NULL, 20000, 0);
+            """)
+            db.execute("INSERT INTO metadata VALUES (1, 1, 'trace_attribute.sglang_requests', ?)", (requests_json,))
+            db.execute("INSERT INTO metadata VALUES (1, 1, 'trace_attribute.sglang_steps', ?)", (steps_json,))
+            for i in range(1, 7):
+                fid = 100 + i
+                db.execute("INSERT INTO slice VALUES (?, 1, ?, 1000, 'sglang.step', 'user_annotation', ?)", (fid, i * 1000, fid))
+                db.execute("INSERT INTO _org_pytorch_cpu_slices VALUES (?, 1, ?)", (fid, i * 1000))
+                db.execute("INSERT INTO dev_agentprof_stage_steps VALUES (?, 1000)", (fid,))
+                db.execute("INSERT INTO dev_agentprof_step_stages VALUES (?, 'attention', 500)", (fid,))
+            db.executescript(sql)
+            db.row_factory = sqlite3.Row
+
+            inf = {r["message_id"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_message_inference")}
+            # r1: sglang_request (3500) preferred over response_usage (3000).
+            self.assertEqual((3500, 3500, "sglang_request"),
+                             (inf[1]["exported_cached_tokens"], inf[1]["kv_cached_tokens"], inf[1]["kv_cache_source"]))
+            # r2: exported 9999 > prompt 1784 -> NULL; capture 1 reported cache -> 0 confirmed via response_usage.
+            self.assertEqual((None, 0, "response_usage"),
+                             (inf[2]["exported_cached_tokens"], inf[2]["kv_cached_tokens"], inf[2]["kv_cache_source"]))
+            # r3: capture 2 never reported cache -> NULL + prior_kv_only (never infers 16384 as a cache hit).
+            self.assertEqual((None, None, "prior_kv_only"),
+                             (inf[3]["exported_cached_tokens"], inf[3]["kv_cached_tokens"], inf[3]["kv_cache_source"]))
+
+            steps = {r["forward_id"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_profile_step_totals")}
+            # Step 101: shared batch of 3 (1 linked + 2 external).
+            self.assertEqual((3, 1, 500, 4000, 3500, 3, 800, 7000), (
+                steps[101]["batch_size"], steps[101]["linked_requests"],
+                steps[101]["query_tokens"], steps[101]["kv_tokens"], steps[101]["prior_kv_tokens"],
+                steps[101]["batch_reqs"], steps[101]["batch_query_tokens"], steps[101]["batch_kv_tokens"],
+            ))
+            # prior_kv_tokens only on EXTEND and MIXED; NULL on DECODE, VERIFY, DRAFT.
+            self.assertEqual(4000, steps[102]["prior_kv_tokens"])
+            self.assertIsNone(steps[103]["prior_kv_tokens"])
+            self.assertIsNone(steps[104]["prior_kv_tokens"])
+            self.assertIsNone(steps[105]["prior_kv_tokens"])
+            self.assertEqual(16384, steps[106]["prior_kv_tokens"])
 
     def test_muse_child_role_metadata_is_preserved(self):
         sessions_sql = (STDLIB_PKG_DIR / "sessions.sql").read_text()
