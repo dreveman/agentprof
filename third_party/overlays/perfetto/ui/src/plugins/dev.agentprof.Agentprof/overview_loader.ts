@@ -21,7 +21,7 @@ export const TAB_QUERIES: Record<OverviewTab, readonly OverviewSection[]> = {
   Tools: ['summary', 'tools', 'slow', 'scripts', 'script_calls', 'system_summary', 'system_tool_summary', 'system_tools', 'system_processes'],
   Sessions: ['summary', 'sessions', 'capture_activity', 'system_summary', 'system_sessions'],
   Context: ['summary', 'context_latest', 'context_snapshots', 'context_changes',
-    'context_history', 'context_compactions'],
+    'context_history', 'context_compactions', 'context_cache'],
   System: ['summary', 'system_summary', 'system_processes', 'system_threads', 'system_tools'],
 };
 

@@ -7,7 +7,9 @@ import {eventLinkIcon, eventLinkTitle, type ViewHost} from '../../core/embedder/
 import {isFlag, isId, isOneOf, viewState} from '../../core/embedder/agentprof_view_state';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {deltaInfo, type DeltaKind, type DeltaMode, type MetricPolarity} from './baseline';
+import {modelDisplayName} from './model_display';
 import {harnessIcons} from './profile_cells';
+import {duration} from './profile_format';
 import {SelectMenu} from './select_menu';
 
 type Row = Record<string, SqlValue>;
@@ -16,6 +18,7 @@ export interface ContextBaselineData {
   snapshots: Row[];
   history: Row[];
   compactions: Row[];
+  cache?: Row[];
 }
 interface Attrs {
   host: ViewHost;
@@ -24,10 +27,27 @@ interface Attrs {
   changes: Row[];
   history: Row[];
   compactions: Row[];
+  cache?: Row[];
   detailed?: boolean;
   baseline?: ContextBaselineData;
   deltaMode?: DeltaMode;
 }
+const CACHE_COLORS = {
+  cached: '#18a389',
+  fresh: '#3979e8',
+  lostUnexplained: '#dc4c41',
+  lostExpected: '#d89535',
+  modelChange: '#9965cd',
+} as const;
+const CAUSE_LABELS: Record<string, string> = {
+  unexplained: 'Unexplained',
+  compaction: 'Compaction',
+  idle_gap: 'Idle gap',
+  model_change: 'Model change',
+  no_cache_seen: 'No cache seen',
+};
+const causeLabel = (cause: SqlValue | undefined): string =>
+  typeof cause === 'string' ? (CAUSE_LABELS[cause] ?? cause) : '';
 const CATEGORIES: Record<string, [string, string]> = {
   system: ['System instructions', '#639bdb'], rules: ['Rules and memory', '#9274ce'],
   skills: ['Skills', '#cd77af'], tools: ['Tool definitions', '#3da9a1'],
@@ -111,11 +131,77 @@ function parallelBars(
     })));
 }
 
+interface CacheStats {
+  responses: number;
+  promptTokens: number;
+  cachedTokens: number;
+  lostTokens: number;
+  measuredLostRows: number;
+  unexplainedLost: number;
+  expectedLost: number;
+  modelChanges: number;
+  noCacheSeen: number;
+  cachedShare?: number;
+}
+
+function cacheStats(rows: Row[]): CacheStats {
+  let promptTokens = 0, cachedTokens = 0, lostTokens = 0, measuredLostRows = 0;
+  let unexplainedLost = 0, expectedLost = 0, modelChanges = 0, noCacheSeen = 0;
+  for (const r of rows) {
+    promptTokens += Math.max(0, n(r.prompt_tokens));
+    cachedTokens += Math.max(0, n(r.cache_read_tokens));
+    if (r.lost_tokens !== null && r.lost_tokens !== undefined) {
+      const lost = Math.max(0, n(r.lost_tokens));
+      lostTokens += lost;
+      measuredLostRows++;
+      if (lost > 0) {
+        if (r.cache_loss_cause === 'unexplained') unexplainedLost += lost;
+        else expectedLost += lost;
+      }
+    }
+    if (r.cache_loss_cause === 'model_change') modelChanges++;
+    if (r.cache_loss_cause === 'no_cache_seen') noCacheSeen++;
+  }
+  return {
+    responses: rows.length, promptTokens, cachedTokens, lostTokens, measuredLostRows,
+    unexplainedLost, expectedLost, modelChanges, noCacheSeen,
+    cachedShare: promptTokens > 0 ? cachedTokens / promptTokens : undefined,
+  };
+}
+
+function cacheParts(row: Row): {prompt: number; cached: number; lost: number; fresh: number; write: number; cause?: string} {
+  const prompt = Math.max(0, n(row.prompt_tokens));
+  const cached = Math.max(0, n(row.cache_read_tokens));
+  const lost = row.lost_tokens !== null && row.lost_tokens !== undefined ? Math.max(0, n(row.lost_tokens)) : 0;
+  const fresh = row.new_tokens !== null && row.new_tokens !== undefined
+    ? Math.max(0, n(row.new_tokens))
+    : Math.max(0, prompt - cached - lost);
+  const write = row.cache_write_tokens !== null && row.cache_write_tokens !== undefined
+    ? Math.max(0, n(row.cache_write_tokens)) : 0;
+  const cause = typeof row.cache_loss_cause === 'string' ? row.cache_loss_cause : undefined;
+  return {prompt, cached, lost, fresh, write, cause};
+}
+
+function cacheDetailSummary(row: Row): string {
+  const {prompt, cached, lost, fresh, write, cause} = cacheParts(row);
+  const parts = [`${format(prompt)} prompt`, `${format(cached)} cached`, `${format(fresh)} new`];
+  if (lost > 0) parts.push(`${format(lost)} lost${cause ? ` (${causeLabel(cause).toLowerCase()})` : ''}`);
+  else if (cause === 'model_change') parts.push('model change');
+  else if (cause === 'no_cache_seen') parts.push('no prior cache seen');
+  else if (row.lost_tokens !== null && row.lost_tokens !== undefined) parts.push('0 lost');
+  if (write > 0) parts.push(`${format(write)} cache write`);
+  if (row.idle_gap_ms !== null && row.idle_gap_ms !== undefined && n(row.idle_gap_ms) >= 60_000) {
+    parts.push(`idle ${duration(row.idle_gap_ms)}`);
+  }
+  return parts.join(' · ');
+}
+
 interface SessionSeries {
   captureId: number;
   samples: Row[];
   totals: Row[];
   compactions: Row[];
+  cache: Row[];
   start: number;
   end: number;
   peak: number;
@@ -126,10 +212,11 @@ function extractSessionSeries(
   snapshots: Row[],
   history: Row[],
   compactions: Row[],
+  cache: Row[] = [],
   preferredCaptureId?: number,
 ): SessionSeries | undefined {
   const sessions = new Map<number, Row>();
-  for (const row of [...latest, ...history, ...snapshots]) sessions.set(n(row.capture_id), row);
+  for (const row of [...latest, ...history, ...snapshots, ...cache]) sessions.set(n(row.capture_id), row);
   if (!sessions.size) return undefined;
   let captureId = preferredCaptureId !== undefined && sessions.has(preferredCaptureId) ? preferredCaptureId : undefined;
   if (captureId === undefined) {
@@ -140,6 +227,7 @@ function extractSessionSeries(
   const samples = retained.length ? retained : latest.filter(s => n(s.capture_id) === captureId);
   const totals = history.filter(s => n(s.capture_id) === captureId);
   const compact = compactions.filter(s => n(s.capture_id) === captureId);
+  const sessionCache = cache.filter(s => n(s.capture_id) === captureId);
   const points = samples.length ? samples : totals;
   const all = [...points, ...totals];
   const start = all.length ? Math.min(...all.map(s => n(s.ts))) : 0;
@@ -147,7 +235,7 @@ function extractSessionSeries(
   const peak = all.length
     ? Math.max(0, ...all.map(s => Math.max(n(s.estimated_tokens), n(s.reported_tokens), n(s.tokens))))
     : 0;
-  return {captureId, samples, totals, compactions: compact, start, end, peak};
+  return {captureId, samples, totals, compactions: compact, cache: sessionCache, start, end, peak};
 }
 
 function baselineReferenceSample(
@@ -223,6 +311,7 @@ function savedContext(host: ViewHost) {
   return {
     session: state.optional('session', isId),
     sample: state.optional('sample', isId),
+    cacheEvent: state.optional('cacheEvent', isId),
     allChanges: state.value('allChanges', isFlag, false),
     category: state.value('category', isOneOf('', ...Object.keys(CATEGORIES)), ''),
     selectedOnly: state.value('selectedOnly', isFlag, false),
@@ -242,9 +331,9 @@ export class ContextView implements m.ClassComponent<Attrs> {
     const {saved} = this;
     const allChanges = saved.allChanges.get(), category = saved.category.get();
     const selectedOnly = saved.selectedOnly.get(), sort = saved.sort.get();
-    const {host, latest = [], snapshots, changes, history, compactions, detailed, baseline, deltaMode = 'both'} = attrs;
+    const {host, latest = [], snapshots, changes, history, compactions, cache = [], detailed, baseline, deltaMode = 'both'} = attrs;
     const sessions = new Map<number, Row>();
-    for (const row of [...latest, ...history, ...snapshots]) sessions.set(n(row.capture_id), row);
+    for (const row of [...latest, ...history, ...snapshots, ...cache]) sessions.set(n(row.capture_id), row);
     if (!sessions.size) return m('p.ap-muted', 'Context usage was not recorded.');
     let capture = saved.session.get();
     if (capture === undefined || !sessions.has(capture)) {
@@ -255,7 +344,14 @@ export class ContextView implements m.ClassComponent<Attrs> {
     const samples = retained.length ? retained : latest.filter(s => n(s.capture_id) === capture);
     const totals = history.filter(s => n(s.capture_id) === capture);
     const compact = compactions.filter(s => n(s.capture_id) === capture);
+    const sessionCache = cache.filter(s => n(s.capture_id) === capture);
     const selected = samples.find(s => n(s.event_id) === saved.sample.get()) ?? samples.at(-1);
+    const linkedResponseId = selected?.linked_response_id !== null && selected?.linked_response_id !== undefined
+      ? n(selected.linked_response_id) : undefined;
+    const linkedCacheRow = linkedResponseId !== undefined
+      ? sessionCache.find(r => n(r.event_id) === linkedResponseId) : undefined;
+    const selectedCacheRow = saved.cacheEvent.get() !== undefined
+      ? sessionCache.find(r => n(r.event_id) === saved.cacheEvent.get()) : undefined;
     const points = samples.length ? samples : totals;
     const allCur = [...points, ...totals];
     const start = allCur.length ? Math.min(...allCur.map(s => n(s.ts))) : 0;
@@ -264,7 +360,7 @@ export class ContextView implements m.ClassComponent<Attrs> {
       ? Math.max(0, ...allCur.map(s => Math.max(n(s.estimated_tokens), n(s.reported_tokens), n(s.tokens))))
       : 0;
     const baseSeries = baseline
-      ? extractSessionSeries(baseline.latest, baseline.snapshots, baseline.history, baseline.compactions)
+      ? extractSessionSeries(baseline.latest, baseline.snapshots, baseline.history, baseline.compactions, baseline.cache ?? [])
       : undefined;
     const curDuration = Math.max(0, end - start);
     const baseDuration = baseSeries ? Math.max(0, baseSeries.end - baseSeries.start) : 0;
@@ -409,6 +505,7 @@ export class ContextView implements m.ClassComponent<Attrs> {
             onChange: (next) => {
               saved.session.set(Number(next));
               saved.sample.set(undefined);
+              saved.cacheEvent.set(undefined);
             },
           })),
         selected && m('span.ap-muted', `${quality} · ${selected.coverage === 'complete' ? 'Complete' : 'Partial attribution'}`)),
@@ -448,6 +545,141 @@ export class ContextView implements m.ClassComponent<Attrs> {
       m('p.ap-muted', baseSeries && baseLineRows.length > 0
         ? 'Solid line: current total context. Green dashed line: baseline total context (aligned at t = 0 s). Colors: current estimated composition.'
         : 'Line: recorded total context. Colors: estimated composition. Chart scaled to observed usage.'),
+      sessionCache.length > 0 && (() => {
+        const curCacheStats = cacheStats(sessionCache);
+        const baseCacheRows = baseSeries?.cache ?? [];
+        const baseCacheStats = baseCacheRows.length > 0 ? cacheStats(baseCacheRows) : undefined;
+        const maxPrompt = Math.max(1, ...sessionCache.map(r => Math.max(0, n(r.prompt_tokens))));
+        const count = sessionCache.length;
+        const plotLeft = 40, plotWidth = 920, plotTop = 26, plotBottom = 108, plotHeight = plotBottom - plotTop;
+        const slotWidth = plotWidth / count;
+        const gap = Math.min(8, Math.max(1, slotWidth * 0.16));
+        const barWidth = Math.max(2, Math.min(56, slotWidth - gap));
+        const cacheOrigin = start > 0 ? start : n(sessionCache[0]?.ts);
+        const hasModelChange = curCacheStats.modelChanges > 0;
+        const activeBar = selectedCacheRow ?? linkedCacheRow;
+        return m('.ap-context-cache',
+          m('.ap-context-heading',
+            m('h3', 'Prompt cache reuse'),
+            m('.ap-context-cache__stats',
+              m('span.ap-context-cache__stat', {
+                className: curCacheStats.unexplainedLost > 0 ? 'ap-context-cache__stat--warn' : undefined,
+              }, curCacheStats.measuredLostRows > 0
+                ? `${format(curCacheStats.lostTokens)} lost tokens`
+                : curCacheStats.noCacheSeen > 0 ? 'Cache not observed' : '0 lost tokens'),
+              baseCacheStats !== undefined && curCacheStats.measuredLostRows > 0 && baseCacheStats.measuredLostRows > 0 &&
+                renderDeltaSpan(curCacheStats.lostTokens, baseCacheStats.lostTokens, 'tokens', deltaMode, 'lower_is_better',
+                  `Baseline lost tokens: ${format(baseCacheStats.lostTokens)}`),
+              curCacheStats.cachedShare !== undefined && m('span.ap-muted',
+                ` · ${(curCacheStats.cachedShare * 100).toFixed(1)}% cached (${format(curCacheStats.cachedTokens)} / ${format(curCacheStats.promptTokens)})`),
+              baseCacheStats?.cachedShare !== undefined && curCacheStats.cachedShare !== undefined &&
+                renderDeltaSpan(curCacheStats.cachedShare, baseCacheStats.cachedShare, 'share', deltaMode, 'higher_is_better',
+                  `Baseline cached share: ${(baseCacheStats.cachedShare * 100).toFixed(1)}%`))),
+          baseCacheStats !== undefined && m('.ap-context-cache__compare',
+            m('.ap-context-cache__compare-item',
+              m('span.ap-label', 'Lost reusable tokens'),
+              m('strong', curCacheStats.measuredLostRows > 0 ? format(curCacheStats.lostTokens) : 'Not measured'),
+              m('span.ap-muted', `Baseline: ${baseCacheStats.measuredLostRows > 0 ? format(baseCacheStats.lostTokens) : 'Not measured'}`),
+              curCacheStats.measuredLostRows > 0 && baseCacheStats.measuredLostRows > 0 &&
+                renderDeltaSpan(curCacheStats.lostTokens, baseCacheStats.lostTokens, 'tokens', deltaMode, 'lower_is_better',
+                  `Baseline lost tokens: ${format(baseCacheStats.lostTokens)}`)),
+            m('.ap-context-cache__compare-item',
+              m('span.ap-label', 'Cached share'),
+              m('strong', curCacheStats.cachedShare !== undefined ? `${(curCacheStats.cachedShare * 100).toFixed(1)}%` : 'Not recorded'),
+              curCacheStats.cachedShare !== undefined && baseCacheStats.cachedShare !== undefined &&
+                parallelBars(curCacheStats.cachedShare, baseCacheStats.cachedShare, 1,
+                  `Cached share ${(curCacheStats.cachedShare * 100).toFixed(1)}% vs baseline ${(baseCacheStats.cachedShare * 100).toFixed(1)}%`,
+                  CACHE_COLORS.cached),
+              curCacheStats.cachedShare !== undefined && baseCacheStats.cachedShare !== undefined &&
+                renderDeltaSpan(curCacheStats.cachedShare, baseCacheStats.cachedShare, 'share', deltaMode, 'higher_is_better',
+                  `Baseline cached share: ${(baseCacheStats.cachedShare * 100).toFixed(1)}%`))),
+          m('svg.ap-context-cache__chart', {
+            viewBox: '0 0 1000 132',
+            role: 'img',
+            'aria-label': `Prompt cache reuse across ${count} response${count === 1 ? '' : 's'}. Separate scale from context estimates.`,
+          },
+            m('line', {x1: plotLeft, x2: plotLeft + plotWidth, y1: plotBottom, y2: plotBottom, stroke: 'currentColor', opacity: 0.2}),
+            m('text', {x: plotLeft, y: 14, fill: 'currentColor'}, `${format(maxPrompt)} prompt tokens`),
+            m('text', {x: plotLeft + plotWidth, y: 14, 'text-anchor': 'end', fill: 'currentColor', opacity: 0.7},
+              `${count} response${count === 1 ? '' : 's'} · provider-reported`),
+            sessionCache.map((r, i) => {
+              const {prompt, cached, lost, fresh, cause} = cacheParts(r);
+              const barX = plotLeft + i * slotWidth + (slotWidth - barWidth) / 2;
+              const cx = barX + barWidth / 2;
+              const totalH = Math.min(plotHeight, prompt > 0 ? Math.max(2, prompt / maxPrompt * plotHeight) : 0);
+              const partTotal = cached + fresh + lost;
+              const scale = partTotal > 0 ? totalH / partTotal : 0;
+              const hCached = cached * scale;
+              const hFresh = fresh * scale;
+              const hLost = lost * scale;
+              const yCached = plotBottom - hCached;
+              const yFresh = yCached - hFresh;
+              const yLost = yFresh - hLost;
+              const barTop = Math.min(yCached, yFresh, yLost);
+              const isModelChange = cause === 'model_change';
+              const isSelectedBar = activeBar !== undefined && n(activeBar.event_id) === n(r.event_id);
+              const lostColor = cause === 'unexplained' ? CACHE_COLORS.lostUnexplained : CACHE_COLORS.lostExpected;
+              const relSec = Math.max(0, (n(r.ts) - cacheOrigin) / 1e9).toFixed(2);
+              const modelName = r.model ? modelDisplayName(String(r.model)) : 'unknown model';
+              const tip = `Response ${i + 1} (+${relSec} s) · ${modelName} · ${cacheDetailSummary(r)}`;
+              const toggle = () => {
+                const id = n(r.event_id);
+                saved.cacheEvent.set(saved.cacheEvent.get() === id ? undefined : id);
+              };
+              return m('g.ap-context-cache__bar', {
+                role: 'button',
+                tabindex: 0,
+                'aria-label': tip,
+                'data-cause': cause ?? '',
+                onclick: toggle,
+                onkeydown: (e: KeyboardEvent) => {
+                  if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); toggle();}
+                },
+              },
+                hCached > 0 && m('rect', {x: barX, y: yCached, width: barWidth, height: hCached, fill: CACHE_COLORS.cached}),
+                hFresh > 0 && m('rect', {x: barX, y: yFresh, width: barWidth, height: hFresh, fill: CACHE_COLORS.fresh}),
+                hLost > 0 && m('rect', {x: barX, y: yLost, width: barWidth, height: hLost, fill: lostColor}),
+                isModelChange && [
+                  m('line.ap-context-cache__marker-line', {
+                    x1: cx, x2: cx, y1: plotTop - 4, y2: plotBottom,
+                    stroke: CACHE_COLORS.modelChange, 'stroke-width': 1.5, 'stroke-dasharray': '3 2',
+                  }),
+                  m('polygon.ap-context-cache__marker--model-change', {
+                    points: `${cx},${plotTop - 10} ${cx + 5},${plotTop - 5} ${cx},${plotTop} ${cx - 5},${plotTop - 5}`,
+                    fill: CACHE_COLORS.modelChange,
+                  }),
+                ],
+                lost > 0 && m('circle.ap-context-cache__loss-dot', {
+                  cx, cy: Math.max(plotTop - 4, barTop - 5), r: 3.5, fill: lostColor,
+                }),
+                lost > 0 && slotWidth >= 72 && cause && m('text.ap-context-cache__cause-tag', {
+                  x: cx, y: Math.max(plotTop - 9, barTop - 10), 'text-anchor': 'middle', fill: lostColor,
+                }, causeLabel(cause)),
+                isSelectedBar && m('rect.ap-context-cache__bar-active', {
+                  x: barX - 1.5, y: Math.min(barTop, plotBottom - 2) - 1.5,
+                  width: barWidth + 3, height: Math.max(2, plotBottom - barTop) + 3,
+                  fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, rx: 2,
+                }),
+                m('rect', {
+                  x: plotLeft + i * slotWidth, y: plotTop - 10, width: slotWidth, height: plotHeight + 10,
+                  fill: 'transparent',
+                }, m('title', tip)));
+            }),
+            m('text', {x: plotLeft, y: 125, fill: 'currentColor'}, 'Response 1'),
+            count > 1 && m('text', {x: plotLeft + plotWidth, y: 125, 'text-anchor': 'end', fill: 'currentColor'}, `Response ${count}`)),
+          m('.ap-context-cache__legend',
+            m('span', m('i', {style: {background: CACHE_COLORS.cached}}), 'Cached'),
+            m('span', m('i', {style: {background: CACHE_COLORS.fresh}}), 'New'),
+            m('span', m('i', {style: {background: CACHE_COLORS.lostUnexplained}}), 'Lost (unexplained)'),
+            m('span', m('i', {style: {background: CACHE_COLORS.lostExpected}}), 'Lost (compaction / idle)'),
+            hasModelChange && m('span', m('i.ap-context-cache__diamond', {style: {background: CACHE_COLORS.modelChange}}), 'Model change')),
+          selectedCacheRow && m('.ap-context-cache__detail',
+            m('span',
+              m('strong', selectedCacheRow.model ? modelDisplayName(String(selectedCacheRow.model)) : 'Response'),
+              ` (+${Math.max(0, (n(selectedCacheRow.ts) - cacheOrigin) / 1e9).toFixed(2)} s) · ${cacheDetailSummary(selectedCacheRow)}`),
+            eventLink(host, n(selectedCacheRow.event_id), 'Response')),
+          m('p.ap-muted', 'Provider-reported prompt tokens per response (separate scale from context estimates). Cache writes appear on hover and when a bar is selected.'));
+      })(),
       selected && [
         m('.ap-context-heading',
           m('.ap-compare-headline',
@@ -455,6 +687,9 @@ export class ContextView implements m.ClassComponent<Attrs> {
             hasBaseSample && renderContextDelta(estimate, baseEstimate, deltaMode)),
           eventLink(host, n(selected.event_id), selected.stage === 'capture-start' ? 'Capture' : selected.stage === 'post-compaction' ? 'Compaction' : selected.stage === 'transcript-observed' ? 'Response' : 'Request')),
         selected.reported_tokens !== null && selected.reported_tokens !== undefined && m('p.ap-muted', `${format(selected.reported_tokens)} reported request input tokens. Category estimates may differ.`),
+        linkedCacheRow && m('.ap-context-linked-cache',
+          m('span.ap-muted', `Linked response cache: ${cacheDetailSummary(linkedCacheRow)}`),
+          n(linkedCacheRow.event_id) !== n(selected.event_id) && eventLink(host, n(linkedCacheRow.event_id), 'Response')),
         selected.effective_window_tokens !== null && selected.effective_window_tokens !== undefined && n(selected.effective_window_tokens) !== limit && m('p.ap-muted', `Effective compaction window: ${format(selected.effective_window_tokens)} tokens.`),
         selected.compact_threshold_tokens !== null && selected.compact_threshold_tokens !== undefined && m('p.ap-muted', `Compaction threshold: ${format(selected.compact_threshold_tokens)} tokens.`),
         hasBaseSample ? m('.ap-compare-bars-stack',

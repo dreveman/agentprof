@@ -455,6 +455,7 @@ class SkillsSqlTest(unittest.TestCase):
             (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 9
             AND (SELECT COALESCE(SUM(lost_tokens), 0) FROM dev_agentprof_context_cache) = 0
             AND (SELECT COUNT(*) FROM dev_agentprof_context_cache WHERE cache_loss_cause IS NOT NULL) = 0
+            AND (SELECT COUNT(linked_response_id) FROM dev_agentprof_context_observations) = 0
           THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
         """, ROOT / "examples/claude-coding/coding.pftrace")
         self.assertIn("CACHE_OK", out, out)
@@ -465,6 +466,7 @@ class SkillsSqlTest(unittest.TestCase):
             (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 5
             AND (SELECT COALESCE(SUM(lost_tokens), 0) FROM dev_agentprof_context_cache) = 0
             AND (SELECT COUNT(*) FROM dev_agentprof_context_cache WHERE cache_loss_cause IS NOT NULL) = 0
+            AND (SELECT COUNT(linked_response_id) FROM dev_agentprof_context_observations) = 5
           THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
         """, ROOT / "examples/glimmer/glimmer-all-traces.tar")
         self.assertIn("CACHE_OK", out, out)
@@ -476,8 +478,27 @@ class SkillsSqlTest(unittest.TestCase):
             AND (SELECT MAX(raw_cache_gap) FROM dev_agentprof_context_cache) = 127
             AND (SELECT COALESCE(SUM(lost_tokens), 0) FROM dev_agentprof_context_cache) = 0
             AND (SELECT COUNT(*) FROM dev_agentprof_context_cache WHERE cache_loss_cause IS NOT NULL) = 0
+            AND (SELECT COUNT(linked_response_id) FROM dev_agentprof_context_observations) = 8
           THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
         """, ROOT / "examples/muse-coding/coding.pftrace")
+        self.assertIn("CACHE_OK", out, out)
+
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.context;
+          SELECT CASE WHEN
+            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 6
+            AND (SELECT COUNT(linked_response_id) FROM dev_agentprof_context_observations) = 6
+          THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
+        """, ROOT / "examples/codex-coding/coding.pftrace")
+        self.assertIn("CACHE_OK", out, out)
+
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.context;
+          SELECT CASE WHEN
+            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 7
+            AND (SELECT COUNT(linked_response_id) FROM dev_agentprof_context_observations) = 0
+          THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
+        """, ROOT / "examples/pi-opus-5/workflow-parent.pftrace")
         self.assertIn("CACHE_OK", out, out)
 
         out = self.query("""
@@ -609,13 +630,14 @@ class SqlViewSemanticsTest(unittest.TestCase):
         body = body.replace("CREATE PERFETTO VIEW", "CREATE VIEW")
         sec = 1_000_000_000
 
-        def run_case(messages, slices=(), arg_sets=None, has_sglang=False):
+        def run_case(messages, slices=(), arg_sets=None, has_sglang=False, flows=()):
             arg_sets = arg_sets or {}
             with sqlite3.connect(":memory:") as db:
                 db.create_function("EXTRACT_ARG", 2, lambda arg_set_id, key: arg_sets.get(arg_set_id, {}).get(key))
                 db.executescript("""
                   CREATE TABLE metadata(name TEXT, str_value TEXT, int_value INTEGER);
                   CREATE TABLE args(arg_set_id INTEGER, key TEXT, int_value INTEGER, string_value TEXT);
+                  CREATE TABLE flow(slice_out INTEGER, slice_in INTEGER);
                   CREATE TABLE counter(track_id INTEGER, ts INTEGER, value DOUBLE);
                   CREATE TABLE dev_agentprof_counter_tracks(id INTEGER, capture_id INTEGER, name TEXT);
                   CREATE TABLE dev_agentprof_tool_calls(id INTEGER, capture_id INTEGER, call_id TEXT, name TEXT, ts INTEGER);
@@ -635,6 +657,8 @@ class SqlViewSemanticsTest(unittest.TestCase):
                 captures = sorted({m[1] for m in messages})
                 for cid in captures:
                     db.execute("INSERT INTO dev_agentprof_capture_hierarchy VALUES (?, ?)", (cid, cid))
+                    db.execute("INSERT INTO dev_agentprof_capture_runs VALUES (?, 'pi', ?, NULL, NULL, NULL, 0, 1000000000000)",
+                               (cid, f"s{cid}"))
                 db.executemany(
                     "INSERT INTO dev_agentprof_messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     messages,
@@ -643,18 +667,20 @@ class SqlViewSemanticsTest(unittest.TestCase):
                     "INSERT INTO dev_agentprof_slices VALUES (?,?,?,?,?,?,?,?,?)",
                     slices,
                 )
+                db.executemany("INSERT INTO flow VALUES (?, ?)", flows)
                 db.executescript(body)
                 db.row_factory = sqlite3.Row
                 cache_rows = {r["event_id"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_context_cache")}
                 comp_rows = {r["event_id"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_compactions")}
-                return cache_rows, comp_rows
+                obs_rows = {r["event_id"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_context_observations")}
+                return cache_rows, comp_rows, obs_rows
 
-        def msg(eid, cid, ts, dur, model, prompt, cache_read, cache_write=0, query_source=None):
-            return (eid, cid, f"s{cid}", ts, dur, ts, "p", model, query_source, None,
+        def msg(eid, cid, ts, dur, model, prompt, cache_read, cache_write=0, query_source=None, request_id=None):
+            return (eid, cid, f"s{cid}", ts, dur, ts, "p", model, query_source, request_id,
                     prompt, "recorded" if prompt is not None else None, cache_read, cache_write)
 
         # 1. Model switch A -> B -> A (same query_source), plus skipped usage-less response.
-        rows, _ = run_case([
+        rows, _, _ = run_case([
             msg(1, 1, 10 * sec, 1 * sec, "model-a", 10000, 0, 10000),
             msg(2, 1, 12 * sec, 1 * sec, "model-a", None, None, None),  # skipped
             msg(3, 1, 15 * sec, 1 * sec, "model-b", 12000, 0, 12000),
@@ -668,7 +694,7 @@ class SqlViewSemanticsTest(unittest.TestCase):
         self.assertEqual((9000, "unexplained"), (rows[5]["lost_tokens"], rows[5]["cache_loss_cause"]))
 
         # 2. Session that never reports cache use, and first cached write (pi-codemode #22 style).
-        rows, _ = run_case([
+        rows, _, _ = run_case([
             msg(1, 1, 10 * sec, 1 * sec, "m", 2000, 0, 0),
             msg(2, 1, 15 * sec, 1 * sec, "m", 3000, 0, 0),
             msg(3, 1, 20 * sec, 1 * sec, "m", 4000, 0, 4000),  # own write must not count as prior cache
@@ -680,7 +706,7 @@ class SqlViewSemanticsTest(unittest.TestCase):
         self.assertEqual((4000, "unexplained", 1), (rows[4]["lost_tokens"], rows[4]["cache_loss_cause"], rows[4]["prior_cache_seen"]))
 
         # 3. Helper model interleaved between two main responses (with separate query_source).
-        rows, _ = run_case([
+        rows, _, _ = run_case([
             msg(1, 1, 10 * sec, 1 * sec, "main-m", 22000, 0, 22000, query_source="repl_main_thread"),
             msg(2, 1, 15 * sec, 1 * sec, "helper-m", 800, 0, 0, query_source="compact_helper"),
             msg(3, 1, 20 * sec, 1 * sec, "main-m", 25000, 1300, 23700, query_source="repl_main_thread"),
@@ -709,7 +735,7 @@ class SqlViewSemanticsTest(unittest.TestCase):
             103: {"debug.status": "failed"},
             104: {"debug.trigger": "auto"},
         }
-        rows, comps = run_case([
+        rows, comps, _ = run_case([
             msg(1, 1, 10 * sec, 1 * sec, "m", 30000, 0, 30000),
             msg(2, 1, 20 * sec, 1 * sec, "m", 6000, 1000, 5000),   # after Pi compaction: reusable=min(30000,6000)=6000, lost=5000
             msg(3, 1, 30 * sec, 1 * sec, "m", 7000, 1000, 6000),   # after skipped compaction -> unexplained
@@ -728,7 +754,7 @@ class SqlViewSemanticsTest(unittest.TestCase):
         self.assertEqual((8000, "unexplained"), (rows[6]["lost_tokens"], rows[6]["cache_loss_cause"]))
 
         # 5. Session that used cache (read-only, no cache_write) and then stopped caching; plus 256-token threshold.
-        rows, _ = run_case([
+        rows, _, _ = run_case([
             msg(1, 1, 10 * sec, 1 * sec, "m", 25712, 0, 0),
             msg(2, 1, 15 * sec, 1 * sec, "m", 26103, 25585, 0),  # 127 gap -> lost=0
             msg(3, 1, 20 * sec, 1 * sec, "m", 27000, 25847, 0),  # 256 gap -> lost=0
@@ -745,12 +771,41 @@ class SqlViewSemanticsTest(unittest.TestCase):
             msg(1, 1, 10 * sec, 1 * sec, "m", 10000, 0, 10000),
             msg(2, 1, 311 * sec, 1 * sec, "m", 12000, 0, 12000),  # 300s exact gap since end=11s
         ]
-        rows_normal, _ = run_case(idle_msgs, has_sglang=False)
-        rows_sglang, _ = run_case(idle_msgs, has_sglang=True)
+        rows_normal, _, _ = run_case(idle_msgs, has_sglang=False)
+        rows_sglang, _, _ = run_case(idle_msgs, has_sglang=True)
         self.assertEqual((300000.0, 10000, "idle_gap"),
                          (rows_normal[2]["idle_gap_ms"], rows_normal[2]["lost_tokens"], rows_normal[2]["cache_loss_cause"]))
         self.assertEqual((300000.0, 10000, "unexplained"),
                          (rows_sglang[2]["idle_gap_ms"], rows_sglang[2]["lost_tokens"], rows_sglang[2]["cache_loss_cause"]))
+
+        # 7. Deterministic snapshot-to-response links: same event_id, request_id,
+        # provider-request flow, while prompt flow and unlinked snapshots stay NULL.
+        link_msgs = [
+            msg(10, 1, 10 * sec, 1 * sec, "m", 5000, 0, 5000),
+            msg(20, 1, 20 * sec, 1 * sec, "m", 6000, 5000, 1000, request_id="req-20"),
+            msg(30, 1, 30 * sec, 1 * sec, "m", 7000, 6000, 1000),
+        ]
+        link_slices = [
+            (10, 1, "s1", 10 * sec, 1 * sec, "response", "assistant-message", 0, 10),
+            (19, 1, "s1", 19 * sec, 1 * sec, "request", "provider-request", 0, 19),
+            (29, 1, "s1", 29 * sec, 1 * sec, "request", "provider-request", 0, 29),
+            (31, 1, "s1", 9 * sec, 30 * sec, "prompt", "prompt", 0, 31),
+            (32, 1, "s1", 35 * sec, 1 * sec, "request", "provider-request", 0, 32),
+        ]
+        link_args = {
+            10: {"debug.context.version": 1, "debug.context.estimated_tokens": 4000},
+            19: {"debug.context.version": 1, "debug.context.estimated_tokens": 4800, "debug.request_id": "req-20"},
+            29: {"debug.context.version": 1, "debug.context.estimated_tokens": 5500},
+            31: {"debug.context.version": 1, "debug.context.estimated_tokens": 3000},
+            32: {"debug.context.version": 1, "debug.context.estimated_tokens": 6000},
+        }
+        link_flows = [(29, 30), (31, 10)]  # 29 (provider-request) -> 30 valid; 31 (prompt) -> 10 must NOT link!
+        _, _, obs = run_case(link_msgs, slices=link_slices, arg_sets=link_args, flows=link_flows)
+        self.assertEqual(10, obs[10]["linked_response_id"])
+        self.assertEqual(20, obs[19]["linked_response_id"])
+        self.assertEqual(30, obs[29]["linked_response_id"])
+        self.assertIsNone(obs[31]["linked_response_id"])
+        self.assertIsNone(obs[32]["linked_response_id"])
 
     def test_muse_child_role_metadata_is_preserved(self):
         sessions_sql = (STDLIB_PKG_DIR / "sessions.sql").read_text()

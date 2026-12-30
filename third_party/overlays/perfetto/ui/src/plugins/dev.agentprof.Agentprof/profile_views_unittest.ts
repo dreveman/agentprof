@@ -171,3 +171,63 @@ test('partial prompt token coverage is shown in session summary and details', as
   await sessions.openAllRows();
   expect(sessions.root.textContent).toContain('960 (1/2 responses)');
 });
+
+test('context cache strip renders lost causes, model_change markers, comparison and deterministic link only', async () => {
+  const t0 = 1_000_000_000_000_000_000n;
+  const cacheRows = [
+    {event_id: 501n, capture_id: 1n, root_capture_id: 1n, session: piSession.session!, ts: t0 + 1_000_000_000n,
+      end_ts: t0 + 2_000_000_000n, provider: 'example', model: 'model-a', query_source: null, request_id: null,
+      prompt_tokens: 10000n, prompt_tokens_basis: 'recorded', cache_read_tokens: 0n, cache_write_tokens: 10000n,
+      prev_prompt_tokens: null, reusable_tokens: null, raw_cache_gap: null, lost_tokens: null, new_tokens: 10000n,
+      idle_gap_ms: null, prior_cache_seen: 0n, cache_loss_cause: null},
+    {event_id: 502n, capture_id: 1n, root_capture_id: 1n, session: piSession.session!, ts: t0 + 5_000_000_000n,
+      end_ts: t0 + 6_000_000_000n, provider: 'example', model: 'model-b', query_source: null, request_id: null,
+      prompt_tokens: 11000n, prompt_tokens_basis: 'recorded', cache_read_tokens: 0n, cache_write_tokens: 11000n,
+      prev_prompt_tokens: null, reusable_tokens: null, raw_cache_gap: null, lost_tokens: null, new_tokens: 11000n,
+      idle_gap_ms: null, prior_cache_seen: 0n, cache_loss_cause: 'model_change'},
+    {event_id: 503n, capture_id: 1n, root_capture_id: 1n, session: piSession.session!, ts: t0 + 9_000_000_000n,
+      end_ts: t0 + 10_000_000_000n, provider: 'example', model: 'model-b', query_source: null, request_id: null,
+      prompt_tokens: 12000n, prompt_tokens_basis: 'recorded', cache_read_tokens: 2000n, cache_write_tokens: 10000n,
+      prev_prompt_tokens: 11000n, reusable_tokens: 11000n, raw_cache_gap: 9000n, lost_tokens: 9000n, new_tokens: 1000n,
+      idle_gap_ms: 3000, prior_cache_seen: 1n, cache_loss_cause: 'unexplained'},
+    {event_id: 504n, capture_id: 1n, root_capture_id: 1n, session: piSession.session!, ts: t0 + 15_000_000_000n,
+      end_ts: t0 + 16_000_000_000n, provider: 'example', model: 'model-b', query_source: null, request_id: null,
+      prompt_tokens: 6000n, prompt_tokens_basis: 'recorded', cache_read_tokens: 1000n, cache_write_tokens: 5000n,
+      prev_prompt_tokens: 12000n, reusable_tokens: 6000n, raw_cache_gap: 5000n, lost_tokens: 5000n, new_tokens: 0n,
+      idle_gap_ms: 5000, prior_cache_seen: 1n, cache_loss_cause: 'compaction'},
+  ];
+  const baseCacheRows = [
+    {...cacheRows[0]!, capture_id: 3n, root_capture_id: 3n, cache_read_tokens: 0n, lost_tokens: null, new_tokens: 10000n},
+    {...cacheRows[2]!, event_id: 602n, capture_id: 3n, root_capture_id: 3n, cache_read_tokens: 10000n, lost_tokens: 0n,
+      new_tokens: 2000n, cache_loss_cause: null},
+  ];
+  const {host} = liveHost();
+  const card = draw(host, 'contextCard', {
+    data: profileData({context_cache: cacheRows}),
+    baselineCaptureId: 3,
+    baselineData: profileData({
+      context_latest: [{...profileData().context_latest!.rows![0]!, capture_id: 3n, root_capture_id: 3n}],
+      context_snapshots: [{...profileData().context_snapshots!.rows![1]!, capture_id: 3n, root_capture_id: 3n}],
+      context_history: [{...profileData().context_history!.rows![1]!, capture_id: 3n, root_capture_id: 3n}],
+      context_cache: baseCacheRows,
+    }),
+  });
+  expect(card.root.querySelectorAll('.ap-context-cache__bar').length).toBe(4);
+  expect(card.root.querySelectorAll('.ap-context-cache__marker--model-change').length).toBe(1);
+  expect(card.root.querySelectorAll('.ap-context-cache__loss-dot').length).toBe(2);
+  expect(card.root.querySelector('.ap-context-cache__compare')?.textContent).toContain('Lost reusable tokens');
+  expect(card.root.querySelector('.ap-context-cache__compare')?.textContent).toContain('14,000');
+  expect(card.root.querySelector('.ap-context-cache__compare')?.textContent).toContain('Cached share');
+  // Clicking the unexplained-loss bar reveals its detail including cache_write_tokens.
+  const bars = card.root.querySelectorAll<SVGElement>('.ap-context-cache__bar');
+  bars[2]!.dispatchEvent(new Event('click'));
+  await card.redraw();
+  expect(card.root.querySelector('.ap-context-cache__detail')?.textContent).toContain('9,000 lost (unexplained)');
+  expect(card.root.querySelector('.ap-context-cache__detail')?.textContent).toContain('10,000 cache write');
+  // Latest snapshot (402) has linked_response_id=502 -> shows deterministic linked cache line.
+  expect(card.root.querySelector('.ap-context-linked-cache')?.textContent).toContain('model change');
+  // Snapshot 401 has linked_response_id=null -> omits linked response cache line.
+  card.root.querySelector<SVGElement>('.ap-context-chart g')!.dispatchEvent(new Event('click'));
+  await card.redraw();
+  expect(card.root.querySelector('.ap-context-linked-cache')).toBeNull();
+});

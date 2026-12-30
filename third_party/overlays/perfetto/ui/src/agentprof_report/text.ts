@@ -130,6 +130,8 @@ export const SECTION_COLUMNS: Partial<Record<OverviewSection, readonly string[]>
   context_snapshots: ['event_id', 'capture_id', 'stage', 'estimated_tokens', 'reported_tokens'],
   context_changes: ['snapshot_id', 'category', 'change', 'delta_tokens', 'tokens', 'source_kind', 'event_id', 'tool', 'label'],
   context_compactions: ['event_id', 'capture_id', 'dur', 'before_tokens', 'after_tokens'],
+  context_cache: ['event_id', 'capture_id', 'model', 'query_source', 'prompt_tokens', 'cache_read_tokens',
+    'reusable_tokens', 'lost_tokens', 'new_tokens', 'idle_gap_ms', 'cache_loss_cause'],
   sessions: ['capture_id', 'parent_capture_id', 'role', 'harness', 'model', 'session', 'duration_ms', 'model_busy_ms', 'tokens_per_s',
     'turns', 'responses', 'tools', 'incomplete', 'prompt_tokens', 'prompt_samples', 'cache_read_tokens', 'output_tokens',
     'peak_context', 'context_window_tokens', 'prompt_text'],

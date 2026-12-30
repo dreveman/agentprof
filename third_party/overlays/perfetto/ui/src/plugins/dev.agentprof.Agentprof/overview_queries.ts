@@ -177,6 +177,13 @@ const SECTIONS = {
       ORDER BY ts DESC LIMIT ${CONTEXT_SAMPLE_LIMIT}
     ) ORDER BY ts`,
   },
+  context_cache: {
+    modules: ['context'],
+    select: id => `SELECT * FROM (
+      SELECT * FROM dev_agentprof_context_cache ${ofRoot(id)}
+      ORDER BY ts DESC, event_id DESC LIMIT ${CONTEXT_SAMPLE_LIMIT}
+    ) ORDER BY ts, event_id`,
+  },
   runs: {
     modules: ['sessions'],
     select: id => `SELECT * FROM dev_agentprof_root_sessions
