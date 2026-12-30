@@ -382,9 +382,14 @@ export function agentTrace(scale: number): Uint8Array {
       const stage = step === 0 ? 'EXTEND' : 'DECODE';
       const replay = step === 3;
       const tokens = step === 0 ? 1_000 : 1;
-      steps.push({forward_id: forward, stage, bs: 1, reqs: [{rid: `rid-${id}`, n_q: tokens, n_kv: 1_000 + step}],
+      const shared = step === 1;
+      const reqs = shared
+        ? [{rid: `rid-${id}`, n_q: tokens, n_kv: 1_000 + step}, {rid: `rid-ext-${forward}`, n_q: 1, n_kv: 2_000}]
+        : [{rid: `rid-${id}`, n_q: tokens, n_kv: 1_000 + step}];
+      const bs = reqs.length;
+      steps.push({forward_id: forward, stage, bs, reqs,
         ...(replay ? {graph_key: 'decode-1'} : {})});
-      annotate('sglang.step', start, 9 * MS, annotation({forward_id: forward, mode: stage, batch_size: 1}));
+      annotate('sglang.step', start, 9 * MS, annotation({forward_id: forward, mode: stage, batch_size: bs}));
       const gpu = {pid: serverPid, index: 0, dur: 20 * US};
       if (replay) {
         annotate('sglang.graph_replay', start + 10 * US, 100 * US, annotation({graph_key: 'decode-1'}));

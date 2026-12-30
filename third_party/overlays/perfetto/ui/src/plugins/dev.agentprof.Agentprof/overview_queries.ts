@@ -82,8 +82,9 @@ export function inferenceWindowQuery(profileId: number, spanId: number): string 
   validCaptureId(profileId);
   validId(spanId);
   return `INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;
-    SELECT step_id, forward_id, stage, batch_size, ts, message_ids, query_tokens,
-      kv_tokens, component, summed_gpu_ns
+    SELECT step_id, forward_id, stage, batch_size, ts, message_ids, linked_requests,
+      query_tokens, kv_tokens, prior_kv_tokens, batch_reqs, batch_query_tokens,
+      batch_kv_tokens, component, summed_gpu_ns
     FROM dev_agentprof_profile_steps
     WHERE root_capture_id = ${profileId} AND span_id = ${spanId}
     ORDER BY ts, step_id, summed_gpu_ns DESC`;

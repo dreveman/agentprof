@@ -132,14 +132,19 @@ export const turnEvents: Row[] = [
 
 /** Rows of `dev_agentprof_message_inference`, for the response above. */
 export const inferenceMatch: Row = {
-  message_id: 501n, recorded_steps: 1n, prefill_steps: 0n, decode_steps: 1n, prompt_tokens: 1200n, completion_tokens: 200n, span_ids: '8',
+  message_id: 501n, recorded_steps: 1n, prefill_steps: 0n, decode_steps: 1n, prompt_tokens: 1200n, completion_tokens: 200n,
+  exported_cached_tokens: null, kv_cached_tokens: 900n, kv_cache_source: 'response_usage', span_ids: '8',
 };
 export const messageSteps: Row[] = [{message_id: 501n, match_status: 'request_id', forward_id: 7n, step_id: 600n, stage: 'DECODE',
-  batch_size: 1n, query_tokens: 1n, kv_tokens: 1201n, prompt_tokens: 1200n, completion_tokens: 200n, total: 1n}];
+  batch_size: 1n, query_tokens: 1n, kv_tokens: 1201n, prior_kv_tokens: null, batch_reqs: 1n, batch_query_tokens: 1n,
+  batch_kv_tokens: 1201n, prompt_tokens: 1200n, completion_tokens: 200n, exported_cached_tokens: null,
+  kv_cached_tokens: 900n, kv_cache_source: 'response_usage', total: 1n}];
 export const windowSteps: Row[] = [
-  {step_id: 600n, forward_id: 7n, stage: 'DECODE', batch_size: 1n, ts: T0, message_ids: '501', query_tokens: 1n, kv_tokens: 1201n,
+  {step_id: 600n, forward_id: 7n, stage: 'DECODE', batch_size: 1n, ts: T0, message_ids: '501', linked_requests: 1n,
+    query_tokens: 1n, kv_tokens: 1201n, prior_kv_tokens: null, batch_reqs: 1n, batch_query_tokens: 1n, batch_kv_tokens: 1201n,
     component: 'attention', summed_gpu_ns: 7_000_000n},
-  {step_id: 600n, forward_id: 7n, stage: 'DECODE', batch_size: 1n, ts: T0, message_ids: '501', query_tokens: 1n, kv_tokens: 1201n,
+  {step_id: 600n, forward_id: 7n, stage: 'DECODE', batch_size: 1n, ts: T0, message_ids: '501', linked_requests: 1n,
+    query_tokens: 1n, kv_tokens: 1201n, prior_kv_tokens: null, batch_reqs: 1n, batch_query_tokens: 1n, batch_kv_tokens: 1201n,
     component: 'dense_ffn', summed_gpu_ns: 21_000_000n},
 ];
 export const stageRows: Row[] = ['attention', 'dense_ffn'].map((stage, i) => ({

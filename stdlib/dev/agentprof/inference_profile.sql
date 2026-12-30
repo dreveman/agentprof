@@ -23,8 +23,13 @@ WITH
       batch_size,
       ts,
       group_concat(DISTINCT message_id) AS message_ids,
+      count(DISTINCT rid) AS linked_requests,
       CASE WHEN count(DISTINCT rid) = 1 THEN max(query_tokens) END AS query_tokens,
-      CASE WHEN count(DISTINCT rid) = 1 THEN max(kv_tokens) END AS kv_tokens
+      CASE WHEN count(DISTINCT rid) = 1 THEN max(kv_tokens) END AS kv_tokens,
+      CASE WHEN count(DISTINCT rid) = 1 THEN max(prior_kv_tokens) END AS prior_kv_tokens,
+      max(batch_reqs) AS batch_reqs,
+      max(batch_query_tokens) AS batch_query_tokens,
+      max(batch_kv_tokens) AS batch_kv_tokens
     FROM dev_agentprof_linked_steps
     GROUP BY
       root_capture_id,
@@ -49,8 +54,13 @@ SELECT
   p.forward_id,
   p.stage,
   p.batch_size,
+  p.linked_requests,
   p.query_tokens,
   p.kv_tokens,
+  p.prior_kv_tokens,
+  p.batch_reqs,
+  p.batch_query_tokens,
+  p.batch_kv_tokens,
   p.message_ids,
   p.ts,
   s.dur AS step_ns,

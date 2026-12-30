@@ -25,8 +25,13 @@ const isPageStart = (value: unknown): value is number =>
 /** The first step on the visible page. */
 export const pageOffset = (state: ViewState) => state.value('offset', isPageStart, 0);
 
-function metric(label: string, value: SqlValue | undefined) {
-  return m('.ap-inference-metric', m('.ap-label', label), m('strong', String(value ?? '—')));
+function formatInt(value: SqlValue | undefined): string {
+  return value === null || value === undefined ? '—' : Number(value).toLocaleString('en-US');
+}
+
+function metric(label: string, value: SqlValue | undefined, formatNumber = false) {
+  return m('.ap-inference-metric', m('.ap-label', label),
+    m('strong', formatNumber ? formatInt(value) : String(value ?? '—')));
 }
 
 function link(host: ViewHost, label: string, id: SqlValue | undefined, select: Attrs['select']) {
@@ -41,7 +46,55 @@ export function stepMode(mode: SqlValue | undefined) {
   return mode === 'EXTEND' ? 'Prefill (EXTEND)' : String(mode ?? 'Step');
 }
 
-export function inferenceStep(row: Row, {host, read, select, state}: Omit<Attrs, 'target'>) {
+function stageQueryUnit(stage: SqlValue | undefined): string {
+  return stage === 'EXTEND' || stage === 'MIXED' ? 'new' : 'query';
+}
+
+function formatTokenPair(
+  stage: SqlValue | undefined,
+  query: SqlValue | undefined,
+  kv: SqlValue | undefined,
+  priorKv?: SqlValue | undefined,
+  showPriorKv = false,
+): string | undefined {
+  if (query === null || query === undefined) {
+    return kv === null || kv === undefined ? undefined : `${formatInt(kv)} KV`;
+  }
+  const unit = stageQueryUnit(stage);
+  const base = kv === null || kv === undefined
+    ? `${formatInt(query)} ${unit}`
+    : `${formatInt(query)} ${unit}, ${formatInt(kv)} KV`;
+  if (showPriorKv && priorKv !== null && priorKv !== undefined && Number(priorKv) > 0) {
+    return `${base} (${formatInt(priorKv)} prior KV)`;
+  }
+  return base;
+}
+
+export function formatStepTokens(row: Row): string[] {
+  const bs = row.batch_size !== null && row.batch_size !== undefined ? Number(row.batch_size) : undefined;
+  const confirmedCache = row.kv_cache_source === 'sglang_request' || row.kv_cache_source === 'response_usage';
+  const showPriorKv = !confirmedCache && (row.stage === 'EXTEND' || row.stage === 'MIXED');
+  const reqTokens = formatTokenPair(row.stage, row.query_tokens, row.kv_tokens, row.prior_kv_tokens, showPriorKv);
+  const batchTokens = formatTokenPair(row.stage, row.batch_query_tokens, row.batch_kv_tokens);
+  if (bs !== undefined && bs > 1) {
+    const parts: string[] = [];
+    if (reqTokens !== undefined) parts.push(`This request: ${reqTokens}`);
+    const batchLabel = `Batch of ${bs.toLocaleString('en-US')}`;
+    parts.push(batchTokens !== undefined ? `${batchLabel}: ${batchTokens}` : batchLabel);
+    return parts;
+  }
+  const parts: string[] = [];
+  if (bs !== undefined) parts.push(`Batch size ${bs.toLocaleString('en-US')}`);
+  else parts.push('Batch size —');
+  if (reqTokens !== undefined) parts.push(reqTokens);
+  else if (batchTokens !== undefined) parts.push(batchTokens);
+  return parts;
+}
+
+export function inferenceStep(
+  row: Row,
+  {host, read, select, state, stepGpuNs}: Omit<Attrs, 'target'> & {stepGpuNs?: number},
+) {
   const label = `${stepMode(row.stage)} #${row.forward_id}`;
   const id = Number(row.step_id);
   const steps = state.ids('open');
@@ -50,9 +103,10 @@ export function inferenceStep(row: Row, {host, read, select, state}: Omit<Attrs,
   return m('.ap-inference-step', {key: `${row.forward_id}:${row.step_id}`},
     m('.ap-inference-summary', row.step_id == null ? {} : disclosureRow(open, toggle),
       row.step_id == null ? m('strong', label) : disclosureToggle(open, label, toggle, {label}),
-      m('span', `Batch size ${row.batch_size ?? '—'}`),
-      m('span', `Query tokens ${row.query_tokens ?? '—'}`),
-      m('span', `KV tokens ${row.kv_tokens ?? '—'}`),
+      formatStepTokens(row).map(text => m('span', text)),
+      stepGpuNs !== undefined && stepGpuNs > 0 && m('span.ap-inference-step-gpu', {
+        title: 'Summed GPU kernel work for the whole batch in this step',
+      }, `${(stepGpuNs / 1e6).toFixed(2)} ms batch GPU`),
       link(host, 'CPU step', row.step_id, select) ?? 'Step slice unavailable',
     ),
     open && m(InferenceView, {host, read, select, target: {stageStepId: id}, state: state.part(id)}),
@@ -106,10 +160,17 @@ export class InferenceView implements m.ClassComponent<Attrs> {
     if (first.match_status === 'ambiguous') {
       return 'Multiple possible request matches. No inference work attributed.';
     }
+    const cacheSource = first.kv_cache_source === 'sglang_request'
+      ? 'server request'
+      : first.kv_cache_source === 'response_usage' ? 'response usage' : undefined;
     return [
       m('.ap-inference-metrics',
-        metric('Server prompt tokens', first.prompt_tokens),
-        metric('Server completion tokens', first.completion_tokens),
+        metric('Server prompt tokens', first.prompt_tokens, true),
+        first.kv_cached_tokens != null && metric(
+          'Cached prompt KV',
+          `${formatInt(first.kv_cached_tokens)}${cacheSource ? ` (${cacheSource})` : ''}`,
+        ),
+        metric('Server completion tokens', first.completion_tokens, true),
         metric('Matched by', first.match_status === 'request_id' ? 'Request ID' : 'Response ID'),
       ),
       m('p.ap-muted', 'Only captured steps are shown. Kernel work belongs to the whole batch, not exclusively to this request.'),
