@@ -150,10 +150,12 @@ test('Overview shows unfinished tools and scripts without inventing durations', 
 test('context detail SQL caps recent rows without losing the latest sample of an older capture', () => {
   const db = new Database(':memory:');
   try {
-    db.exec(`CREATE TABLE dev_agentprof_context_snapshots(event_id INTEGER, capture_id INTEGER, ts INTEGER, categories TEXT);
+    db.exec(`CREATE TABLE dev_agentprof_context_snapshots(event_id INTEGER, capture_id INTEGER, ts INTEGER, categories TEXT, event_kind TEXT, request_id TEXT);
       CREATE TABLE dev_agentprof_capture_hierarchy(capture_id INTEGER, root_capture_id INTEGER);
       CREATE TABLE dev_agentprof_capture_runs(capture_id INTEGER, start_ts INTEGER, harness TEXT, session TEXT, end_ts INTEGER, context_window_tokens INTEGER, peak_context INTEGER, context_share DOUBLE);
       CREATE TABLE dev_agentprof_context_change_details(delta_tokens INTEGER, ts INTEGER);
+      CREATE TABLE dev_agentprof_context_cache(event_id INTEGER, capture_id INTEGER, root_capture_id INTEGER, ts INTEGER, request_id TEXT);
+      CREATE TABLE flow(slice_out INTEGER, slice_in INTEGER);
       CREATE TABLE dev_agentprof_counter_tracks(id INTEGER, capture_id INTEGER, name TEXT);
       CREATE TABLE counter(track_id INTEGER, ts INTEGER, value INTEGER);
       INSERT INTO dev_agentprof_capture_hierarchy VALUES (1,1),(2,2);
@@ -161,12 +163,14 @@ test('context detail SQL caps recent rows without losing the latest sample of an
     const contextModule = readFileSync(resolve(import.meta.dir, '../stdlib/dev/agentprof/context.sql'), 'utf8');
     const latestStart = contextModule.indexOf('CREATE PERFETTO VIEW dev_agentprof_context_latest');
     const compactionStart = contextModule.indexOf('-- Recorded context compaction');
-    db.exec(contextModule.slice(latestStart, compactionStart).replaceAll('CREATE PERFETTO VIEW', 'CREATE VIEW')
+    const obsStart = contextModule.indexOf('CREATE PERFETTO VIEW dev_agentprof_context_observations');
+    db.exec((contextModule.slice(latestStart, compactionStart) + '\n' + contextModule.slice(obsStart))
+      .replaceAll('CREATE PERFETTO VIEW', 'CREATE VIEW')
       .replaceAll('dev_agentprof_context_changes', 'dev_agentprof_context_change_details'));
-    const insert = db.prepare('INSERT INTO dev_agentprof_context_snapshots VALUES (?,?,?,?)');
+    const insert = db.prepare('INSERT INTO dev_agentprof_context_snapshots VALUES (?,?,?,?,?,?)');
     db.transaction(() => {
-      insert.run(1, 1, 0, '{"prompts":10}');
-      for (let i = 1; i <= 2001; i++) insert.run(i + 1, 2, i, '{"prompts":20}');
+      insert.run(1, 1, 0, '{"prompts":10}', 'assistant-message', null);
+      for (let i = 1; i <= 2001; i++) insert.run(i + 1, 2, i, '{"prompts":20}', 'assistant-message', null);
     })();
     const latest = db.query(OVERVIEW_SELECTS.context_latest).all() as Array<{capture_id: number; ts: number}>;
     expect(latest.map(row => [row.capture_id, row.ts])).toEqual([[1, 0], [2, 2001]]);
@@ -177,6 +181,7 @@ test('context detail SQL caps recent rows without losing the latest sample of an
     expect(detail.every(row => row.capture_id === 2)).toBe(true);
     expect(db.query(OVERVIEW_SELECTS.context_changes).all()).toEqual([]);
     expect(db.query(OVERVIEW_SELECTS.context_history).all()).toEqual([]);
+    expect(db.query(OVERVIEW_SELECTS.context_cache).all()).toEqual([]);
     // Perfetto's EXTRACT_ARG is unavailable in Bun SQLite; its bounded SQL
     // is checked structurally below and by the pinned processor in CI.
   } finally {db.close();}
