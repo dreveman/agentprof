@@ -285,35 +285,31 @@ export class TurnsView implements m.ClassComponent<Attrs> {
           missing ? "Incomplete / unknown" : turnDuration(duration),
         ),
       );
-      return m.fragment({key: responseId}, [
-        eventRow,
-        open && !inference && reply && m(
+      if (!expandable) return m.fragment({key: responseId}, [eventRow]);
+      return m(".ap-turn-response", {
+        key: responseId,
+        className: open ? "ap-turn-response--open" : undefined,
+      },
+      eventRow,
+      open && m(".ap-turn-response-body",
+        reply && m(
           ".ap-turn-reply",
           m(".ap-label", "Reply"),
           m("p", reply),
           number(event.response_truncated) !== 0 &&
             m("span.ap-muted", "The recording kept only this start of the reply."),
         ),
-        open && inference && m(".ap-inference.ap-inference-body",
-          reply && m(
-            ".ap-turn-reply",
-            m(".ap-label", "Reply"),
-            m("p", reply),
-            number(event.response_truncated) !== 0 &&
-              m("span.ap-muted", "The recording kept only this start of the reply."),
-          ),
-          !read && m(
-            "p.ap-muted",
-            "The steps of this response are not included in this report.",
-          ),
-          read && m(InferenceView, {
-            target: {messageId: responseId}, read, host, state: this.state.part(responseId),
-            explore: event.inference_span_ids == null || !exploreInference ? undefined :
-              () => exploreInference(Number(text(event.inference_span_ids).split(',')[0]), responseId),
-            select: (sliceId: number) => this.select(host, sliceId),
-          }),
+        inference && !read && m(
+          "p.ap-muted",
+          "The steps of this response are not included in this report.",
         ),
-      ]);
+        inference && read && m(InferenceView, {
+          target: {messageId: responseId}, read, host, state: this.state.part(responseId),
+          explore: event.inference_span_ids == null || !exploreInference ? undefined :
+            () => exploreInference(Number(text(event.inference_span_ids).split(',')[0]), responseId),
+          select: (sliceId: number) => this.select(host, sliceId),
+        }),
+      ));
     });
     return m(
       ".ap-turn-details",

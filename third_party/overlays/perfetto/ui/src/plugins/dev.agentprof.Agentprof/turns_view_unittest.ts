@@ -184,7 +184,7 @@ test('step rows format stage-aware tokens, shared batches, prior KV, and batch G
 
   const turns = drawTurns(liveHost().host, {read});
   await turns.openAllRows();
-  expect(turns.root.querySelectorAll('.ap-turn-details > .ap-inference-body').length).toBe(1);
+  expect(turns.root.querySelectorAll('.ap-turn-response--open > .ap-turn-response-body').length).toBe(1);
   expect(turns.root.textContent).toContain('Cached prompt KV');
   expect(turns.root.textContent).toContain('900 (response usage)');
   expect(turns.root.textContent).toContain('28.00 ms batch GPU');
