@@ -80,14 +80,14 @@ INSERT INTO dev_agentprof_slices VALUES
 DROP TABLE dev_agentprof_messages;
 CREATE TABLE dev_agentprof_messages(id INTEGER, capture_id INTEGER, arg_set_id INTEGER,
   provider TEXT, model TEXT, timing TEXT, message_start_ts INTEGER, message_ns INTEGER,
-  first_ns INTEGER, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER,
-  incomplete INTEGER);
+  first_ns INTEGER, input_tokens INTEGER, prompt_tokens INTEGER, output_tokens INTEGER,
+  cache_read_tokens INTEGER, incomplete INTEGER);
 INSERT INTO dev_agentprof_messages VALUES
-  (2,1,NULL,'provider','model','recorded-span',1000000,5000000,1000000,10,5,0,0),
-  (5,1,NULL,'provider','model','recorded-span',9000000,3000000,NULL,10,0,NULL,0),
-  (6,1,NULL,'provider','model','recorded-span',18000000,2000000,1000000,10,4,NULL,1),
-  (7,1,NULL,'provider','model','recorded-span',17000000,NULL,NULL,10,7,NULL,0),
-  (10,2,NULL,'provider','model','recorded-span',100000010000000,NULL,NULL,NULL,NULL,NULL,0);
+  (2,1,NULL,'provider','model','recorded-span',1000000,5000000,1000000,10,10,5,0,0),
+  (5,1,NULL,'provider','model','recorded-span',9000000,3000000,NULL,10,10,0,NULL,0),
+  (6,1,NULL,'provider','model','recorded-span',18000000,2000000,1000000,10,10,4,NULL,1),
+  (7,1,NULL,'provider','model','recorded-span',17000000,NULL,NULL,10,10,7,NULL,0),
+  (10,2,NULL,'provider','model','recorded-span',100000010000000,NULL,NULL,NULL,NULL,NULL,NULL,0);
 """
 
 
@@ -369,7 +369,7 @@ class SkillsSqlTest(unittest.TestCase):
             "activity_summary": ("profile_activity_summary", "tools_only_ms, models_only_ms, overlap_ms, "
                                  "scripts_only_ms, peak_tools, parallel_ms, tool_active_ms"),
             "tool_concurrency_bins": ("profile_tool_concurrency_bins", "n, offset_ms, tools"),
-            "models": ("profile_models", "provider, model, responses, first_content_ms, duration_ms, output_tokens"),
+            "models": ("profile_models", "provider, model, responses, first_content_ms, duration_ms, prompt_tokens, prompt_samples, output_tokens"),
             "tools_overview": ("profile_tools", "tool, calls, work_ms, longest_ms, errors, outcomes, incomplete"),
             "turn_unassigned_totals": ("profile_unassigned_totals", "events, responses, tools"),
             "recording_health": ("profile_health", "metric_key, metric, value"),
@@ -422,6 +422,32 @@ class SkillsSqlTest(unittest.TestCase):
         """)
         self.assertIn('EMPTY_OK', out, out)
 
+    def test_prompt_tokens_on_real_harness_recordings(self):
+        cases = [
+            ("examples/claude-coding/coding.pftrace", 120327, 9, 103158, "harness_exclusive"),
+            ("examples/glimmer/glimmer-all-traces.tar", 16739, 5, 13780, "harness_exclusive"),
+            ("examples/pi-opus-5/workflow-parent.pftrace", 48871, 7, 38538, "harness_exclusive"),
+            ("examples/codex-coding/coding.pftrace", 91168, 6, 74167, "harness_inclusive"),
+            ("examples/muse-coding/coding.pftrace", 229820, 8, 197655, "harness_inclusive"),
+        ]
+        for trace_rel, expected_prompt, expected_samples, expected_cache, expected_basis in cases:
+            with self.subTest(trace=trace_rel):
+                out = self.query(f"""
+                  INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+                  SELECT CASE WHEN
+                    (SELECT SUM(prompt_tokens) FROM dev_agentprof_responses) = {expected_prompt}
+                    AND (SELECT COUNT(prompt_tokens) FROM dev_agentprof_responses) = {expected_samples}
+                    AND (SELECT COUNT(DISTINCT prompt_tokens_basis) FROM dev_agentprof_responses) = 1
+                    AND (SELECT MIN(prompt_tokens_basis) FROM dev_agentprof_responses) = '{expected_basis}'
+                    AND (SELECT SUM(prompt_tokens) FROM dev_agentprof_models) = {expected_prompt}
+                    AND (SELECT SUM(prompt_samples) FROM dev_agentprof_models) = {expected_samples}
+                    AND (SELECT SUM(prompt_tokens) FROM dev_agentprof_root_sessions) = {expected_prompt}
+                    AND (SELECT SUM(cache_read_tokens) FROM dev_agentprof_root_sessions) = {expected_cache}
+                    AND (SELECT SUM(prompt_tokens) FROM dev_agentprof_session_details) = {expected_prompt}
+                  THEN 'PROMPT_OK' ELSE 'FAILED' END AS result;
+                """, ROOT / trace_rel)
+                self.assertIn("PROMPT_OK", out, out)
+
     def test_prompt_and_tool_payloads_are_not_materialized_on_base_tables(self):
         for directory in ("pi-opus-5", "claude-coding", "muse-coding"):
             source = ROOT / "examples" / directory
@@ -470,6 +496,63 @@ class ModuleStructureTest(unittest.TestCase):
 
 
 class SqlViewSemanticsTest(unittest.TestCase):
+    def test_prompt_tokens_normalization_edge_cases(self):
+        models_sql = (STDLIB_PKG_DIR / "models.sql").read_text()
+        body = "\n".join(
+            line for line in models_sql.splitlines()
+            if not line.strip().startswith("INCLUDE PERFETTO MODULE")
+        )
+        body = body.replace("CREATE PERFETTO TABLE", "CREATE TABLE")
+        body = body.replace("CREATE PERFETTO VIEW", "CREATE VIEW")
+        arg_sets = {
+            # Capture 1: explicit debug.prompt_tokens wins even on unknown harness.
+            1: {"debug.model": "m1", "debug.provider": "p", "debug.input_tokens": 50,
+                "debug.cache_read_tokens": 10, "debug.prompt_tokens": 1234, "debug.query_source": "main"},
+            # Capture 2: unknown harness, cache_read <= input -> NULL.
+            2: {"debug.model": "m2", "debug.provider": "p", "debug.input_tokens": 1000,
+                "debug.cache_read_tokens": 400},
+            # Capture 2: unknown harness, cache_read > input -> inferred_exclusive.
+            3: {"debug.model": "m2", "debug.provider": "p", "debug.input_tokens": 10,
+                "debug.cache_read_tokens": 900, "debug.cache_write_tokens": 50},
+            # Capture 3: mixed harnesses ('pi' + 'codex') -> treated as unknown (NULL when cache_read <= input).
+            4: {"debug.model": "m3", "debug.provider": "p", "debug.input_tokens": 500,
+                "debug.cache_read_tokens": 100},
+            # Capture 4: claude-code with extra 'Not recorded' config row -> harness_exclusive.
+            5: {"debug.model": "m4", "debug.provider": "anthropic", "debug.input_tokens": 5,
+                "debug.cache_read_tokens": 15747, "debug.cache_write_tokens": 622},
+            # Capture 5: codex -> harness_inclusive.
+            6: {"debug.model": "m5", "debug.provider": "openai", "debug.input_tokens": 13399,
+                "debug.cache_read_tokens": 12699, "debug.cache_write_tokens": 697},
+        }
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("EXTRACT_ARG", 2, lambda arg_set_id, key: arg_sets.get(arg_set_id, {}).get(key))
+            db.executescript("""
+              CREATE TABLE dev_agentprof_configuration(capture_id INTEGER, harness TEXT);
+              INSERT INTO dev_agentprof_configuration VALUES
+                (1, 'custom'), (2, 'custom'), (3, 'pi'), (3, 'codex'),
+                (4, 'claude-code'), (4, 'Not recorded'), (5, 'codex');
+              CREATE TABLE dev_agentprof_slices(id INTEGER, track_id INTEGER, capture_id INTEGER,
+                session TEXT, ts INTEGER, dur INTEGER, name TEXT, kind TEXT, incomplete INTEGER, arg_set_id INTEGER);
+              INSERT INTO dev_agentprof_slices VALUES
+                (1, 1, 1, 's1', 100, 200, 'response', 'assistant-message', 0, 1),
+                (2, 2, 2, 's2', 100, 200, 'response', 'assistant-message', 0, 2),
+                (3, 2, 2, 's2', 400, 200, 'response', 'assistant-message', 0, 3),
+                (4, 3, 3, 's3', 100, 200, 'response', 'assistant-message', 0, 4),
+                (5, 4, 4, 's4', 100, 200, 'response', 'assistant-message', 0, 5),
+                (6, 5, 5, 's5', 100, 200, 'response', 'assistant-message', 0, 6);
+            """ + body)
+            db.row_factory = sqlite3.Row
+            by_id = {row["id"]: dict(row) for row in db.execute("SELECT * FROM dev_agentprof_responses")}
+            self.assertEqual((1234, "recorded", "main"),
+                             (by_id[1]["prompt_tokens"], by_id[1]["prompt_tokens_basis"], by_id[1]["query_source"]))
+            self.assertEqual((None, None), (by_id[2]["prompt_tokens"], by_id[2]["prompt_tokens_basis"]))
+            self.assertEqual((960, "inferred_exclusive"), (by_id[3]["prompt_tokens"], by_id[3]["prompt_tokens_basis"]))
+            self.assertEqual((None, None), (by_id[4]["prompt_tokens"], by_id[4]["prompt_tokens_basis"]))
+            self.assertEqual((16374, "harness_exclusive"), (by_id[5]["prompt_tokens"], by_id[5]["prompt_tokens_basis"]))
+            self.assertEqual((13399, "harness_inclusive"), (by_id[6]["prompt_tokens"], by_id[6]["prompt_tokens_basis"]))
+            m2 = dict(db.execute("SELECT * FROM dev_agentprof_models WHERE model = 'm2'").fetchone())
+            self.assertEqual((960, 1, 2), (m2["prompt_tokens"], m2["prompt_samples"], m2["responses"]))
+
     def test_muse_child_role_metadata_is_preserved(self):
         sessions_sql = (STDLIB_PKG_DIR / "sessions.sql").read_text()
         view_sql = sessions_sql[sessions_sql.index("CREATE PERFETTO VIEW dev_agentprof_child_launches"):]

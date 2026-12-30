@@ -218,7 +218,7 @@ const SECTIONS = {
   responses: {
     modules: ['models'],
     select: id => `SELECT id, session, provider, model, first_content_ms, duration_ms,
-      input_tokens, output_tokens
+      prompt_tokens, cache_read_tokens, input_tokens, output_tokens
       FROM dev_agentprof_responses ${inProfile(id)} ORDER BY ts LIMIT 200`,
   },
   tools: {
@@ -321,7 +321,8 @@ FROM dev_agentprof_tool_executions ORDER BY dur DESC`,
   'Responses': `INCLUDE PERFETTO MODULE dev.agentprof.models;
 SELECT id, ts, session, provider, model, first_content_ms,
   duration_ms AS message_duration_ms,
-  input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, stop_reason
+  prompt_tokens, prompt_tokens_basis, input_tokens, output_tokens,
+  cache_read_tokens, cache_write_tokens, stop_reason
 FROM dev_agentprof_responses ORDER BY ts`,
   'Child launches': `INCLUDE PERFETTO MODULE dev.agentprof.sessions;
 SELECT id, ts, session, name, launch_duration_ms, incomplete,

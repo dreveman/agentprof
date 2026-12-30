@@ -519,8 +519,21 @@ try {
         totals[key] = family.reduce((sum, c) => sum + c[key], 0);
       return totals;
     });
+    const sessionPrompts = await page.evaluate(async () => {
+      const result = await window.app.trace.engine.query(`
+        INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+        SELECT session, prompt_tokens, cache_read_tokens FROM dev_agentprof_root_sessions`);
+      const values = {};
+      for (const it = result.iter({}); it.valid(); it.next()) {
+        values[it.get('session')] = {
+          promptTokens: Number(it.get('prompt_tokens')),
+          cacheReadTokens: Number(it.get('cache_read_tokens')),
+        };
+      }
+      return values;
+    });
     for (const r of roots) {
-      const row = runSummary.locator('tbody tr').filter({has: page.locator('td:nth-child(5)').filter({hasText: new RegExp(`^${r.outputTokens.toLocaleString('en-US')}$`)})});
+      const row = runSummary.locator('tbody tr').filter({has: page.locator('td:nth-child(6)').filter({hasText: new RegExp(`^${r.outputTokens.toLocaleString('en-US')}$`)})});
       await row.waitFor();
       // Clock analysis can finish after the session totals appear.
       await row.locator('.ap-spark').waitFor();
@@ -530,12 +543,15 @@ try {
         'Fix summarizeIntervals in intervals.mjs...');
       assert.equal(await row.getByRole('button', {name: /^Open prompt:/}).count(), 1);
       assert.equal(cells[1], r.model + r.provider);
-      assert.deepEqual(cells.slice(3, 5), [r.inputTokens.toLocaleString('en-US'),
-        r.outputTokens.toLocaleString('en-US')]);
-      assert.ok(Number(cells[5]) > 0);
-      assert.ok(parseFloat(cells[6]) > 0);
-      assert.match(cells[7], / s$/);
-      assert.match(cells[8], /^\d+\.\d%$/);
+      assert.deepEqual(cells.slice(3, 6), [
+        sessionPrompts[r.sessionId].promptTokens.toLocaleString('en-US'),
+        sessionPrompts[r.sessionId].cacheReadTokens.toLocaleString('en-US'),
+        r.outputTokens.toLocaleString('en-US'),
+      ]);
+      assert.ok(Number(cells[6]) > 0);
+      assert.ok(parseFloat(cells[7]) > 0);
+      assert.match(cells[8], / s$/);
+      assert.match(cells[9], /^\d+\.\d%$/);
       assert.equal(await row.locator('.ap-spark__bar').count(), 48);
       const barWidths = await row.locator('.ap-cellbar--stacked .ap-cellbar__track')
         .evaluateAll(tracks => tracks.map(track => track.getBoundingClientRect().width));
@@ -543,7 +559,7 @@ try {
       assert.ok(Math.abs(barWidths[0] - barWidths[1]) < 0.5);
       assert.ok(barWidths[0] < 120);
       assert.equal(await row.locator('.ap-cellbar--stacked .ap-cellbar__pct:first-child').count(), 2);
-      assert.equal(cells.length, 9);
+      assert.equal(cells.length, 10);
     }
     assert.equal(await runSummary.locator('tbody tr').count(), roots.length);
     assert.equal(await runSummary.getByRole('columnheader', {name: 'Session', exact: true}).count(), 1);
@@ -604,6 +620,19 @@ try {
   assert.equal(await fact(expandedParent, 'Role').textContent(), 'Primary');
   const childRows = expandedParent.locator('.ap-session-table--subagents > tbody > .ap-session-row');
   assert.equal(await childRows.count(), capturedRecordings.length - 1);
+  const detailPrompts = await page.evaluate(async () => {
+    const result = await window.app.trace.engine.query(`
+      INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+      SELECT session, prompt_tokens, cache_read_tokens FROM dev_agentprof_session_details`);
+    const values = {};
+    for (const it = result.iter({}); it.valid(); it.next()) {
+      values[it.get('session')] = {
+        promptTokens: Number(it.get('prompt_tokens')),
+        cacheReadTokens: Number(it.get('cache_read_tokens')),
+      };
+    }
+    return values;
+  });
   for (const r of capturedRecordings.filter(r => r.parentSessionId)) {
     const child = childRows.filter({hasText: `Subagent · ${r.role}`});
     assert.equal(await child.count(), 1);
@@ -611,7 +640,8 @@ try {
     await child.getByRole('button', {name: /^Show details for session/}).click();
     const details = child.locator('xpath=following-sibling::tr[1]');
     assert.equal(await fact(details, 'Session ID').textContent(), r.sessionId);
-    assert.equal(await fact(details, 'Input tokens').textContent(), r.inputTokens.toLocaleString('en-US'));
+    assert.equal(await fact(details, 'Prompt tokens').textContent(), detailPrompts[r.sessionId].promptTokens.toLocaleString('en-US'));
+    assert.equal(await fact(details, 'Cache read').textContent(), detailPrompts[r.sessionId].cacheReadTokens.toLocaleString('en-US'));
     assert.equal(await fact(details, 'Output tokens').textContent(), r.outputTokens.toLocaleString('en-US'));
     assert.equal(await fact(details, 'Responses').textContent(), String(r.responses));
     assert.equal(await fact(details, 'Tool calls').textContent(), String(r.toolCalls));
@@ -686,9 +716,9 @@ try {
   const runCells = await runSummary.locator('tbody tr td').allTextContents();
   assert.equal(runCells[2], 'Synthetic multi-cycle user requestopen_in_new');
   assert.deepEqual(runCells.slice(0, 2), ['', 'opus-5synthetic']);
-  assert.deepEqual(runCells.slice(3, 7), ['280', '65', '50', '0.2%']);
-  assert.match(runCells[8], /^\d+\.\d%$/);
-  assert.equal(runCells.length, 9);
+  assert.deepEqual(runCells.slice(3, 8), ['360 (2/3 responses)', '80', '65', '50', '0.2%']);
+  assert.match(runCells[9], /^\d+\.\d%$/);
+  assert.equal(runCells.length, 10);
   assert.equal(await runSummary.locator('.ap-prompt-link').count(), 1);
   await assertTokenCounters(4);
   await assertMainThreads(1);
@@ -774,9 +804,9 @@ try {
   await page.getByRole('heading', {name: 'How responsive was the model?', exact: true}).waitFor();
   assert.deepEqual(await comparison.locator('thead th').allTextContents().then(cells => cells.slice(0, 3)),
     ['Agent', 'Model', 'Session']);
-  assert.deepEqual((await comparison.locator('tbody tr').first().locator('td').allTextContents()).slice(1, 7),
-    ['model-0synthetic', 'comparison-sessi...', '100', '20', 'Not recorded', '0.4%']);
-  assert.equal(await comparison.locator('tbody tr').first().locator('td').nth(8).textContent(), 'Not recorded');
+  assert.deepEqual((await comparison.locator('tbody tr').first().locator('td').allTextContents()).slice(1, 8),
+    ['model-0synthetic', 'comparison-sessi...', 'Not recorded', 'Not recorded', '20', 'Not recorded', '0.4%']);
+  assert.equal(await comparison.locator('tbody tr').first().locator('td').nth(9).textContent(), 'Not recorded');
   assert.equal(await comparison.locator('.ap-spark').count(), 0);
   // Pin code-mode as baseline, then switch profiles to compare classic and unknown against it.
   await page.locator('.ap-baseline-hint').waitFor();
@@ -833,8 +863,8 @@ try {
   await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
   await selectProfileByName(/unknown/);
   await comparison.getByText('other-session', {exact: true}).waitFor();
-  assert.deepEqual((await comparison.locator('tbody tr').first().locator('td').allTextContents()).slice(1, 7),
-    ['Not recorded', 'other-session', ...Array(4).fill('Not recorded')]);
+  assert.deepEqual((await comparison.locator('tbody tr').first().locator('td').allTextContents()).slice(1, 8),
+    ['Not recorded', 'other-session', ...Array(5).fill('Not recorded')]);
   assert.equal(await page.locator('.ap-error').count(), 0);
   const actualStarts = await page.evaluate(async () => {
     const result = await window.app.trace.engine.query(`
@@ -883,7 +913,7 @@ try {
     await comparison.locator('.ap-model-name').filter({hasText: new RegExp(`^${modelLabel(label).split(',')[0]}$`)}).waitFor();
     const cells = await comparison.locator('tbody tr').first().locator('td').allTextContents();
     assert.equal((await comparison.locator('tbody tr').first().locator('.ap-model-name').allTextContents()).join(','), modelLabel(label));
-    assert.equal(cells.length, 9);
+    assert.equal(cells.length, 10);
   }
   assert.equal(await page.locator('.ap-error').count(), 0);
   await page.screenshot({path: 'artifacts/screenshots/agentprof-sessions.png'});

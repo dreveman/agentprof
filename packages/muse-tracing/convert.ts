@@ -166,7 +166,11 @@ export function convert(capture: Capture, native: NativeSession[]) {
             const value = integer(usage[key]); if (value !== undefined) attrs[key] = value;
           }
           if (attrs.cache_read_tokens === undefined && integer(usage.cached_tokens) !== undefined) attrs.cache_read_tokens = usage.cached_tokens;
-          if (attrs.input_tokens !== undefined) {attrs.context_tokens = attrs.input_tokens; attrs.context_source = 'reported-input';}
+          if (typeof attrs.input_tokens === 'number') {
+            attrs.prompt_tokens = attrs.input_tokens;
+            attrs.context_tokens = attrs.input_tokens;
+            attrs.context_source = 'reported-input';
+          }
         }
         if (duration === undefined) attrs.incomplete = true;
         const response = add(id, r.id, compaction ? 'Compaction responses' : 'Responses', 'response', begin, at, attrs);

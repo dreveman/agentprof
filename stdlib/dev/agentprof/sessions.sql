@@ -130,9 +130,11 @@ SELECT
   COUNT(m.first_ns) AS latency_samples,
   AVG(m.message_ns) / 1e6 AS duration_ms,
   SUM(m.input_tokens) AS input_tokens,
+  SUM(m.prompt_tokens) AS prompt_tokens,
   SUM(m.output_tokens) AS output_tokens,
   SUM(m.cache_read_tokens) AS cache_read_tokens,
   COUNT(m.input_tokens) AS input_samples,
+  COUNT(m.prompt_tokens) AS prompt_samples,
   COUNT(m.output_tokens) AS output_samples
 FROM dev_agentprof_messages AS m
 JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
@@ -493,6 +495,17 @@ WITH
     GROUP BY
       h.root_capture_id
   ),
+  message_tokens AS (
+    SELECT
+      p.root_capture_id AS capture_id,
+      SUM(m.prompt_tokens) AS prompt_tokens,
+      COUNT(m.prompt_tokens) AS prompt_samples,
+      SUM(m.cache_read_tokens) AS cache_read_tokens
+    FROM dev_agentprof_messages AS m
+    JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
+    GROUP BY
+      p.root_capture_id
+  ),
   model_intervals AS (
     SELECT
       h.root_capture_id AS capture_id,
@@ -563,6 +576,9 @@ WITH
   )
 SELECT
   t.*,
+  message_tokens.prompt_tokens,
+  COALESCE(message_tokens.prompt_samples, 0) AS prompt_samples,
+  message_tokens.cache_read_tokens,
   r.session,
   r.capture,
   r.recorded_id,
@@ -582,6 +598,7 @@ JOIN owner_runs AS r USING (capture_id)
 JOIN configuration AS c USING (capture_id)
 LEFT JOIN prompts AS p ON p.capture_id = t.capture_id AND p.prompt_number = 1
 LEFT JOIN token_rates USING (capture_id)
+LEFT JOIN message_tokens USING (capture_id)
 LEFT JOIN model_busy USING (capture_id)
 ORDER BY
   t.start_ts,
@@ -639,6 +656,16 @@ WITH
       output_tokens IS NOT NULL
       AND message_ns > 0
       AND NOT incomplete
+    GROUP BY
+      capture_id
+  ),
+  message_tokens AS (
+    SELECT
+      capture_id,
+      SUM(prompt_tokens) AS prompt_tokens,
+      COUNT(prompt_tokens) AS prompt_samples,
+      SUM(cache_read_tokens) AS cache_read_tokens
+    FROM dev_agentprof_messages
     GROUP BY
       capture_id
   ),
@@ -703,6 +730,9 @@ SELECT
   s.effort,
   s.session_labels,
   s.input_tokens,
+  message_tokens.prompt_tokens,
+  COALESCE(message_tokens.prompt_samples, 0) AS prompt_samples,
+  message_tokens.cache_read_tokens,
   s.output_tokens,
   s.peak_context,
   s.context_window_tokens,
@@ -721,6 +751,7 @@ LEFT JOIN configuration AS c USING (capture_id)
 LEFT JOIN roles AS r USING (capture_id)
 LEFT JOIN prompts AS p ON p.capture_id = s.capture_id AND p.prompt_number = 1
 LEFT JOIN token_rates USING (capture_id)
+LEFT JOIN message_tokens USING (capture_id)
 LEFT JOIN model_busy USING (capture_id)
 ORDER BY
   s.start_ts,

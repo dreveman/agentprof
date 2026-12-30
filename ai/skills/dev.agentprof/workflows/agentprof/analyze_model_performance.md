@@ -44,9 +44,12 @@ Do not collapse timing groups:
 - Muse native durations do not imply first-content timestamps.
 
 First content can include reasoning or tool-call data. It is not necessarily the
-first visible text token. Provider input/cache accounting also differs: preserve
-reported fields; do not assume a universal cache-hit denominator or sum cached
-input into input totals twice. Pricing requires a separately verified rate table.
+first visible text token. Provider raw `input_tokens` accounting differs across
+harnesses (Pi and Claude Code exclude cached tokens; Codex and Muse include them).
+Use `prompt_tokens` (and `prompt_tokens_basis` / `prompt_samples`) for total prompt
+size including cached tokens; unknown harness conventions remain NULL rather than
+guessing, and raw `input_tokens` is preserved alongside it. Pricing requires a
+separately verified rate table.
 
 ## 2. Inspect the slow responses and request phase
 
@@ -64,6 +67,8 @@ SELECT
   start_ts,
   duration_ms,
   first_content_ms,
+  prompt_tokens,
+  prompt_tokens_basis,
   input_tokens,
   output_tokens,
   cache_read_tokens,

@@ -1809,7 +1809,8 @@ function convert(capture, native) {
           }
           if (attrs.cache_read_tokens === undefined && integer(usage.cached_tokens) !== undefined)
             attrs.cache_read_tokens = usage.cached_tokens;
-          if (attrs.input_tokens !== undefined) {
+          if (typeof attrs.input_tokens === "number") {
+            attrs.prompt_tokens = attrs.input_tokens;
             attrs.context_tokens = attrs.input_tokens;
             attrs.context_source = "reported-input";
           }

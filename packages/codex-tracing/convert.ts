@@ -186,6 +186,7 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
       ['reasoning_token_count', 'reasoning_tokens']] as const) {
       const value = integer(log.attrs[source]); if (value !== undefined) attrs[target] = value;
     }
+    if (typeof attrs.input_tokens === 'number') attrs.prompt_tokens = attrs.input_tokens;
     const effort = log.attrs.model_reasoning_effort ?? (configuration ? configuration.effort : getSession(id).attrs.effort);
     if (effort !== undefined && effort !== '') attrs.effort = effort;
     const responseId = string(log.attrs.response_id ?? log.attrs['gen_ai.response.id'] ?? request?.attrs.response_id ?? request?.attrs['gen_ai.response.id']).trim();
@@ -227,6 +228,7 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
       ['cached_input_tokens', 'cache_read_tokens'], ['reasoning_output_tokens', 'reasoning_tokens']] as const) {
       const value = integer(sample.usage[source]); if (value !== undefined) attrs[target] = value;
     }
+    if (typeof attrs.input_tokens === 'number') attrs.prompt_tokens = attrs.input_tokens;
     if (sample.limit) attrs.context_window_tokens = sample.limit;
     if (attrs.input_tokens !== undefined) attrs.context_tokens = attrs.input_tokens;
     const response = add(id, `transcript:${sample.at}:${responses.length + compactionResponses.length}`,

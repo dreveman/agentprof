@@ -5,64 +5,112 @@
 
 INCLUDE PERFETTO MODULE dev.agentprof.captures;
 
+-- One normalized harness per capture; mixed harnesses stay unknown (NULL).
+CREATE PERFETTO TABLE _dev_agentprof_capture_harness AS
+SELECT
+  capture_id,
+  CASE
+    WHEN COUNT(DISTINCT LOWER(TRIM(harness))) = 1 THEN MIN(LOWER(TRIM(harness)))
+  END AS harness
+FROM dev_agentprof_configuration
+WHERE
+  harness IS NOT NULL
+  AND harness != 'Not recorded'
+  AND TRIM(harness) != ''
+GROUP BY
+  capture_id;
+
 -- Normalized assistant model response spans and token usage.
 CREATE PERFETTO TABLE dev_agentprof_messages AS
+WITH
+  usage AS (
+    SELECT
+      s.id,
+      COALESCE(
+        EXTRACT_ARG(s.arg_set_id, 'debug.input_tokens'),
+        EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_usage_input')
+      ) AS input_tokens,
+      COALESCE(
+        EXTRACT_ARG(s.arg_set_id, 'debug.output_tokens'),
+        EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_usage_output')
+      ) AS output_tokens,
+      COALESCE(
+        EXTRACT_ARG(s.arg_set_id, 'debug.cache_read_tokens'),
+        EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_usage_cacheRead')
+      ) AS cache_read_tokens,
+      COALESCE(
+        EXTRACT_ARG(s.arg_set_id, 'debug.cache_write_tokens'),
+        EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_usage_cacheWrite')
+      ) AS cache_write_tokens,
+      EXTRACT_ARG(s.arg_set_id, 'debug.prompt_tokens') AS recorded_prompt_tokens,
+      h.harness
+    FROM dev_agentprof_slices AS s
+    LEFT JOIN _dev_agentprof_capture_harness AS h USING (capture_id)
+    WHERE
+      s.kind = 'assistant-message'
+  )
 SELECT
-  *,
+  s.*,
   COALESCE(
-    EXTRACT_ARG(arg_set_id, 'debug.provider'),
-    EXTRACT_ARG(arg_set_id, 'debug.agentprof_llm_provider')
+    EXTRACT_ARG(s.arg_set_id, 'debug.provider'),
+    EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_llm_provider')
   ) AS provider,
   COALESCE(
-    EXTRACT_ARG(arg_set_id, 'debug.model'),
-    EXTRACT_ARG(arg_set_id, 'debug.agentprof_llm_model')
+    EXTRACT_ARG(s.arg_set_id, 'debug.model'),
+    EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_llm_model')
   ) AS model,
-  COALESCE(EXTRACT_ARG(arg_set_id, 'debug.timing'), 'recorded-span') AS timing,
+  COALESCE(EXTRACT_ARG(s.arg_set_id, 'debug.timing'), 'recorded-span') AS timing,
   CASE
-    WHEN dur > 0 THEN dur
+    WHEN s.dur > 0 THEN s.dur
     ELSE COALESCE(
-      EXTRACT_ARG(arg_set_id, 'debug.duration_ns'),
-      EXTRACT_ARG(arg_set_id, 'debug.agentprof_stream_duration_ns')
+      EXTRACT_ARG(s.arg_set_id, 'debug.duration_ns'),
+      EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_stream_duration_ns')
     )
   END AS message_ns,
   CASE
-    WHEN dur > 0 THEN ts
-    ELSE ts
+    WHEN s.dur > 0 THEN s.ts
+    ELSE s.ts
     - COALESCE(
-      EXTRACT_ARG(arg_set_id, 'debug.duration_ns'),
-      EXTRACT_ARG(arg_set_id, 'debug.agentprof_stream_duration_ns')
+      EXTRACT_ARG(s.arg_set_id, 'debug.duration_ns'),
+      EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_stream_duration_ns')
     )
   END AS message_start_ts,
   COALESCE(
-    EXTRACT_ARG(arg_set_id, 'debug.first_content_ns'),
-    EXTRACT_ARG(arg_set_id, 'debug.agentprof_stream_first_content_ns')
+    EXTRACT_ARG(s.arg_set_id, 'debug.first_content_ns'),
+    EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_stream_first_content_ns')
   ) AS first_ns,
+  u.input_tokens,
+  u.output_tokens,
+  u.cache_read_tokens,
+  u.cache_write_tokens,
+  CASE
+    WHEN u.recorded_prompt_tokens IS NOT NULL THEN u.recorded_prompt_tokens
+    WHEN u.input_tokens IS NULL THEN NULL
+    WHEN u.harness IN ('pi', 'claude', 'claude-code') THEN u.input_tokens
+      + COALESCE(u.cache_read_tokens, 0)
+      + COALESCE(u.cache_write_tokens, 0)
+    WHEN u.harness IN ('codex', 'codex-cli', 'muse', 'muse-code') THEN u.input_tokens
+    WHEN u.cache_read_tokens IS NOT NULL AND u.cache_read_tokens > u.input_tokens THEN u.input_tokens
+      + u.cache_read_tokens
+      + COALESCE(u.cache_write_tokens, 0)
+  END AS prompt_tokens,
+  CASE
+    WHEN u.recorded_prompt_tokens IS NOT NULL THEN 'recorded'
+    WHEN u.input_tokens IS NULL THEN NULL
+    WHEN u.harness IN ('pi', 'claude', 'claude-code') THEN 'harness_exclusive'
+    WHEN u.harness IN ('codex', 'codex-cli', 'muse', 'muse-code') THEN 'harness_inclusive'
+    WHEN u.cache_read_tokens IS NOT NULL AND u.cache_read_tokens > u.input_tokens THEN 'inferred_exclusive'
+  END AS prompt_tokens_basis,
   COALESCE(
-    EXTRACT_ARG(arg_set_id, 'debug.input_tokens'),
-    EXTRACT_ARG(arg_set_id, 'debug.agentprof_usage_input')
-  ) AS input_tokens,
-  COALESCE(
-    EXTRACT_ARG(arg_set_id, 'debug.output_tokens'),
-    EXTRACT_ARG(arg_set_id, 'debug.agentprof_usage_output')
-  ) AS output_tokens,
-  COALESCE(
-    EXTRACT_ARG(arg_set_id, 'debug.cache_read_tokens'),
-    EXTRACT_ARG(arg_set_id, 'debug.agentprof_usage_cacheRead')
-  ) AS cache_read_tokens,
-  COALESCE(
-    EXTRACT_ARG(arg_set_id, 'debug.cache_write_tokens'),
-    EXTRACT_ARG(arg_set_id, 'debug.agentprof_usage_cacheWrite')
-  ) AS cache_write_tokens,
-  COALESCE(
-    EXTRACT_ARG(arg_set_id, 'debug.stop_reason'),
-    EXTRACT_ARG(arg_set_id, 'debug.agentprof_llm_stopReason')
+    EXTRACT_ARG(s.arg_set_id, 'debug.stop_reason'),
+    EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_llm_stopReason')
   ) AS stop_reason,
-  EXTRACT_ARG(arg_set_id, 'debug.response_id') AS response_id,
-  EXTRACT_ARG(arg_set_id, 'debug.request_id') AS request_id,
-  EXTRACT_ARG(arg_set_id, 'debug.trace_id') AS trace_id
-FROM dev_agentprof_slices
-WHERE
-  kind = 'assistant-message';
+  EXTRACT_ARG(s.arg_set_id, 'debug.query_source') AS query_source,
+  EXTRACT_ARG(s.arg_set_id, 'debug.response_id') AS response_id,
+  EXTRACT_ARG(s.arg_set_id, 'debug.request_id') AS request_id,
+  EXTRACT_ARG(s.arg_set_id, 'debug.trace_id') AS trace_id
+FROM dev_agentprof_slices AS s
+JOIN usage AS u USING (id);
 
 -- Response latency in milliseconds with reported usage, one row per response.
 CREATE PERFETTO VIEW dev_agentprof_responses AS
@@ -79,7 +127,10 @@ SELECT
   output_tokens,
   cache_read_tokens,
   cache_write_tokens,
+  prompt_tokens,
+  prompt_tokens_basis,
   stop_reason,
+  query_source,
   message_start_ts AS start_ts,
   timing,
   incomplete
@@ -141,9 +192,11 @@ SELECT
   COUNT(first_ns) AS latency_samples,
   AVG(message_ns) / 1e6 AS duration_ms,
   SUM(input_tokens) AS input_tokens,
+  SUM(prompt_tokens) AS prompt_tokens,
   SUM(output_tokens) AS output_tokens,
   SUM(cache_read_tokens) AS cache_read_tokens,
   COUNT(input_tokens) AS input_samples,
+  COUNT(prompt_tokens) AS prompt_samples,
   COUNT(output_tokens) AS output_samples
 FROM dev_agentprof_messages
 GROUP BY
@@ -209,6 +262,8 @@ SELECT
   COUNT(CASE WHEN NOT r.incomplete AND r.first_ns >= 0 THEN 1 END) AS first_content_samples,
   SUM(r.input_tokens) AS reported_input_tokens,
   COUNT(r.input_tokens) AS input_samples,
+  SUM(r.prompt_tokens) AS reported_prompt_tokens,
+  COUNT(r.prompt_tokens) AS prompt_samples,
   SUM(r.output_tokens) AS reported_output_tokens,
   COUNT(r.output_tokens) AS output_samples,
   SUM(r.cache_read_tokens) AS reported_cache_read_tokens,
