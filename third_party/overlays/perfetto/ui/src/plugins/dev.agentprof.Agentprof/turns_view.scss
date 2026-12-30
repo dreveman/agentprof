@@ -10,15 +10,16 @@
   .ap-turn {
     border: 1px solid var(--pf-color-border);
     border-radius: 6px;
+    overflow: hidden;
     min-width: 0;
   }
   .ap-turn-summary {
     padding: 12px;
-    border-radius: inherit;
     min-width: 0;
   }
   .ap-turn-body {
-    padding: 0 12px 12px;
+    padding: 12px;
+    border-top: 1px solid var(--pf-color-border);
   }
   .ap-turn-header {
     display: flex;
@@ -110,8 +111,6 @@
     flex-direction: column;
     gap: 8px;
     margin-top: 0;
-    border-top: 1px solid var(--pf-color-border);
-    padding-top: 12px;
   }
   .ap-turn-system {
     padding: 6px 10px;
