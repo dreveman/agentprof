@@ -57,49 +57,108 @@ export function stepMode(mode: SqlValue | undefined) {
   return mode === 'EXTEND' ? 'Prefill (EXTEND)' : String(mode ?? 'Step');
 }
 
-function stageQueryUnit(stage: SqlValue | undefined): string {
-  return stage === 'EXTEND' || stage === 'MIXED' ? 'new' : 'query';
+interface StepTokenDetail {
+  readonly text: string;
+  readonly title?: string;
 }
 
-function formatTokenPair(
+function isPrefillStage(stage: SqlValue | undefined): boolean {
+  return stage === 'EXTEND' || stage === 'MIXED';
+}
+
+function countUnit(count: SqlValue, singular: string, plural: string): string {
+  return `${formatInt(count)} ${Number(count) === 1 ? singular : plural}`;
+}
+
+function formatSharedTokenSummary(
   stage: SqlValue | undefined,
   query: SqlValue | undefined,
   kv: SqlValue | undefined,
   priorKv?: SqlValue | undefined,
-  showPriorKv = false,
 ): string | undefined {
-  if (query === null || query === undefined) {
-    return kv === null || kv === undefined ? undefined : `${formatInt(kv)} KV`;
+  const prefill = isPrefillStage(stage);
+  const parts: string[] = [];
+  if (query !== null && query !== undefined) {
+    parts.push(prefill
+      ? countUnit(query, 'new token', 'new tokens')
+      : countUnit(query, 'query token', 'query tokens'));
   }
-  const unit = stageQueryUnit(stage);
-  const base = kv === null || kv === undefined
-    ? `${formatInt(query)} ${unit}`
-    : `${formatInt(query)} ${unit}, ${formatInt(kv)} KV`;
-  if (showPriorKv && priorKv !== null && priorKv !== undefined && Number(priorKv) > 0) {
-    return `${base} (${formatInt(priorKv)} prior KV)`;
+  if (prefill && priorKv !== null && priorKv !== undefined && Number(priorKv) > 0) {
+    parts.push(`${formatInt(priorKv)} prior KV`);
   }
-  return base;
+  if (kv !== null && kv !== undefined) {
+    parts.push(`${formatInt(kv)} total KV`);
+  }
+  return parts.length > 0 ? parts.join(', ') : undefined;
+}
+
+function formatSingleRequestTokens(
+  stage: SqlValue | undefined,
+  query: SqlValue | undefined,
+  kv: SqlValue | undefined,
+  priorKv?: SqlValue | undefined,
+): StepTokenDetail[] {
+  const prefill = isPrefillStage(stage);
+  const items: StepTokenDetail[] = [];
+  if (query !== null && query !== undefined) {
+    items.push(prefill
+      ? {
+        text: `New tokens ${formatInt(query)}`,
+        title: 'Tokens processed in this prefill/mixed step for this request',
+      }
+      : {
+        text: `Query tokens ${formatInt(query)}`,
+        title: 'Query tokens evaluated in this step for this request',
+      });
+  }
+  if (prefill && priorKv !== null && priorKv !== undefined && Number(priorKv) > 0) {
+    items.push({
+      text: `Prior KV ${formatInt(priorKv)}`,
+      title: 'KV tokens already present before this step (cached prefix and any earlier prefill chunks)',
+    });
+  }
+  if (kv !== null && kv !== undefined) {
+    items.push({
+      text: `Total KV ${formatInt(kv)}`,
+      title: 'Total KV context length attended to in this step (prior KV plus current step tokens)',
+    });
+  }
+  return items;
+}
+
+function stepTokenDetails(row: Row): StepTokenDetail[] {
+  const bs = row.batch_size !== null && row.batch_size !== undefined ? Number(row.batch_size) : undefined;
+  if (bs !== undefined && bs > 1) {
+    const reqTokens = formatSharedTokenSummary(row.stage, row.query_tokens, row.kv_tokens, row.prior_kv_tokens);
+    const batchTokens = formatSharedTokenSummary(row.stage, row.batch_query_tokens, row.batch_kv_tokens);
+    const parts: StepTokenDetail[] = [];
+    if (reqTokens !== undefined) {
+      parts.push({
+        text: `This request: ${reqTokens}`,
+        title: 'Tokens for this request in this step (total KV includes prior KV plus current step tokens)',
+      });
+    }
+    const batchLabel = `Batch of ${bs.toLocaleString('en-US')}`;
+    parts.push({
+      text: batchTokens !== undefined ? `${batchLabel}: ${batchTokens}` : batchLabel,
+      title: 'Combined tokens across all requests in this batch',
+    });
+    return parts;
+  }
+  const parts: StepTokenDetail[] = [{
+    text: bs !== undefined ? `Batch size ${bs.toLocaleString('en-US')}` : 'Batch size —',
+  }];
+  const reqItems = formatSingleRequestTokens(row.stage, row.query_tokens, row.kv_tokens, row.prior_kv_tokens);
+  if (reqItems.length > 0) {
+    parts.push(...reqItems);
+  } else {
+    parts.push(...formatSingleRequestTokens(row.stage, row.batch_query_tokens, row.batch_kv_tokens));
+  }
+  return parts;
 }
 
 export function formatStepTokens(row: Row): string[] {
-  const bs = row.batch_size !== null && row.batch_size !== undefined ? Number(row.batch_size) : undefined;
-  const confirmedCache = row.kv_cache_source === 'sglang_request' || row.kv_cache_source === 'response_usage';
-  const showPriorKv = !confirmedCache && (row.stage === 'EXTEND' || row.stage === 'MIXED');
-  const reqTokens = formatTokenPair(row.stage, row.query_tokens, row.kv_tokens, row.prior_kv_tokens, showPriorKv);
-  const batchTokens = formatTokenPair(row.stage, row.batch_query_tokens, row.batch_kv_tokens);
-  if (bs !== undefined && bs > 1) {
-    const parts: string[] = [];
-    if (reqTokens !== undefined) parts.push(`This request: ${reqTokens}`);
-    const batchLabel = `Batch of ${bs.toLocaleString('en-US')}`;
-    parts.push(batchTokens !== undefined ? `${batchLabel}: ${batchTokens}` : batchLabel);
-    return parts;
-  }
-  const parts: string[] = [];
-  if (bs !== undefined) parts.push(`Batch size ${bs.toLocaleString('en-US')}`);
-  else parts.push('Batch size —');
-  if (reqTokens !== undefined) parts.push(reqTokens);
-  else if (batchTokens !== undefined) parts.push(batchTokens);
-  return parts;
+  return stepTokenDetails(row).map(d => d.text);
 }
 
 function renderStageBar(segments: readonly StepStageSegment[], totalGpuNs: number): m.Children {
@@ -144,9 +203,9 @@ export function inferenceStep(row: Row, options: InferenceStepOptions) {
       ? stepStageSegments(evidenceRows)
       : {segments: [] as StepStageSegment[], totalGpuNs: stepGpuNs ?? 0};
   const gpuNs = stepGpuNs ?? (computed.totalGpuNs > 0 ? computed.totalGpuNs : undefined);
-  const details = [
-    ...formatStepTokens(row),
-    ...(row.step_id == null ? ['Step slice unavailable'] : []),
+  const details: StepTokenDetail[] = [
+    ...stepTokenDetails(row),
+    ...(row.step_id == null ? [{text: 'Step slice unavailable'}] : []),
   ];
   return m('.ap-inference-step', {key: `${row.forward_id}:${row.step_id}`},
     m('.ap-inference-summary', row.step_id == null ? {} : disclosureRow(open, toggle),
@@ -161,7 +220,7 @@ export function inferenceStep(row: Row, options: InferenceStepOptions) {
           title: 'Summed GPU kernel work for the whole batch in this step',
         }, `${(gpuNs / 1e6).toFixed(2)} ms batch GPU`),
       ),
-      m('.ap-response-inference', details.map(text => m('span', text))),
+      m('.ap-response-inference', details.map(item => m('span', {title: item.title}, item.text))),
       renderStageBar(computed.segments, computed.totalGpuNs),
     ),
     open && (evidenceRows !== undefined

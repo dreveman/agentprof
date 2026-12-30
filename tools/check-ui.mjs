@@ -1661,7 +1661,8 @@ try {
   await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 10);
   const firstInfStep = page.locator('.ap-engine-analysis .ap-inference-step').first();
-  await firstInfStep.getByText(/1,784 new, 1,784 KV/).waitFor();
+  await firstInfStep.getByText('New tokens 1,784', {exact: true}).waitFor();
+  await firstInfStep.getByText('Total KV 1,784', {exact: true}).waitFor();
   await firstInfStep.getByText(/ms batch GPU/).waitFor();
   await firstInfStep.locator('.ap-step-stages-bar').waitFor();
   await page.locator('.ap-engine-analysis').getByText('1–10 of 15').waitFor();
@@ -1700,7 +1701,8 @@ try {
   await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 3);
   await hybridTabs.getByText('Turns', {exact: true}).click();
-  // The turn and the response are still open, without a Matched by box and with stage bars on step rows.
+  // The turn and the response are still open, framed inside .ap-turn-response--open, without a Matched by box and with stage bars on step rows.
+  await page.locator('.ap-turn-response--open > .ap-turn-response-body').first().waitFor();
   await page.locator('.ap-inference-metric').filter({hasText: 'Server prompt tokens'}).waitFor();
   assert.equal(await page.locator('.ap-inference-metric').filter({hasText: 'Matched by'}).count(), 0);
   assert.equal(await page.locator('.ap-inference-step').count(), 3);

@@ -64,8 +64,8 @@ export function compareExecutionOrder(
   dir = 1,
 ): number {
   if (pinUnattributed) {
-    const au = a.key === 'Unattributed';
-    const bu = b.key === 'Unattributed';
+    const au = a.key === 'Unattributed' || a.key === '';
+    const bu = b.key === 'Unattributed' || b.key === '';
     if (au !== bu) return au ? 1 : -1;
   }
   if (a.first !== undefined && b.first !== undefined) {
@@ -218,7 +218,11 @@ const gaps = new Map([
 function nameFor(column: string, key: string) {
   if (column === 'stage') return stageName(key);
   if (column === 'gap') return gaps.get(key) ?? 'Unknown reason';
-  return key || 'No operation label';
+  return key || 'Unattributed';
+}
+
+function isUnattributedKey(column: string, key: string): boolean {
+  return (column === 'stage' && key === 'Unattributed') || (column === 'op' && key === '');
 }
 
 type StageSortKey = 'name' | 'first' | 'share' | 'work' | 'cpu' | 'kernels';
@@ -249,13 +253,13 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
     const measure = graph ? 'kernels' : 'gpu_ns';
     const orderColumn = column === 'stage' || column === 'op';
     const orderField = graph ? 'idx' : 'ts';
-    const pinUnattributed = column === 'stage';
+    const pinUnattributed = orderColumn;
     const defaultSort: StageSort = orderColumn ? {column: 'first', direction: 'asc'} : {column: 'work', direction: 'desc'};
     const sortState = state.part(tableKey).value('sort', isStageSort, defaultSort);
     const activeSort = sortState.get();
     const total = sum(rows, measure) ?? 0n;
     const rawGroups = Array.from(group(rows, column), ([key, items]) => {
-      const isUnattributed = pinUnattributed && key === 'Unattributed';
+      const isUnattributed = isUnattributedKey(column, key);
       return {
         key,
         name: nameFor(column, key),
@@ -343,8 +347,8 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
           const toggle = () => expanded.toggle(id);
           const firstCell = first === undefined
             ? m('td.ap-muted', {
-              title: pinUnattributed && key === 'Unattributed'
-                ? 'Unattributed work may occur at multiple points in the step'
+              title: isUnattributedKey(column, key)
+                ? 'Unattributed work may occur at multiple points in this scope'
                 : undefined,
             }, '—')
             : m('td', graph ? `#${first.toString()}` : (origin !== undefined ? formatOffset(first - origin) : '—'));
