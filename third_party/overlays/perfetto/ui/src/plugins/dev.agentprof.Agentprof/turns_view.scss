@@ -202,16 +202,74 @@
     max-height: 480px;
     overflow: auto;
   }
-  .ap-response-actions,
+  .ap-response-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
   .ap-inference-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 6px;
+    border-radius: 4px;
+    min-width: 0;
+  }
+  .ap-inference-step-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    min-width: 0;
+  }
+  .ap-inference-step-gpu {
+    color: var(--pf-color-text-muted);
+    font-size: var(--pf-font-size-s);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .ap-inference-pager {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 4px 12px;
+    margin-top: 6px;
   }
-  .ap-response-actions {gap: 4px;}
-  .ap-turn-event[data-row-action] > .ap-turn-event-label,
-  .ap-inference-step > .ap-inference-summary[data-row-action] {
+  .ap-step-stages-bar {
+    height: 8px;
+    display: flex;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--pf-color-background-secondary);
+    margin-top: 2px;
+  }
+  .ap-step-stages-segment {
+    height: 100%;
+    min-width: 2px;
+  }
+  .ap-step-stages-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    color: var(--pf-color-text-muted);
+    font-size: var(--pf-font-size-s);
+    font-variant-numeric: tabular-nums;
+    > span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    i {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex: none;
+    }
+  }
+  .ap-turn-event[data-row-action] > .ap-turn-event-label {
     padding-inline-start: 6px;
   }
   .ap-response-engine {
@@ -230,10 +288,9 @@
     padding: 6px 0;
     border-top: 1px solid var(--pf-color-border);
   }
-  .ap-inference-step > .ap-inference-summary > button:first-child {
+  .ap-inference-step .ap-inference-step-header .ap-turn-event-link {
     color: var(--ap-turn-model);
     font-weight: 600;
-    padding-left: 0;
   }
   .ap-turn-event-label {
     min-width: 0;
@@ -262,12 +319,6 @@
     display: block;
     color: var(--pf-color-text-muted);
     font-size: var(--pf-font-size-s);
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .ap-turn-reply-excerpt {
-    margin-top: 2px;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;

@@ -299,20 +299,38 @@ GROUP BY
 -- GPU durations are summed work (streams may overlap), never elapsed time.
 -- CPU self time covers explicit annotations only, not gaps between them.
 CREATE PERFETTO VIEW dev_agentprof_stage_work AS
-SELECT step_id, stage, op, layer_id, cpu_self_ns, NULL AS gpu_ns, 0 AS kernels
+SELECT
+  step_id,
+  stage,
+  op,
+  layer_id,
+  ts,
+  cpu_self_ns,
+  NULL AS gpu_ns,
+  0 AS kernels
 FROM dev_agentprof_stage_scopes
 WHERE
   step_id IS NOT NULL
 UNION ALL
-SELECT step_id, stage, op, layer_id, NULL, CASE WHEN dur >= 0 THEN dur END, 1
+SELECT
+  step_id,
+  stage,
+  op,
+  layer_id,
+  ts,
+  NULL,
+  CASE WHEN dur >= 0 THEN dur END,
+  1
 FROM dev_agentprof_stage_kernels
 UNION ALL
-SELECT step_id, NULL, NULL, NULL, NULL, NULL, 0 FROM dev_agentprof_stage_steps;
+SELECT step_id, NULL, NULL, NULL, NULL, NULL, NULL, 0
+FROM dev_agentprof_stage_steps;
 
 CREATE PERFETTO VIEW dev_agentprof_step_stages AS
 SELECT
   step_id,
   coalesce(stage, 'Unattributed') AS stage,
+  min(ts) AS first_ts,
   sum(cpu_self_ns) AS cpu_annotation_ns,
   sum(kernels) AS kernel_count,
   sum(gpu_ns) AS summed_gpu_ns
@@ -339,7 +357,7 @@ SELECT
   NULL AS kernel_id,
   NULL AS launch_id,
   NULL AS kernel_name,
-  NULL AS ts,
+  min(ts) AS ts,
   name = 'sglang.graph_replay' AS replay,
   CASE
     WHEN name = 'sglang.graph_replay' THEN 'unresolved_graph_node'

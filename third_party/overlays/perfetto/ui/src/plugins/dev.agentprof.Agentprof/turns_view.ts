@@ -143,7 +143,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       const reply = typeof event.response_text === "string" ? event.response_text.trim() : "";
       const expandable = inference || (model && reply.length > 0);
       const steps = number(event.inference_steps);
-      const badge = `SGLang · ${steps} ${steps === 1 ? "step" : "steps"}`;
+      const badge = `SGLang · ${steps} ${steps === 1 ? "step" : "steps"} captured`;
       const hardware = inference ? spanAcceleratorPresentation({
         acceleratorLabels: JSON.parse(text(event.inference_devices) || "[]"),
       }) : undefined;
@@ -250,14 +250,11 @@ export class TurnsView implements m.ClassComponent<Attrs> {
                   `Server: ${event.inference_prompt_tokens == null ? "—" : number(event.inference_prompt_tokens).toLocaleString()} in / ` +
                   `${event.inference_completion_tokens == null ? "—" : number(event.inference_completion_tokens).toLocaleString()} out`,
                 ),
+              reply && !inference && m("span", {title: "Expand to read recorded reply"}, "Reply recorded"),
             ) : description && m(
               "span.ap-turn-description",
               {title: description},
               description.replace(/\s+/g, " ").slice(0, 240),
-            ),
-            reply && !open && m(
-              "span.ap-turn-reply-excerpt",
-              reply.replace(/\s+/g, " ").slice(0, 240),
             ),
             number(event.is_error) !== 0 && m("span.ap-turn-badge", "Error"),
             text(event.child_session).length > 0 &&

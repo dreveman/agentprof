@@ -527,6 +527,13 @@ class SkillsSqlTest(unittest.TestCase):
             AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE stage = 'DECODE' AND prior_kv_tokens IS NULL) = 10
             AND (SELECT SUM(prior_kv_tokens) FROM dev_agentprof_profile_step_totals WHERE stage = 'EXTEND') = 13780
             AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE batch_reqs = 1 AND batch_query_tokens = query_tokens AND batch_kv_tokens = kv_tokens) = 15
+            AND (
+              SELECT group_concat(component, ',') FROM (
+                SELECT component FROM dev_agentprof_profile_steps
+                WHERE forward_id = 1817 AND component != 'Unattributed'
+                ORDER BY first_ts
+              )
+            ) = 'embedding,attention,dense_ffn,lm_head'
           THEN 'SGLANG_OK' ELSE 'FAILED' END AS result;
         """, ROOT / "examples/glimmer/glimmer-all-traces.tar")
         self.assertIn("SGLANG_OK", out, out)
@@ -871,7 +878,7 @@ class SqlViewSemanticsTest(unittest.TestCase):
               CREATE TABLE _dev_agentprof_profile_captures(capture_id INTEGER, root_capture_id INTEGER);
               CREATE TABLE _org_pytorch_cpu_slices(id INTEGER, span_id INTEGER, ts INTEGER);
               CREATE TABLE org_pytorch_span_stats(span_id INTEGER, device_work INTEGER);
-              CREATE TABLE dev_agentprof_step_stages(step_id INTEGER, stage TEXT, summed_gpu_ns INTEGER);
+              CREATE TABLE dev_agentprof_step_stages(step_id INTEGER, stage TEXT, summed_gpu_ns INTEGER, first_ts INTEGER);
               CREATE TABLE dev_agentprof_stage_steps(step_id INTEGER, dur INTEGER);
               INSERT INTO thread_track VALUES (1, 1, 10);
               INSERT INTO org_pytorch_span_stats VALUES (1, 1000);
@@ -888,7 +895,7 @@ class SqlViewSemanticsTest(unittest.TestCase):
                 db.execute("INSERT INTO slice VALUES (?, 1, ?, 1000, 'sglang.step', 'user_annotation', ?)", (fid, i * 1000, fid))
                 db.execute("INSERT INTO _org_pytorch_cpu_slices VALUES (?, 1, ?)", (fid, i * 1000))
                 db.execute("INSERT INTO dev_agentprof_stage_steps VALUES (?, 1000)", (fid,))
-                db.execute("INSERT INTO dev_agentprof_step_stages VALUES (?, 'attention', 500)", (fid,))
+                db.execute("INSERT INTO dev_agentprof_step_stages VALUES (?, 'attention', 500, ?)", (fid, i * 1000))
             db.executescript(sql)
             db.row_factory = sqlite3.Row
 

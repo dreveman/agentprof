@@ -7,7 +7,7 @@ import {Button, ButtonVariant} from '../../widgets/button';
 import {Card} from '../../widgets/card';
 import {inferenceStep, pageOffset, stepMode} from './inference_view';
 import {SelectMenu} from './select_menu';
-import {stageName} from './stage_table';
+import {compareExecutionOrder, stageName, toBigInt, type StepStageSegment} from './stage_table';
 import {inferenceWindowQuery, INFERENCE_PAGE_SIZE} from './overview_queries';
 
 type Row = Record<string, SqlValue>;
@@ -26,9 +26,10 @@ export function inferenceWork(rows: readonly Row[], messageId?: number) {
   const messages = new Set<number>();
   const selected = new Map<number, Row>();
   const phases = new Map<string, Set<number>>();
-  const work = new Map<string, Map<string, number>>();
+  const rawWork = new Map<string, {key: string; firstTs?: bigint; totalNs: number; byPhase: Map<string, number>}>();
   const totals = new Map<string, number>();
   const stepGpuNs = new Map<number, number>();
+  const stepStageMap = new Map<number, Map<string, {gpuNs: number; firstTs?: bigint}>>();
   for (const row of rows) {
     const id = Number(row.step_id);
     const members = String(row.message_ids).split(',').map(Number);
@@ -40,14 +41,52 @@ export function inferenceWork(rows: readonly Row[], messageId?: number) {
     phases.get(phase)!.add(id);
     if (row.summed_gpu_ns == null) continue;
     const gpuNs = Number(row.summed_gpu_ns);
+    const rawStage = String(row.component ?? 'Unattributed');
+    const firstTs = rawStage === 'Unattributed' ? undefined : toBigInt(row.first_ts);
     stepGpuNs.set(id, (stepGpuNs.get(id) ?? 0) + gpuNs);
     totals.set(phase, (totals.get(phase) ?? 0) + gpuNs);
-    const name = stageName(String(row.component));
-    if (!work.has(name)) work.set(name, new Map());
-    const group = work.get(name)!;
-    group.set(phase, (group.get(phase) ?? 0) + gpuNs);
+    if (!stepStageMap.has(id)) stepStageMap.set(id, new Map());
+    const perStage = stepStageMap.get(id)!;
+    const stepEntry = perStage.get(rawStage) ?? {gpuNs: 0};
+    stepEntry.gpuNs += gpuNs;
+    if (firstTs !== undefined && (stepEntry.firstTs === undefined || firstTs < stepEntry.firstTs)) {
+      stepEntry.firstTs = firstTs;
+    }
+    perStage.set(rawStage, stepEntry);
+
+    const name = stageName(rawStage);
+    let entry = rawWork.get(name);
+    if (!entry) {
+      entry = {key: rawStage, totalNs: 0, byPhase: new Map()};
+      rawWork.set(name, entry);
+    }
+    entry.totalNs += gpuNs;
+    if (firstTs !== undefined && (entry.firstTs === undefined || firstTs < entry.firstTs)) {
+      entry.firstTs = firstTs;
+    }
+    entry.byPhase.set(phase, (entry.byPhase.get(phase) ?? 0) + gpuNs);
   }
-  return {messages, selected, phases, work, totals, stepGpuNs};
+  const work = new Map<string, Map<string, number>>(
+    [...rawWork.entries()]
+      .sort(([, a], [, b]) => compareExecutionOrder(
+        {key: a.key, first: a.firstTs, work: BigInt(Math.round(a.totalNs))},
+        {key: b.key, first: b.firstTs, work: BigInt(Math.round(b.totalNs))},
+        true,
+      ))
+      .map(([name, entry]) => [name, entry.byPhase]),
+  );
+  const stepStages = new Map<number, StepStageSegment[]>();
+  for (const [id, stages] of stepStageMap) {
+    stepStages.set(id, [...stages.entries()]
+      .filter(([, v]) => v.gpuNs > 0)
+      .map(([stage, v]) => ({stage, gpuNs: v.gpuNs, firstTs: v.firstTs}))
+      .sort((a, b) => compareExecutionOrder(
+        {key: a.stage, first: a.firstTs, work: BigInt(Math.round(a.gpuNs))},
+        {key: b.stage, first: b.firstTs, work: BigInt(Math.round(b.gpuNs))},
+        true,
+      )));
+  }
+  return {messages, selected, phases, work, totals, stepGpuNs, stepStages};
 }
 
 // Keep the window and request scopes distinct. A batched step can appear in
@@ -83,7 +122,7 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
       m(Button, {label: 'Retry', onclick: () => void this.load(attrs)}));
     if (!this.rows) return m('p.ap-muted', {role: 'status'}, 'Reading inference steps…');
     const {messageId, steps, selectSteps, host, read} = attrs;
-    const {messages, selected, phases, work, totals, stepGpuNs} = inferenceWork(this.rows, messageId);
+    const {messages, selected, phases, work, totals, stepGpuNs, stepStages} = inferenceWork(this.rows, messageId);
     const items = [...selected.values()];
     const title = steps ? 'Recorded inference steps' : 'How was GPU work distributed across inference stages?';
     const durationCell = (phase: string, ns?: number) => {
@@ -140,6 +179,7 @@ export class InferenceAnalysis implements m.ClassComponent<Attrs> {
           inferenceStep(row, {
             host, read, state: this.state, select: id => host.open({id}),
             stepGpuNs: stepGpuNs.get(Number(row.step_id)),
+            stages: stepStages.get(Number(row.step_id)),
           }))),
         steps && items.length > INFERENCE_PAGE_SIZE && m('.ap-inference-counts',
           m(Button, {label: 'Previous', disabled: !first, onclick: () => offset.set(first - INFERENCE_PAGE_SIZE)}),

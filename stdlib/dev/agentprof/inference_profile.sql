@@ -40,7 +40,7 @@ WITH
       batch_size,
       ts
   )
-SELECT s.*, b.stage AS component, b.summed_gpu_ns
+SELECT s.*, b.stage AS component, b.first_ts, b.summed_gpu_ns
 FROM steps AS s
 LEFT JOIN dev_agentprof_step_stages AS b USING (step_id);
 

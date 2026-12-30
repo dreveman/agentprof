@@ -142,10 +142,10 @@ export const messageSteps: Row[] = [{message_id: 501n, match_status: 'request_id
 export const windowSteps: Row[] = [
   {step_id: 600n, forward_id: 7n, stage: 'DECODE', batch_size: 1n, ts: T0, message_ids: '501', linked_requests: 1n,
     query_tokens: 1n, kv_tokens: 1201n, prior_kv_tokens: null, batch_reqs: 1n, batch_query_tokens: 1n, batch_kv_tokens: 1201n,
-    component: 'attention', summed_gpu_ns: 7_000_000n},
+    component: 'attention', first_ts: T0, summed_gpu_ns: 7_000_000n},
   {step_id: 600n, forward_id: 7n, stage: 'DECODE', batch_size: 1n, ts: T0, message_ids: '501', linked_requests: 1n,
     query_tokens: 1n, kv_tokens: 1201n, prior_kv_tokens: null, batch_reqs: 1n, batch_query_tokens: 1n, batch_kv_tokens: 1201n,
-    component: 'dense_ffn', summed_gpu_ns: 21_000_000n},
+    component: 'dense_ffn', first_ts: T0 + 10_000_000n, summed_gpu_ns: 21_000_000n},
 ];
 export const stageRows: Row[] = ['attention', 'dense_ffn'].map((stage, i) => ({
   step_id: 600n, stage, op: 'gemm_op', layer_id: 0n, gpu_ns: 7_000_000n * BigInt(i * 2 + 1), kernels: 1n, kernel_id: BigInt(700 + i),
