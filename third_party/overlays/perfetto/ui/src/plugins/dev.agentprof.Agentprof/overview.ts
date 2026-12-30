@@ -6,17 +6,20 @@ import PyTorchProfilerPlugin, {pendingProfilerSpanSteps, preloadProfilerSpan, Py
 import {spanAcceleratorPresentation} from '../org.pytorch.PyTorchProfiler/views';
 import {Tabs} from '../../widgets/tabs';
 import {Icon} from '../../widgets/icon';
-import {renderProfileLoadProgress, renderProfileLoadTimings, type ProfileLoadStep} from '../org.pytorch.PyTorchProfiler/profile_load_progress';
+import {formatStepDurationMs, renderProfileLoadProgress, renderProfileLoadTimings, type ProfileLoadStep} from '../org.pytorch.PyTorchProfiler/profile_load_progress';
 import {isIPhone} from '../../core/embedder/agentprof_open_trace';
-import {isFlag, isId, isOneOf, viewState} from '../../core/embedder/agentprof_view_state';
+import {isId, isOneOf, viewState} from '../../core/embedder/agentprof_view_state';
 import {
   closeSecondaryPane,
+  isLoadTimingsVisible,
   isOverviewCollapsed,
   isSplitSecondaryEnabled,
   isWideSplitViewport,
   navigate,
   overviewSubpage,
   saveLayout,
+  setLoadTimingsLabel,
+  setLoadTimingsVisible,
   setOverviewCollapsed,
   traceHost,
 } from './navigation';
@@ -111,7 +114,6 @@ function savedSelection(trace: Trace) {
     // The profiling window and the model response in the Inference tab.
     span: state.optional('span', isId),
     response: state.optional('response', isId),
-    timings: state.value('timings', isFlag, false),
   };
 }
 
@@ -209,9 +211,24 @@ export class Overview implements m.ClassComponent<Attrs> {
   onremove() {
     this.disposed = true;
     clearInterval(this.progressTimer);
+    setLoadTimingsVisible(false);
+    setLoadTimingsLabel(undefined);
     for (const entry of this.profileCaches.values()) entry.loader.dispose();
     this.profileCaches.clear();
     this.detailRows.clear();
+  }
+
+  private syncTimingsLabel() {
+    if (!this.loading && this.loadSteps.length > 0) {
+      setLoadTimingsLabel(
+        this.totalLoadMs !== undefined
+          ? `Query timings (${formatStepDurationMs(this.totalLoadMs)})`
+          : 'Query timings',
+      );
+    } else {
+      setLoadTimingsLabel(undefined);
+    }
+    this.trace?.raf?.scheduleFullRedraw?.();
   }
 
   private async readRows(sql: string): Promise<Row[]> {
@@ -247,8 +264,10 @@ export class Overview implements m.ClassComponent<Attrs> {
     if (prepared) {
       this.loadSteps = prepared.steps;
       this.totalLoadMs = prepared.totalMs;
+      this.syncTimingsLabel();
       return;
     }
+    this.syncTimingsLabel();
     const current = () => !this.disposed && generation === this.loadGeneration;
     const spans = this.linkedSpans.filter(item => item.root === profileId);
     const pending = (id: string, label: string, detail: string): ProfileLoadStep =>
@@ -355,6 +374,7 @@ export class Overview implements m.ClassComponent<Attrs> {
         this.totalLoadMs = performance.now() - this.loadStartedAt;
         this.preparedProfiles.set(profileId, {steps: this.loadSteps, totalMs: this.totalLoadMs});
         this.loading = false;
+        this.syncTimingsLabel();
         m.redraw();
       }
     }
@@ -831,7 +851,13 @@ export class Overview implements m.ClassComponent<Attrs> {
             m('strong', 'Set as baseline'),
             ', then select another profile.'),
         m('.ap-banner', m(Icon, {icon: 'smart_toy'}), `Recording ${trace.traceInfo.traceTitle || 'multiple traces'}`),
-        this.baselineBar()),
+        this.baselineBar(),
+        !this.loading && isLoadTimingsVisible() && this.loadSteps.length > 0 &&
+          renderProfileLoadTimings({
+            steps: this.loadSteps,
+            totalLoadMs: this.totalLoadMs,
+            className: 'ap-card ap-profile-load-timings',
+          })),
       this.loading ? this.renderLoadProgress() : [
       m(Tabs, {className: 'ap-tabs', activeTabKey: customTab?.key ?? this.tab,
         onTabChange: key => {
@@ -849,12 +875,6 @@ export class Overview implements m.ClassComponent<Attrs> {
       // Keep a single component mounted across profiler tabs so links between
       // functions, operators and kernels retain the selected span and focus.
       profilerActive && this.renderInference(trace, linked, inferenceSection),
-      this.loadSteps.length > 0 && m('details.ap-profile-load-timings', {
-        open: this.saved.timings.get(),
-        ontoggle: (event: Event) => this.saved.timings.set((event.target as HTMLDetailsElement).open),
-      },
-        m('summary', 'Profile load timings'),
-        renderProfileLoadTimings({steps: this.loadSteps, totalLoadMs: this.totalLoadMs, className: 'ap-card'})),
       ],
     ));
   }

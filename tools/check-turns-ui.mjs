@@ -141,8 +141,15 @@ export async function checkTurns(page) {
 }
 
 async function checkPreloadedTurns(page) {
+  assert.equal(await page.locator('.ap-profile-load-timings').count(), 0,
+    'Query timings are hidden until toggled from the More options menu');
+  await page.getByRole('button', {name: 'More options', exact: true}).click();
+  await page.locator('.pf-popup:not(.pf-popup--closing)').getByText(/^Query timings/).click();
   await page.locator('.ap-profile-load-timings').waitFor();
   assert.match(await page.locator('.ap-profile-load-timings').textContent(), /Agent turn timelines/);
+  await page.getByRole('button', {name: 'More options', exact: true}).click();
+  await page.locator('.pf-popup:not(.pf-popup--closing)').getByText(/^Query timings/).click();
+  await page.locator('.ap-profile-load-timings').waitFor({state: 'detached'});
   await page.evaluate(() => {
     const engine = window.app.trace.engine;
     const original = engine.query.bind(engine);

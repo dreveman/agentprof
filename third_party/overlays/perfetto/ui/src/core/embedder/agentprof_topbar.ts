@@ -15,11 +15,15 @@ import {
 import {inIOSApp, openTraceFiles} from './agentprof_open_trace';
 import {
   closeSecondaryPane as closeAgentprofSecondaryPane,
+  getLoadTimingsLabel as getAgentprofLoadTimingsLabel,
+  isLoadTimingsVisible as isAgentprofLoadTimingsVisible,
   isOverviewCollapsed as isAgentprofOverviewCollapsed,
   isSplitSecondaryEnabled,
   isWideSplitViewport,
   navigate as navigateAgentprof,
   navigateHome,
+  setLoadTimingsLabel as setAgentprofLoadTimingsLabel,
+  setLoadTimingsVisible as setAgentprofLoadTimingsVisible,
   setOverviewCollapsed as setAgentprofOverviewCollapsed,
 } from '../../plugins/dev.agentprof.Agentprof/navigation';
 import {
@@ -53,6 +57,9 @@ interface ActiveOverviewController {
   readonly setCollapsed: (collapsed: boolean) => void;
   readonly closeSecondaryPane: (trace: NonNullable<App['trace']>) => void;
   readonly navigate: (trace: NonNullable<App['trace']>, route: string) => void;
+  readonly getLoadTimingsLabel: () => string | undefined;
+  readonly isLoadTimingsVisible: () => boolean;
+  readonly setLoadTimingsVisible: (visible: boolean) => void;
 }
 
 const AGENTPROF_OVERVIEW: ActiveOverviewController = {
@@ -61,6 +68,9 @@ const AGENTPROF_OVERVIEW: ActiveOverviewController = {
   setCollapsed: setAgentprofOverviewCollapsed,
   closeSecondaryPane: closeAgentprofSecondaryPane,
   navigate: navigateAgentprof,
+  getLoadTimingsLabel: getAgentprofLoadTimingsLabel,
+  isLoadTimingsVisible: isAgentprofLoadTimingsVisible,
+  setLoadTimingsVisible: setAgentprofLoadTimingsVisible,
 };
 
 const PYTORCH_OVERVIEW: ActiveOverviewController = {
@@ -69,6 +79,9 @@ const PYTORCH_OVERVIEW: ActiveOverviewController = {
   setCollapsed: setPytorchOverviewCollapsed,
   closeSecondaryPane: closePytorchSecondaryPane,
   navigate: navigatePytorch,
+  getLoadTimingsLabel: getPytorchLoadTimingsLabel,
+  isLoadTimingsVisible: isPytorchLoadTimingsVisible,
+  setLoadTimingsVisible: setPytorchLoadTimingsVisible,
 };
 
 export function resolveActiveOverview(
@@ -309,6 +322,8 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
     };
     const closeRecording = () => {
       setAgentprofOverviewCollapsed(false);
+      setAgentprofLoadTimingsVisible(false);
+      setAgentprofLoadTimingsLabel(undefined);
       setPytorchOverviewCollapsed(false);
       setPytorchLoadTimingsVisible(false);
       setPytorchLoadTimingsLabel(undefined);
@@ -395,19 +410,18 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
               checked: !sidePanelOpen && page === '/info',
               run: () => go('/info'),
             },
-            ...(overview?.route === '/pytorch' &&
-            getPytorchLoadTimingsLabel() !== undefined
+            ...(overview && overview.getLoadTimingsLabel() !== undefined
               ? [
                   {
                     id: 'query-timings',
-                    label: getPytorchLoadTimingsLabel()!,
+                    label: overview.getLoadTimingsLabel()!,
                     icon: 'timer',
-                    checked: isPytorchLoadTimingsVisible(),
+                    checked: overview.isLoadTimingsVisible(),
                     run: () => {
-                      const next = !isPytorchLoadTimingsVisible();
-                      setPytorchLoadTimingsVisible(next);
-                      if (next && isPytorchOverviewCollapsed()) {
-                        setPytorchOverviewCollapsed(false);
+                      const next = !overview.isLoadTimingsVisible();
+                      overview.setLoadTimingsVisible(next);
+                      if (next && overview.isCollapsed()) {
+                        overview.setCollapsed(false);
                       }
                       app.raf.scheduleFullRedraw();
                     },

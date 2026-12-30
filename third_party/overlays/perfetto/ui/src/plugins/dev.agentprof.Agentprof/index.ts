@@ -7,6 +7,8 @@ import {
   exampleHref,
   markExample,
   restoreLayout,
+  setLoadTimingsLabel,
+  setLoadTimingsVisible,
   setOverviewCollapsed,
 } from './navigation';
 import {Overview} from './overview';
@@ -182,6 +184,8 @@ export default class implements PerfettoPlugin {
   }
 
   async onTraceLoad(trace: Trace): Promise<void> {
+    setLoadTimingsVisible(false);
+    setLoadTimingsLabel(undefined);
     // First, because what follows reads the saved state.
     saveViewsWithTrace(trace);
     registerUiStateCommands(trace);
