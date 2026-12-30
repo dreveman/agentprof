@@ -74,8 +74,12 @@ LIMIT 50;
 SELECT
   event_id,
   capture_id,
+  name,
   ts,
   incomplete,
+  trigger,
+  skipped,
+  success,
   duration_ms,
   before_tokens,
   after_tokens,
@@ -111,10 +115,61 @@ inference or preserved task quality. `dev_agentprof_skills` attributes recorded
 skill injections (`skill`, `source`, `estimated_tokens`) when emitted by the
 harness.
 
-## 3. Report
+## 3. Measure prompt cache reuse and lost tokens
+
+Query `dev_agentprof_context_cache` for per-response prompt cache reuse, lost
+reusable tokens, and likely causes (measured from provider-reported
+`prompt_tokens` and `cache_read_tokens`, separate from character-based context
+estimates):
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.context;
+SELECT
+  event_id,
+  capture_id,
+  ts,
+  model,
+  query_source,
+  prompt_tokens,
+  cache_read_tokens,
+  reusable_tokens,
+  lost_tokens,
+  new_tokens,
+  idle_gap_ms,
+  cache_loss_cause
+FROM dev_agentprof_context_cache
+ORDER BY ts, event_id
+LIMIT 200;
+```
+
+Focus on **`lost_tokens`** rather than raw cache hit rate: a low hit rate on a
+follow-up response often means large new content was added even when all
+reusable prefix tokens were reused. `reusable_tokens` is
+`MIN(prev_prompt_tokens, prompt_tokens)` within each
+`(capture_id, model, query_source)` sequence, and `lost_tokens` records the
+measured gap whenever `raw_cache_gap > 256` (normal tokenizer/wrapper jitter is
+up to ~127 tokens; gaps `<= 256` report `0`). `lost_tokens` is never zeroed out
+because the cause is known, and stays `NULL` on the first response, on a
+`model_change`, or when no cache read/write has been seen yet
+(`no_cache_seen`, such as SGLang without `--enable-cache-report`).
+
+Check `cache_loss_cause` before flagging a cache regression:
+- `compaction`: a completed context-replacing compaction finished between the
+  previous and current response (skipped, failed, and `precompute` compactions
+  are excluded).
+- `model_change`: first response of a new model within the same
+  `(capture_id, query_source)`.
+- `idle_gap`: `>= 5 minutes` elapsed since the previous response (omitted when
+  `trace_attribute.sglang_requests` metadata is present, since SGLang evicts by
+  memory pressure rather than TTL).
+- `no_cache_seen`: no prior cache read or write was observed for this sequence.
+- `unexplained`: `raw_cache_gap > 256` with none of the above causes.
+
+## 4. Report
 
 State peak pressure and the window definition, snapshot coverage/basis, largest
-supported growth/removal categories, and compaction trade-offs. For latency
+supported growth/removal categories, compaction trade-offs, and any material
+prompt cache loss (`lost_tokens` and `cache_loss_cause`). For latency
 correlation, inspect model-response IDs in the same capture; sparse snapshots do
 not establish the exact context submitted with every request. Follow shared
 report/privacy rules. Do not recover omitted content from harness journals.

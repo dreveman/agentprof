@@ -5,6 +5,8 @@
 
 INCLUDE PERFETTO MODULE dev.agentprof.captures;
 
+INCLUDE PERFETTO MODULE dev.agentprof.models;
+
 INCLUDE PERFETTO MODULE dev.agentprof.sessions;
 
 INCLUDE PERFETTO MODULE dev.agentprof.tools;
@@ -261,9 +263,21 @@ WITH
     SELECT
       s.id AS event_id,
       s.capture_id,
+      s.name,
       s.ts,
       s.dur,
       s.incomplete,
+      EXTRACT_ARG(s.arg_set_id, 'debug.trigger') AS trigger,
+      CASE
+        WHEN EXTRACT_ARG(s.arg_set_id, 'debug.skipped') IN (1, 'true', '1') THEN 1
+        WHEN EXTRACT_ARG(s.arg_set_id, 'debug.skipped') IN (0, 'false', '0') THEN 0
+      END AS skipped,
+      CASE
+        WHEN EXTRACT_ARG(s.arg_set_id, 'debug.success') IN (1, 'true', '1') THEN 1
+        WHEN EXTRACT_ARG(s.arg_set_id, 'debug.success') IN (0, 'false', '0') THEN 0
+        WHEN EXTRACT_ARG(s.arg_set_id, 'debug.status') = 'success' THEN 1
+        WHEN EXTRACT_ARG(s.arg_set_id, 'debug.status') IN ('aborted', 'failed') THEN 0
+      END AS success,
       CASE WHEN NOT s.incomplete AND s.dur >= 0 THEN s.dur / 1e6 END AS duration_ms,
       COALESCE(
         EXTRACT_ARG(s.arg_set_id, 'debug.pre_tokens'),
@@ -303,9 +317,13 @@ WITH
 SELECT
   event_id,
   capture_id,
+  name,
   ts,
   dur,
   incomplete,
+  trigger,
+  skipped,
+  success,
   duration_ms,
   before_tokens,
   after_tokens,
@@ -315,3 +333,223 @@ SELECT
   END AS reclaimed_tokens,
   summary_chars
 FROM base;
+
+-- Per-response prompt cache reuse, lost reusable tokens, and likely loss cause.
+-- Partitioned by (capture_id, model, query_source) over responses with both
+-- normalized prompt_tokens and cache_read_tokens.
+CREATE PERFETTO TABLE dev_agentprof_context_cache AS
+WITH
+  has_sglang AS (
+    SELECT
+      EXISTS (
+        SELECT 1
+        FROM metadata AS md
+        WHERE
+          md.name = 'trace_attribute.sglang_requests'
+      ) AS present
+  ),
+  effective_compactions AS (
+    SELECT s.capture_id, s.ts + s.dur AS end_ts
+    FROM dev_agentprof_slices AS s
+    WHERE
+      s.kind = 'compaction'
+      AND NOT s.incomplete
+      AND s.dur >= 0
+      AND COALESCE(s.name, '') != 'precompute'
+      AND COALESCE(EXTRACT_ARG(s.arg_set_id, 'debug.trigger'), '')
+      != 'precompute'
+      AND NOT COALESCE(
+        CASE
+          WHEN EXTRACT_ARG(s.arg_set_id, 'debug.skipped') IN (1, 'true', '1') THEN 1
+          WHEN EXTRACT_ARG(s.arg_set_id, 'debug.skipped') IN (0, 'false', '0') THEN 0
+        END,
+        0
+      )
+      AND COALESCE(
+        CASE
+          WHEN EXTRACT_ARG(s.arg_set_id, 'debug.success') IN (1, 'true', '1') THEN 1
+          WHEN EXTRACT_ARG(s.arg_set_id, 'debug.success') IN (0, 'false', '0') THEN 0
+          WHEN EXTRACT_ARG(s.arg_set_id, 'debug.status') = 'success' THEN 1
+          WHEN EXTRACT_ARG(s.arg_set_id, 'debug.status') IN (
+            'aborted',
+            'failed'
+          ) THEN 0
+        END,
+        1
+      )
+      != 0
+  ),
+  ordered AS (
+    SELECT
+      m.id AS event_id,
+      m.capture_id,
+      h.root_capture_id,
+      m.session,
+      COALESCE(m.message_start_ts, m.ts) AS start_ts,
+      m.ts + MAX(m.dur, 0) AS end_ts,
+      m.provider,
+      m.model,
+      m.query_source,
+      m.request_id,
+      m.prompt_tokens,
+      m.prompt_tokens_basis,
+      m.cache_read_tokens,
+      m.cache_write_tokens
+    FROM dev_agentprof_messages AS m
+    JOIN dev_agentprof_capture_hierarchy AS h USING (capture_id)
+    WHERE
+      m.prompt_tokens IS NOT NULL
+      AND m.cache_read_tokens IS NOT NULL
+  ),
+  windowed AS (
+    SELECT
+      o.*,
+      ROW_NUMBER() OVER (
+        PARTITION BY
+          o.capture_id
+        ORDER BY o.start_ts, o.event_id
+      ) AS capture_seq,
+      ROW_NUMBER() OVER (
+        PARTITION BY
+          o.capture_id,
+          COALESCE(o.model, ''),
+          COALESCE(o.query_source, '')
+        ORDER BY o.start_ts, o.event_id
+      ) AS part_seq,
+      MIN(o.model) OVER (
+        PARTITION BY
+          o.capture_id,
+          COALESCE(o.query_source, '')
+        ORDER BY o.start_ts, o.event_id
+        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+      ) AS prev_min_model,
+      MAX(o.model) OVER (
+        PARTITION BY
+          o.capture_id,
+          COALESCE(o.query_source, '')
+        ORDER BY o.start_ts, o.event_id
+        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+      ) AS prev_max_model,
+      LAG(o.prompt_tokens) OVER (
+        PARTITION BY
+          o.capture_id,
+          COALESCE(o.model, ''),
+          COALESCE(o.query_source, '')
+        ORDER BY o.start_ts, o.event_id
+      ) AS prev_prompt_tokens,
+      LAG(o.end_ts) OVER (
+        PARTITION BY
+          o.capture_id,
+          COALESCE(o.model, ''),
+          COALESCE(o.query_source, '')
+        ORDER BY o.start_ts, o.event_id
+      ) AS prev_end_ts,
+      COALESCE(
+        MAX(
+          COALESCE(o.cache_read_tokens, 0) + COALESCE(o.cache_write_tokens, 0)
+        ) OVER (
+          PARTITION BY
+            o.capture_id,
+            COALESCE(o.model, ''),
+            COALESCE(o.query_source, '')
+          ORDER BY o.start_ts, o.event_id
+          ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ),
+        0
+      )
+      > 0 AS prior_cache_seen
+    FROM ordered AS o
+  ),
+  computed AS (
+    SELECT
+      w.*,
+      w.prior_cache_seen
+      OR w.cache_read_tokens > 0 AS cache_active,
+      w.part_seq = 1
+      AND w.model IS NOT NULL
+      AND ((w.prev_min_model IS NOT NULL AND w.prev_min_model != w.model)
+      OR (w.prev_max_model IS NOT NULL AND w.prev_max_model != w.model)) AS is_model_change,
+      CASE
+        WHEN w.prev_prompt_tokens IS NOT NULL THEN MIN(
+          w.prev_prompt_tokens,
+          w.prompt_tokens
+        )
+      END AS reusable_tokens,
+      CASE
+        WHEN w.prev_end_ts IS NOT NULL THEN MAX(0, w.start_ts - w.prev_end_ts)
+        / 1e6
+      END AS idle_gap_ms,
+      EXISTS (
+        SELECT 1
+        FROM effective_compactions AS c
+        WHERE
+          c.capture_id = w.capture_id
+          AND w.prev_end_ts IS NOT NULL
+          AND c.end_ts >= w.prev_end_ts
+          AND c.end_ts <= w.start_ts
+      ) AS had_compaction
+    FROM windowed AS w
+  ),
+  gaps AS (
+    SELECT
+      c.*,
+      CASE
+        WHEN c.reusable_tokens IS NOT NULL
+        AND c.cache_active THEN MAX(0, c.reusable_tokens - c.cache_read_tokens)
+      END AS raw_cache_gap
+    FROM computed AS c
+  )
+SELECT
+  g.event_id,
+  g.capture_id,
+  g.root_capture_id,
+  g.session,
+  g.start_ts AS ts,
+  g.end_ts,
+  g.provider,
+  g.model,
+  g.query_source,
+  g.request_id,
+  g.prompt_tokens,
+  g.prompt_tokens_basis,
+  g.cache_read_tokens,
+  g.cache_write_tokens,
+  g.prev_prompt_tokens,
+  g.reusable_tokens,
+  g.raw_cache_gap,
+  CASE
+    WHEN g.raw_cache_gap IS NULL THEN NULL
+    WHEN g.raw_cache_gap > 256 THEN g.raw_cache_gap
+    ELSE 0
+  END AS lost_tokens,
+  MAX(
+    0,
+    g.prompt_tokens - g.cache_read_tokens
+    - COALESCE(
+      CASE
+        WHEN g.raw_cache_gap IS NULL THEN NULL
+        WHEN g.raw_cache_gap > 256 THEN g.raw_cache_gap
+        ELSE 0
+      END,
+      0
+    )
+  ) AS new_tokens,
+  g.idle_gap_ms,
+  g.prior_cache_seen,
+  CASE
+    WHEN g.capture_seq = 1 THEN NULL
+    WHEN g.is_model_change THEN 'model_change'
+    WHEN g.reusable_tokens IS NULL THEN NULL
+    WHEN NOT g.cache_active THEN 'no_cache_seen'
+    WHEN g.raw_cache_gap > 256
+    AND g.had_compaction THEN 'compaction'
+    WHEN g.raw_cache_gap > 256
+    AND g.idle_gap_ms >= 300000
+    AND NOT hs.present THEN 'idle_gap'
+    WHEN g.raw_cache_gap > 256 THEN 'unexplained'
+  END AS cache_loss_cause
+FROM gaps AS g
+CROSS JOIN has_sglang AS hs
+ORDER BY
+  g.start_ts,
+  g.event_id;

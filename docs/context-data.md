@@ -92,3 +92,24 @@ Only counts and identities are added by composition capture. Prompt and tool
 content use existing recording settings; composition does not copy another
 transcript or store system-prompt text. Older traces still show total context
 history, with category breakdown marked as not recorded.
+
+## Prompt cache reuse
+
+Prompt cache reuse is measured separately from character-based context estimates
+in `dev_agentprof_context_cache` (module `dev.agentprof.context`), built from
+provider-reported `prompt_tokens` and `cache_read_tokens` on assistant-message
+responses. Responses are ordered within each
+`(capture_id, model, query_source)` sequence so helper calls and model switches
+do not mask real cache losses.
+
+For each follow-up response, `reusable_tokens` is
+`MIN(prev_prompt_tokens, prompt_tokens)` and `raw_cache_gap` is
+`MAX(0, reusable_tokens - cache_read_tokens)`. Gaps up to 256 tokens are treated
+as normal formatting/wrapper jitter (`lost_tokens = 0`); larger gaps keep their
+measured token count in `lost_tokens` alongside `cache_loss_cause`
+(`model_change`, `no_cache_seen`, `compaction`, `idle_gap`, or `unexplained`).
+When no cache read or write has been seen yet in a sequence (for example, an
+SGLang server running without `--enable-cache-report`), `lost_tokens` stays
+`NULL` with `cache_loss_cause = 'no_cache_seen'` rather than reporting a false
+miss. Compaction attribution considers only completed, non-skipped, non-failed,
+non-`precompute` compactions (`dev_agentprof_compactions`).

@@ -51,7 +51,8 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
   - Per-profile versions, filtered by \`root_capture_id\`: \`dev_agentprof_profile_summary\`, \`dev_agentprof_profile_activity_summary\`, and \`dev_agentprof_profile_tool_concurrency_bins\` here, \`dev_agentprof_profile_models\` in dev.agentprof.sessions, \`dev_agentprof_profile_tools\` in dev.agentprof.tools
 - \`INCLUDE PERFETTO MODULE dev.agentprof.context;\`
   - \`dev_agentprof_context_latest\`, \`dev_agentprof_context_observations\`, \`dev_agentprof_context_history\`, \`dev_agentprof_context_summary\` (with \`baseline_tokens\` / \`baseline_categories\` for Turn-1 overhead), \`dev_agentprof_skills\` (per-skill token attribution) — estimated context composition (character-based estimates, not provider-measured prompt tokens)
-  - \`dev_agentprof_compactions\` — compaction events with before/after context estimates and \`reclaimed_tokens\`
+  - \`dev_agentprof_context_cache\` — per-response prompt cache reuse (\`prompt_tokens\`, \`cache_read_tokens\`, \`reusable_tokens\`, \`lost_tokens\`, \`new_tokens\`, \`idle_gap_ms\`, \`cache_loss_cause\`)
+  - \`dev_agentprof_compactions\` — compaction events with \`name\`, \`trigger\`, \`skipped\`, \`success\`, before/after context estimates, and \`reclaimed_tokens\`
 - \`INCLUDE PERFETTO MODULE dev.agentprof.captures;\`
   - \`dev_agentprof_captures\`, \`dev_agentprof_capture_runs\`, \`dev_agentprof_capture_health\` — capture identity, labels, configuration, and health counters (dropped events, lane overflows)
 - \`INCLUDE PERFETTO MODULE dev.agentprof.runtime;\`

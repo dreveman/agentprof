@@ -448,6 +448,52 @@ class SkillsSqlTest(unittest.TestCase):
                 """, ROOT / trace_rel)
                 self.assertIn("PROMPT_OK", out, out)
 
+    def test_context_cache_on_real_harness_recordings(self):
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.context;
+          SELECT CASE WHEN
+            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 9
+            AND (SELECT COALESCE(SUM(lost_tokens), 0) FROM dev_agentprof_context_cache) = 0
+            AND (SELECT COUNT(*) FROM dev_agentprof_context_cache WHERE cache_loss_cause IS NOT NULL) = 0
+          THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
+        """, ROOT / "examples/claude-coding/coding.pftrace")
+        self.assertIn("CACHE_OK", out, out)
+
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.context;
+          SELECT CASE WHEN
+            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 5
+            AND (SELECT COALESCE(SUM(lost_tokens), 0) FROM dev_agentprof_context_cache) = 0
+            AND (SELECT COUNT(*) FROM dev_agentprof_context_cache WHERE cache_loss_cause IS NOT NULL) = 0
+          THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
+        """, ROOT / "examples/glimmer/glimmer-all-traces.tar")
+        self.assertIn("CACHE_OK", out, out)
+
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.context;
+          SELECT CASE WHEN
+            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 8
+            AND (SELECT MAX(raw_cache_gap) FROM dev_agentprof_context_cache) = 127
+            AND (SELECT COALESCE(SUM(lost_tokens), 0) FROM dev_agentprof_context_cache) = 0
+            AND (SELECT COUNT(*) FROM dev_agentprof_context_cache WHERE cache_loss_cause IS NOT NULL) = 0
+          THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
+        """, ROOT / "examples/muse-coding/coding.pftrace")
+        self.assertIn("CACHE_OK", out, out)
+
+        out = self.query("""
+          INCLUDE PERFETTO MODULE dev.agentprof.context;
+          SELECT CASE WHEN
+            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 6
+            AND (SELECT COUNT(*) FROM dev_agentprof_context_cache
+                 WHERE cache_loss_cause = 'no_cache_seen' AND lost_tokens IS NULL) = 2
+            AND (SELECT COUNT(*) FROM dev_agentprof_context_cache
+                 WHERE cache_loss_cause IS NULL AND lost_tokens IS NULL) = 1
+            AND (SELECT COUNT(*) FROM dev_agentprof_context_cache
+                 WHERE cache_loss_cause IS NULL AND lost_tokens = 0) = 3
+          THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
+        """, ROOT / "examples/harness-comparison/pi-codemode.pftrace")
+        self.assertIn("CACHE_OK", out, out)
+
     def test_prompt_and_tool_payloads_are_not_materialized_on_base_tables(self):
         for directory in ("pi-opus-5", "claude-coding", "muse-coding"):
             source = ROOT / "examples" / directory
@@ -552,6 +598,159 @@ class SqlViewSemanticsTest(unittest.TestCase):
             self.assertEqual((13399, "harness_inclusive"), (by_id[6]["prompt_tokens"], by_id[6]["prompt_tokens_basis"]))
             m2 = dict(db.execute("SELECT * FROM dev_agentprof_models WHERE model = 'm2'").fetchone())
             self.assertEqual((960, 1, 2), (m2["prompt_tokens"], m2["prompt_samples"], m2["responses"]))
+
+    def test_context_cache_causes_and_edge_cases(self):
+        context_sql = (STDLIB_PKG_DIR / "context.sql").read_text()
+        body = "\n".join(
+            line for line in context_sql.splitlines()
+            if not line.strip().startswith("INCLUDE PERFETTO MODULE")
+        )
+        body = body.replace("CREATE PERFETTO TABLE", "CREATE TABLE")
+        body = body.replace("CREATE PERFETTO VIEW", "CREATE VIEW")
+        sec = 1_000_000_000
+
+        def run_case(messages, slices=(), arg_sets=None, has_sglang=False):
+            arg_sets = arg_sets or {}
+            with sqlite3.connect(":memory:") as db:
+                db.create_function("EXTRACT_ARG", 2, lambda arg_set_id, key: arg_sets.get(arg_set_id, {}).get(key))
+                db.executescript("""
+                  CREATE TABLE metadata(name TEXT, str_value TEXT, int_value INTEGER);
+                  CREATE TABLE args(arg_set_id INTEGER, key TEXT, int_value INTEGER, string_value TEXT);
+                  CREATE TABLE counter(track_id INTEGER, ts INTEGER, value DOUBLE);
+                  CREATE TABLE dev_agentprof_counter_tracks(id INTEGER, capture_id INTEGER, name TEXT);
+                  CREATE TABLE dev_agentprof_tool_calls(id INTEGER, capture_id INTEGER, call_id TEXT, name TEXT, ts INTEGER);
+                  CREATE TABLE dev_agentprof_capture_hierarchy(capture_id INTEGER, root_capture_id INTEGER);
+                  CREATE TABLE dev_agentprof_capture_runs(capture_id INTEGER, harness TEXT, session TEXT,
+                    peak_context INTEGER, context_window_tokens INTEGER, context_share DOUBLE,
+                    start_ts INTEGER, end_ts INTEGER);
+                  CREATE TABLE dev_agentprof_slices(id INTEGER, capture_id INTEGER, session TEXT, ts INTEGER,
+                    dur INTEGER, name TEXT, kind TEXT, incomplete INTEGER, arg_set_id INTEGER);
+                  CREATE TABLE dev_agentprof_messages(id INTEGER, capture_id INTEGER, session TEXT, ts INTEGER,
+                    dur INTEGER, message_start_ts INTEGER, provider TEXT, model TEXT, query_source TEXT,
+                    request_id TEXT, prompt_tokens INTEGER, prompt_tokens_basis TEXT,
+                    cache_read_tokens INTEGER, cache_write_tokens INTEGER);
+                """)
+                if has_sglang:
+                    db.execute("INSERT INTO metadata VALUES ('trace_attribute.sglang_requests', '{}', NULL)")
+                captures = sorted({m[1] for m in messages})
+                for cid in captures:
+                    db.execute("INSERT INTO dev_agentprof_capture_hierarchy VALUES (?, ?)", (cid, cid))
+                db.executemany(
+                    "INSERT INTO dev_agentprof_messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    messages,
+                )
+                db.executemany(
+                    "INSERT INTO dev_agentprof_slices VALUES (?,?,?,?,?,?,?,?,?)",
+                    slices,
+                )
+                db.executescript(body)
+                db.row_factory = sqlite3.Row
+                cache_rows = {r["event_id"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_context_cache")}
+                comp_rows = {r["event_id"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_compactions")}
+                return cache_rows, comp_rows
+
+        def msg(eid, cid, ts, dur, model, prompt, cache_read, cache_write=0, query_source=None):
+            return (eid, cid, f"s{cid}", ts, dur, ts, "p", model, query_source, None,
+                    prompt, "recorded" if prompt is not None else None, cache_read, cache_write)
+
+        # 1. Model switch A -> B -> A (same query_source), plus skipped usage-less response.
+        rows, _ = run_case([
+            msg(1, 1, 10 * sec, 1 * sec, "model-a", 10000, 0, 10000),
+            msg(2, 1, 12 * sec, 1 * sec, "model-a", None, None, None),  # skipped
+            msg(3, 1, 15 * sec, 1 * sec, "model-b", 12000, 0, 12000),
+            msg(4, 1, 20 * sec, 1 * sec, "model-b", 13000, 12000, 1000),
+            msg(5, 1, 25 * sec, 1 * sec, "model-a", 15000, 1000, 14000),
+        ])
+        self.assertNotIn(2, rows)
+        self.assertEqual((None, None), (rows[1]["lost_tokens"], rows[1]["cache_loss_cause"]))
+        self.assertEqual((None, "model_change"), (rows[3]["lost_tokens"], rows[3]["cache_loss_cause"]))
+        self.assertEqual((0, None), (rows[4]["lost_tokens"], rows[4]["cache_loss_cause"]))
+        self.assertEqual((9000, "unexplained"), (rows[5]["lost_tokens"], rows[5]["cache_loss_cause"]))
+
+        # 2. Session that never reports cache use, and first cached write (pi-codemode #22 style).
+        rows, _ = run_case([
+            msg(1, 1, 10 * sec, 1 * sec, "m", 2000, 0, 0),
+            msg(2, 1, 15 * sec, 1 * sec, "m", 3000, 0, 0),
+            msg(3, 1, 20 * sec, 1 * sec, "m", 4000, 0, 4000),  # own write must not count as prior cache
+            msg(4, 1, 25 * sec, 1 * sec, "m", 4500, 0, 0),     # now prior cache WAS seen -> real loss!
+        ])
+        self.assertEqual((None, None, 0), (rows[1]["lost_tokens"], rows[1]["cache_loss_cause"], rows[1]["prior_cache_seen"]))
+        self.assertEqual((None, "no_cache_seen", 0), (rows[2]["lost_tokens"], rows[2]["cache_loss_cause"], rows[2]["prior_cache_seen"]))
+        self.assertEqual((None, "no_cache_seen", 0), (rows[3]["lost_tokens"], rows[3]["cache_loss_cause"], rows[3]["prior_cache_seen"]))
+        self.assertEqual((4000, "unexplained", 1), (rows[4]["lost_tokens"], rows[4]["cache_loss_cause"], rows[4]["prior_cache_seen"]))
+
+        # 3. Helper model interleaved between two main responses (with separate query_source).
+        rows, _ = run_case([
+            msg(1, 1, 10 * sec, 1 * sec, "main-m", 22000, 0, 22000, query_source="repl_main_thread"),
+            msg(2, 1, 15 * sec, 1 * sec, "helper-m", 800, 0, 0, query_source="compact_helper"),
+            msg(3, 1, 20 * sec, 1 * sec, "main-m", 25000, 1300, 23700, query_source="repl_main_thread"),
+        ])
+        self.assertEqual((None, None), (rows[2]["lost_tokens"], rows[2]["cache_loss_cause"]))
+        self.assertEqual((20700, "unexplained"), (rows[3]["lost_tokens"], rows[3]["cache_loss_cause"]))
+        self.assertEqual(3000, rows[3]["new_tokens"])
+
+        # 4. Compactions: Pi (reason+tokens only), Claude skipped, precompute, failed, and incomplete.
+        comp_slices = [
+            # Pi compaction between #1 (end=11s) and #2 (start=20s): no skipped/success/trigger args.
+            (100, 1, "s1", 12 * sec, 2 * sec, "compact", "compaction", 0, 100),
+            # Skipped Claude compaction between #2 (end=21s) and #3 (start=30s).
+            (101, 1, "s1", 22 * sec, 1 * sec, "compact", "compaction", 0, 101),
+            # Precompute Claude compaction between #3 (end=31s) and #4 (start=40s).
+            (102, 1, "s1", 32 * sec, 1 * sec, "precompute", "compaction", 0, 102),
+            # Failed Pi compaction between #4 (end=41s) and #5 (start=50s).
+            (103, 1, "s1", 42 * sec, 1 * sec, "compact", "compaction", 0, 103),
+            # Incomplete compaction between #5 (end=51s) and #6 (start=60s).
+            (104, 1, "s1", 52 * sec, -1, "compact", "compaction", 1, 104),
+        ]
+        comp_args = {
+            100: {"debug.reason": "threshold", "debug.tokens_before": 30000, "debug.tokens_after": 6000},
+            101: {"debug.trigger": "auto", "debug.skipped": 1, "debug.success": 1},
+            102: {"debug.trigger": "precompute", "debug.success": 1},
+            103: {"debug.status": "failed"},
+            104: {"debug.trigger": "auto"},
+        }
+        rows, comps = run_case([
+            msg(1, 1, 10 * sec, 1 * sec, "m", 30000, 0, 30000),
+            msg(2, 1, 20 * sec, 1 * sec, "m", 6000, 1000, 5000),   # after Pi compaction: reusable=min(30000,6000)=6000, lost=5000
+            msg(3, 1, 30 * sec, 1 * sec, "m", 7000, 1000, 6000),   # after skipped compaction -> unexplained
+            msg(4, 1, 40 * sec, 1 * sec, "m", 8000, 1000, 7000),   # after precompute -> unexplained
+            msg(5, 1, 50 * sec, 1 * sec, "m", 9000, 1000, 8000),   # after failed compaction -> unexplained
+            msg(6, 1, 60 * sec, 1 * sec, "m", 10000, 1000, 9000),  # after incomplete compaction -> unexplained
+        ], slices=comp_slices, arg_sets=comp_args)
+        self.assertEqual((None, None, None), (comps[100]["trigger"], comps[100]["skipped"], comps[100]["success"]))
+        self.assertEqual((1, 1), (comps[101]["skipped"], comps[101]["success"]))
+        self.assertEqual(0, comps[103]["success"])
+        self.assertEqual((6000, 5000, "compaction"),
+                         (rows[2]["reusable_tokens"], rows[2]["lost_tokens"], rows[2]["cache_loss_cause"]))
+        self.assertEqual((5000, "unexplained"), (rows[3]["lost_tokens"], rows[3]["cache_loss_cause"]))
+        self.assertEqual((6000, "unexplained"), (rows[4]["lost_tokens"], rows[4]["cache_loss_cause"]))
+        self.assertEqual((7000, "unexplained"), (rows[5]["lost_tokens"], rows[5]["cache_loss_cause"]))
+        self.assertEqual((8000, "unexplained"), (rows[6]["lost_tokens"], rows[6]["cache_loss_cause"]))
+
+        # 5. Session that used cache (read-only, no cache_write) and then stopped caching; plus 256-token threshold.
+        rows, _ = run_case([
+            msg(1, 1, 10 * sec, 1 * sec, "m", 25712, 0, 0),
+            msg(2, 1, 15 * sec, 1 * sec, "m", 26103, 25585, 0),  # 127 gap -> lost=0
+            msg(3, 1, 20 * sec, 1 * sec, "m", 27000, 25847, 0),  # 256 gap -> lost=0
+            msg(4, 1, 25 * sec, 1 * sec, "m", 28000, 26743, 0),  # 257 gap -> lost=257
+            msg(5, 1, 30 * sec, 1 * sec, "m", 29000, 0, 0),      # stopped caching -> lost=28000
+        ])
+        self.assertEqual((127, 0, None), (rows[2]["raw_cache_gap"], rows[2]["lost_tokens"], rows[2]["cache_loss_cause"]))
+        self.assertEqual((256, 0, None), (rows[3]["raw_cache_gap"], rows[3]["lost_tokens"], rows[3]["cache_loss_cause"]))
+        self.assertEqual((257, 257, "unexplained"), (rows[4]["raw_cache_gap"], rows[4]["lost_tokens"], rows[4]["cache_loss_cause"]))
+        self.assertEqual((28000, "unexplained"), (rows[5]["lost_tokens"], rows[5]["cache_loss_cause"]))
+
+        # 6. Idle gap >= 5 min: 'idle_gap' normally, 'unexplained' when SGLang metadata is present.
+        idle_msgs = [
+            msg(1, 1, 10 * sec, 1 * sec, "m", 10000, 0, 10000),
+            msg(2, 1, 311 * sec, 1 * sec, "m", 12000, 0, 12000),  # 300s exact gap since end=11s
+        ]
+        rows_normal, _ = run_case(idle_msgs, has_sglang=False)
+        rows_sglang, _ = run_case(idle_msgs, has_sglang=True)
+        self.assertEqual((300000.0, 10000, "idle_gap"),
+                         (rows_normal[2]["idle_gap_ms"], rows_normal[2]["lost_tokens"], rows_normal[2]["cache_loss_cause"]))
+        self.assertEqual((300000.0, 10000, "unexplained"),
+                         (rows_sglang[2]["idle_gap_ms"], rows_sglang[2]["lost_tokens"], rows_sglang[2]["cache_loss_cause"]))
 
     def test_muse_child_role_metadata_is_preserved(self):
         sessions_sql = (STDLIB_PKG_DIR / "sessions.sql").read_text()
