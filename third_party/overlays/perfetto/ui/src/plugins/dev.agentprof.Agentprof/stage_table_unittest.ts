@@ -103,6 +103,8 @@ test('stages and operations default to execution order with Unattributed last, a
     // Unattributed prologue kernel runs before embedding, yet must stay pinned last in First seen order.
     {stage: 'Unattributed', gap: 'missing_stage_scope', gpu_ns: 50_000n, kernels: 1n, kernel_id: 1n, launch_id: 1n, kernel_name: 'k0', ts: 900_000n},
     {stage: 'embedding', op: 'vocab_embedding', gpu_ns: 18_000n, kernels: 1n, kernel_id: 2n, launch_id: 2n, kernel_name: 'k1', ts: 1_000_000n},
+    // Unlabelled operation inside attention starts before attn_prepare, yet must render as Unattributed last without First seen.
+    {stage: 'attention', op: null, gpu_ns: 40_000n, kernels: 1n, kernel_id: 7n, launch_id: 7n, kernel_name: 'k6', ts: 1_100_000n},
     {stage: 'attention', op: 'qkv_projection', gpu_ns: 8_000_000n, kernels: 1n, kernel_id: 3n, launch_id: 3n, kernel_name: 'k2', ts: 1_500_000n},
     {stage: 'attention', op: 'attn_prepare', gpu_ns: 700_000n, kernels: 1n, kernel_id: 4n, launch_id: 4n, kernel_name: 'k3', ts: 1_200_000n},
     {stage: 'dense_ffn', op: 'gate_up_proj', gpu_ns: 100_000_000n, kernels: 1n, kernel_id: 5n, launch_id: 5n, kernel_name: 'k4', ts: 6_000_000n},
@@ -111,7 +113,7 @@ test('stages and operations default to execution order with Unattributed last, a
   const {click, column} = mount(rows);
   const stageTable = '.ap-stage-section > .pf-pytorch-workload-table-wrap > table';
   expect(column('Stage', stageTable)).toEqual(['Embedding', 'Attention', 'Dense FFN', 'LM head', 'Unattributed']);
-  expect(column('First seen', stageTable)).toEqual(['+0.0 ms', '+200µs', '+5.00 ms', '+142.0 ms', '—']);
+  expect(column('First seen', stageTable)).toEqual(['+0.0 ms', '+100µs', '+5.00 ms', '+142.0 ms', '—']);
 
   // Click Summed GPU work to sort by time descending, then click First seen to return to execution order.
   click('Summed GPU work');
@@ -119,9 +121,9 @@ test('stages and operations default to execution order with Unattributed last, a
   click('First seen');
   expect(column('Stage', stageTable)).toEqual(['Embedding', 'Attention', 'Dense FFN', 'LM head', 'Unattributed']);
 
-  // Expanding Attention shows operations in execution order (attn_prepare before qkv_projection).
+  // Expanding Attention shows operations in execution order with Unattributed pinned last and no First seen time.
   click('Show details for Attention');
   const opTable = '.pf-pytorch-session-table--subagents';
-  expect(column('Operation', opTable)).toEqual(['attn_prepare', 'qkv_projection']);
-  expect(column('First seen', opTable)).toEqual(['+0.0 ms', '+300µs']);
+  expect(column('Operation', opTable)).toEqual(['attn_prepare', 'qkv_projection', 'Unattributed']);
+  expect(column('First seen', opTable)).toEqual(['+0.0 ms', '+300µs', '—']);
 });

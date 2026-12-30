@@ -205,105 +205,111 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       const end = nanoseconds(event.observed_end_ts) ?? start;
       const missing = number(event.incomplete) !== 0 || duration === undefined;
       const color = model ? "model" : tool ? "tool" : "other";
-      return m.fragment({key: responseId}, [
+      const eventRow = m(
+        ".ap-turn-event",
+        expandable ? {...disclosureRow(open, toggle), className: "ap-turn-event--inference"} : {},
         m(
-          ".ap-turn-event",
-          expandable ? {...disclosureRow(open, toggle), className: "ap-turn-event--inference"} : {},
-          m(
-            ".ap-turn-event-label",
-            {
-              className:
-                number(event.depth) > 0
-                  ? "ap-turn-event-label--nested"
-                  : undefined,
-            },
-            expandable ? m(".ap-response-actions",
-              disclosureToggle(open, inference ? `${label}, ${badge}` : label, toggle, {
-                label, className: "ap-turn-event-link",
-              }),
-              inference && m("span.ap-response-engine", {title: hardware?.hardwareText},
-                hardware?.icons, m("span", badge),
-              ),
-              m(Button, {
-                icon: eventLinkIcon(host),
-                compact: true,
-                "aria-label": eventLinkTitle(host, "model response"),
-                title: eventLinkTitle(host, "model response"),
-                variant: ButtonVariant.Minimal,
-                onclick: () => this.select(host, responseId),
-              }),
-            ) : m(Button, {
-              label,
-              className: "ap-turn-event-link",
+          ".ap-turn-event-label",
+          {
+            className:
+              number(event.depth) > 0
+                ? "ap-turn-event-label--nested"
+                : undefined,
+          },
+          expandable ? m(".ap-response-actions",
+            disclosureToggle(open, inference ? `${label}, ${badge}` : label, toggle, {
+              label, className: "ap-turn-event-link",
+            }),
+            inference && m("span.ap-response-engine", {title: hardware?.hardwareText},
+              hardware?.icons, m("span", badge),
+            ),
+            m(Button, {
+              icon: eventLinkIcon(host),
+              compact: true,
+              "aria-label": eventLinkTitle(host, "model response"),
+              title: eventLinkTitle(host, "model response"),
               variant: ButtonVariant.Minimal,
-              icon: model ? "smart_toy" : tool ? "build" : "timeline",
-              rightIcon: eventLinkIcon(host),
-              "aria-label": label,
-              title: eventLinkTitle(host, label),
               onclick: () => this.select(host, responseId),
             }),
-            expandable ? m(".ap-response-inference",
-              description && m("span", {title: "Reported by the agent harness"}, description),
-              captured && m("span", {title: "Captured inference steps"}, captured),
-              (event.inference_prompt_tokens != null || event.inference_completion_tokens != null) &&
-                m("span", {title: "Server-reported prompt and completion tokens"},
-                  `Server: ${event.inference_prompt_tokens == null ? "—" : number(event.inference_prompt_tokens).toLocaleString()} in / ` +
-                  `${event.inference_completion_tokens == null ? "—" : number(event.inference_completion_tokens).toLocaleString()} out`,
-                ),
-              reply && !inference && m("span", {title: "Expand to read recorded reply"}, "Reply recorded"),
-            ) : description && m(
-              "span.ap-turn-description",
-              {title: description},
-              description.replace(/\s+/g, " ").slice(0, 240),
-            ),
-            number(event.is_error) !== 0 && m("span.ap-turn-badge", "Error"),
-            text(event.child_session).length > 0 &&
-              m(
-                "span.ap-turn-description",
-                `Child session: ${text(event.child_session)}`,
+          ) : m(Button, {
+            label,
+            className: "ap-turn-event-link",
+            variant: ButtonVariant.Minimal,
+            icon: model ? "smart_toy" : tool ? "build" : "timeline",
+            rightIcon: eventLinkIcon(host),
+            "aria-label": label,
+            title: eventLinkTitle(host, label),
+            onclick: () => this.select(host, responseId),
+          }),
+          expandable ? m(".ap-response-inference",
+            description && m("span", {title: "Reported by the agent harness"}, description),
+            captured && m("span", {title: "Captured inference steps"}, captured),
+            (event.inference_prompt_tokens != null || event.inference_completion_tokens != null) &&
+              m("span", {title: "Server-reported prompt and completion tokens"},
+                `Server: ${event.inference_prompt_tokens == null ? "—" : number(event.inference_prompt_tokens).toLocaleString()} in / ` +
+                `${event.inference_completion_tokens == null ? "—" : number(event.inference_completion_tokens).toLocaleString()} out`,
               ),
-            event.child_prompt_id !== null &&
-              event.child_prompt_id !== undefined &&
-              m(Button, {
-                label: "Open child session",
-                variant: ButtonVariant.Minimal,
-                onclick: () => this.select(host, number(event.child_prompt_id)),
-              }),
+            reply && !inference && m("span", {title: "Expand to read recorded reply"}, "Reply recorded"),
+          ) : description && m(
+            "span.ap-turn-description",
+            {title: description},
+            description.replace(/\s+/g, " ").slice(0, 240),
           ),
-          clockAligned
-            ? this.bar(
-                start,
-                end,
-                origin,
-                limit,
-                color,
-                `${label}: ${missing ? "incomplete or unknown duration" : turnDuration(duration)}`,
-                missing,
-              )
-            : m("span.ap-muted", "Position unavailable"),
-          m(
-            "span.ap-turn-event-duration",
-            missing ? "Incomplete / unknown" : turnDuration(duration),
-          ),
+          number(event.is_error) !== 0 && m("span.ap-turn-badge", "Error"),
+          text(event.child_session).length > 0 &&
+            m(
+              "span.ap-turn-description",
+              `Child session: ${text(event.child_session)}`,
+            ),
+          event.child_prompt_id !== null &&
+            event.child_prompt_id !== undefined &&
+            m(Button, {
+              label: "Open child session",
+              variant: ButtonVariant.Minimal,
+              onclick: () => this.select(host, number(event.child_prompt_id)),
+            }),
         ),
-        open && reply && m(
+        clockAligned
+          ? this.bar(
+              start,
+              end,
+              origin,
+              limit,
+              color,
+              `${label}: ${missing ? "incomplete or unknown duration" : turnDuration(duration)}`,
+              missing,
+            )
+          : m("span.ap-muted", "Position unavailable"),
+        m(
+          "span.ap-turn-event-duration",
+          missing ? "Incomplete / unknown" : turnDuration(duration),
+        ),
+      );
+      if (!expandable) return m.fragment({key: responseId}, [eventRow]);
+      return m(".ap-turn-response", {
+        key: responseId,
+        className: open ? "ap-turn-response--open" : undefined,
+      },
+      eventRow,
+      open && m(".ap-turn-response-body",
+        reply && m(
           ".ap-turn-reply",
           m(".ap-label", "Reply"),
           m("p", reply),
           number(event.response_truncated) !== 0 &&
             m("span.ap-muted", "The recording kept only this start of the reply."),
         ),
-        open && inference && !read && m(
+        inference && !read && m(
           "p.ap-muted",
           "The steps of this response are not included in this report.",
         ),
-        open && inference && read && m(InferenceView, {
+        inference && read && m(InferenceView, {
           target: {messageId: responseId}, read, host, state: this.state.part(responseId),
           explore: event.inference_span_ids == null || !exploreInference ? undefined :
             () => exploreInference(Number(text(event.inference_span_ids).split(',')[0]), responseId),
           select: (sliceId: number) => this.select(host, sliceId),
         }),
-      ]);
+      ));
     });
     return m(
       ".ap-turn-details",
