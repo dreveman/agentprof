@@ -31,9 +31,10 @@ function mount(rows: Row[]) {
       const index = [...element.querySelectorAll('th')].findIndex(
         (th) => th.textContent === header,
       );
-      return [...element.querySelectorAll('tbody > tr')].map(
-        (row) => row.children[index]?.textContent,
-      );
+      return [...element.querySelectorAll('tbody > tr')].map((row) => {
+        const cell = row.children[index];
+        return cell?.textContent?.replace(/^(chevron_right|expand_more)/, '');
+      });
     },
   };
 }
@@ -95,4 +96,32 @@ test('graph nodes list their layer in capture order and show ten at first', () =
   plain.click('Show details for Attention');
   plain.click('Show details for radix_attention');
   expect(plain.root.textContent).not.toContain('Layer');
+});
+
+test('stages and operations default to execution order with Unattributed last, and re-sort by GPU work or First seen', () => {
+  const rows: Row[] = [
+    // Unattributed prologue kernel runs before embedding, yet must stay pinned last in First seen order.
+    {stage: 'Unattributed', gap: 'missing_stage_scope', gpu_ns: 50_000n, kernels: 1n, kernel_id: 1n, launch_id: 1n, kernel_name: 'k0', ts: 900_000n},
+    {stage: 'embedding', op: 'vocab_embedding', gpu_ns: 18_000n, kernels: 1n, kernel_id: 2n, launch_id: 2n, kernel_name: 'k1', ts: 1_000_000n},
+    {stage: 'attention', op: 'qkv_projection', gpu_ns: 8_000_000n, kernels: 1n, kernel_id: 3n, launch_id: 3n, kernel_name: 'k2', ts: 1_500_000n},
+    {stage: 'attention', op: 'attn_prepare', gpu_ns: 700_000n, kernels: 1n, kernel_id: 4n, launch_id: 4n, kernel_name: 'k3', ts: 1_200_000n},
+    {stage: 'dense_ffn', op: 'gate_up_proj', gpu_ns: 100_000_000n, kernels: 1n, kernel_id: 5n, launch_id: 5n, kernel_name: 'k4', ts: 6_000_000n},
+    {stage: 'lm_head', op: 'logits_processor', gpu_ns: 1_300_000n, kernels: 1n, kernel_id: 6n, launch_id: 6n, kernel_name: 'k5', ts: 143_000_000n},
+  ];
+  const {click, column} = mount(rows);
+  const stageTable = '.ap-stage-section > .pf-pytorch-workload-table-wrap > table';
+  expect(column('Stage', stageTable)).toEqual(['Embedding', 'Attention', 'Dense FFN', 'LM head', 'Unattributed']);
+  expect(column('First seen', stageTable)).toEqual(['+0.0 ms', '+200µs', '+5.00 ms', '+142.0 ms', '—']);
+
+  // Click Summed GPU work to sort by time descending, then click First seen to return to execution order.
+  click('Summed GPU work');
+  expect(column('Stage', stageTable)).toEqual(['Dense FFN', 'Attention', 'LM head', 'Unattributed', 'Embedding']);
+  click('First seen');
+  expect(column('Stage', stageTable)).toEqual(['Embedding', 'Attention', 'Dense FFN', 'LM head', 'Unattributed']);
+
+  // Expanding Attention shows operations in execution order (attn_prepare before qkv_projection).
+  click('Show details for Attention');
+  const opTable = '.pf-pytorch-session-table--subagents';
+  expect(column('Operation', opTable)).toEqual(['attn_prepare', 'qkv_projection']);
+  expect(column('First seen', opTable)).toEqual(['+0.0 ms', '+300µs']);
 });

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import m from 'mithril';
+import {Duration} from '../../base/time';
 import {disclosureRow, disclosureToggle} from '../../core/embedder/agentprof_disclosure';
-import {StageTable} from './stage_table';
-import {eventLinkIcon, type ViewHost} from '../../core/embedder/agentprof_view_host';
+import {
+  StageTable, stageColor, stageName, stepStageSegments, type StepStageSegment,
+} from './stage_table';
+import {eventLinkIcon, eventLinkTitle, type ViewHost} from '../../core/embedder/agentprof_view_host';
 import {isId, type ViewState} from '../../core/embedder/agentprof_view_state';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {Button, ButtonVariant} from '../../widgets/button';
@@ -34,11 +37,19 @@ function metric(label: string, value: SqlValue | undefined, formatNumber = false
     m('strong', formatNumber ? formatInt(value) : String(value ?? '—')));
 }
 
-function link(host: ViewHost, label: string, id: SqlValue | undefined, select: Attrs['select']) {
+function stepLink(host: ViewHost, id: SqlValue | undefined, select: Attrs['select']) {
   if (id === null || id === undefined) return undefined;
+  const title = eventLinkTitle(host, 'CPU step');
   return m(Button, {
-    label, 'aria-label': label, icon: eventLinkIcon(host), variant: ButtonVariant.Minimal,
-    onclick: () => select(Number(id)),
+    icon: eventLinkIcon(host),
+    compact: true,
+    'aria-label': title,
+    title,
+    variant: ButtonVariant.Minimal,
+    onclick: (e: MouseEvent) => {
+      e.stopPropagation();
+      select(Number(id));
+    },
   });
 }
 
@@ -91,25 +102,71 @@ export function formatStepTokens(row: Row): string[] {
   return parts;
 }
 
-export function inferenceStep(
-  row: Row,
-  {host, read, select, state, stepGpuNs}: Omit<Attrs, 'target'> & {stepGpuNs?: number},
-) {
+function renderStageBar(segments: readonly StepStageSegment[], totalGpuNs: number): m.Children {
+  if (segments.length === 0 || totalGpuNs <= 0) return undefined;
+  return [
+    m('.ap-step-stages-bar', {
+      role: 'img',
+      'aria-label': `Summed GPU work by stage: ${segments.map(s =>
+        `${stageName(s.stage)} ${Duration.humanise(BigInt(Math.round(s.gpuNs)))}`).join(', ')}`,
+    }, segments.map((seg) => {
+      const pct = seg.gpuNs / totalGpuNs * 100;
+      const pctLabel = pct > 0 && pct < 0.1 ? '<0.1%' : `${pct.toFixed(1)}%`;
+      const dur = Duration.humanise(BigInt(Math.round(seg.gpuNs)));
+      return m('span.ap-step-stages-segment', {
+        style: {width: `${pct}%`, background: stageColor(seg.stage)},
+        title: `${stageName(seg.stage)}: ${dur} (${pctLabel})`,
+      });
+    })),
+    m('.ap-step-stages-legend', segments.map((seg) => m('span',
+      m('i', {style: {background: stageColor(seg.stage)}}),
+      `${stageName(seg.stage)} ${Duration.humanise(BigInt(Math.round(seg.gpuNs)))}`,
+    ))),
+  ];
+}
+
+export interface InferenceStepOptions extends Omit<Attrs, 'target'> {
+  stepGpuNs?: number;
+  stages?: readonly StepStageSegment[];
+  evidenceRows?: Row[];
+}
+
+export function inferenceStep(row: Row, options: InferenceStepOptions) {
+  const {host, read, select, state, stepGpuNs, stages, evidenceRows} = options;
   const label = `${stepMode(row.stage)} #${row.forward_id}`;
   const id = Number(row.step_id);
   const steps = state.ids('open');
   const open = row.step_id != null && steps.has(id);
   const toggle = () => steps.toggle(id);
+  const computed = stages !== undefined
+    ? {segments: stages, totalGpuNs: stepGpuNs ?? stages.reduce((acc, s) => acc + s.gpuNs, 0)}
+    : evidenceRows !== undefined
+      ? stepStageSegments(evidenceRows)
+      : {segments: [] as StepStageSegment[], totalGpuNs: stepGpuNs ?? 0};
+  const gpuNs = stepGpuNs ?? (computed.totalGpuNs > 0 ? computed.totalGpuNs : undefined);
+  const details = [
+    ...formatStepTokens(row),
+    ...(row.step_id == null ? ['Step slice unavailable'] : []),
+  ];
   return m('.ap-inference-step', {key: `${row.forward_id}:${row.step_id}`},
     m('.ap-inference-summary', row.step_id == null ? {} : disclosureRow(open, toggle),
-      row.step_id == null ? m('strong', label) : disclosureToggle(open, label, toggle, {label}),
-      formatStepTokens(row).map(text => m('span', text)),
-      stepGpuNs !== undefined && stepGpuNs > 0 && m('span.ap-inference-step-gpu', {
-        title: 'Summed GPU kernel work for the whole batch in this step',
-      }, `${(stepGpuNs / 1e6).toFixed(2)} ms batch GPU`),
-      link(host, 'CPU step', row.step_id, select) ?? 'Step slice unavailable',
+      m('.ap-inference-step-header',
+        m('.ap-response-actions',
+          row.step_id == null
+            ? m('strong', label)
+            : disclosureToggle(open, label, toggle, {label, className: 'ap-turn-event-link'}),
+          stepLink(host, row.step_id, select),
+        ),
+        gpuNs !== undefined && gpuNs > 0 && m('span.ap-inference-step-gpu', {
+          title: 'Summed GPU kernel work for the whole batch in this step',
+        }, `${(gpuNs / 1e6).toFixed(2)} ms batch GPU`),
+      ),
+      m('.ap-response-inference', details.map(text => m('span', text))),
+      renderStageBar(computed.segments, computed.totalGpuNs),
     ),
-    open && m(InferenceView, {host, read, select, target: {stageStepId: id}, state: state.part(id)}),
+    open && (evidenceRows !== undefined
+      ? m('.ap-inference.ap-inference-body', m(StageTable, {rows: evidenceRows, host, state: state.part(id)}))
+      : m(InferenceView, {host, read, select, target: {stageStepId: id}, state: state.part(id)})),
   );
 }
 
@@ -117,9 +174,11 @@ export function inferenceStep(
 // and never let a failed inference query replace the turn's model/tool rows.
 export class InferenceView implements m.ClassComponent<Attrs> {
   private rows?: Row[];
+  private readonly stepEvidence = new Map<number, Row[]>();
   private failed = false;
   private loading = false;
   private disposed = false;
+  private loadSeq = 0;
 
   oninit({attrs}: m.CVnode<Attrs>) {
     void this.load(attrs, pageOffset(attrs.state).get());
@@ -133,6 +192,7 @@ export class InferenceView implements m.ClassComponent<Attrs> {
     const {read, target, state} = attrs;
     if (this.loading) return;
     this.loading = true;
+    const seq = ++this.loadSeq;
     pageOffset(state).set(offset);
     this.rows = undefined;
     this.failed = false;
@@ -145,11 +205,29 @@ export class InferenceView implements m.ClassComponent<Attrs> {
         this.loading = false;
         return this.load(attrs, 0);
       }
+      if ('messageId' in target) {
+        void this.loadVisibleStepEvidence(attrs, this.rows, seq);
+      }
     } catch {
       this.failed = true;
     }
     this.loading = false;
     if (!this.disposed) m.redraw();
+  }
+
+  private async loadVisibleStepEvidence(attrs: Attrs, rows: Row[], seq: number): Promise<void> {
+    const stepIds = [...new Set(
+      rows.filter(r => r.forward_id != null && r.step_id != null).map(r => Number(r.step_id)),
+    )];
+    if (stepIds.length === 0) return;
+    await Promise.allSettled(stepIds.map(async (stepId) => {
+      if (this.stepEvidence.has(stepId)) return;
+      const evidence = await attrs.read(inferenceStagesQuery(stepId));
+      if (!this.disposed && this.loadSeq === seq) {
+        this.stepEvidence.set(stepId, evidence);
+        m.redraw();
+      }
+    }));
   }
 
   private steps(rows: Row[], attrs: Attrs) {
@@ -171,10 +249,12 @@ export class InferenceView implements m.ClassComponent<Attrs> {
           `${formatInt(first.kv_cached_tokens)}${cacheSource ? ` (${cacheSource})` : ''}`,
         ),
         metric('Server completion tokens', first.completion_tokens, true),
-        metric('Matched by', first.match_status === 'request_id' ? 'Request ID' : 'Response ID'),
       ),
       m('p.ap-muted', 'Only captured steps are shown. Kernel work belongs to the whole batch, not exclusively to this request.'),
-      rows.filter(row => row.forward_id != null).map(row => inferenceStep(row, attrs)),
+      rows.filter(row => row.forward_id != null).map(row => inferenceStep(row, {
+        ...attrs,
+        evidenceRows: row.step_id != null ? this.stepEvidence.get(Number(row.step_id)) : undefined,
+      })),
       attrs.explore && m(Button, {
         label: 'Explore inference', rightIcon: 'arrow_forward', variant: ButtonVariant.Minimal,
         'aria-label': 'Explore inference for this response', onclick: attrs.explore,
@@ -191,7 +271,7 @@ export class InferenceView implements m.ClassComponent<Attrs> {
           : !this.rows ? m('span', {role: 'status'}, 'Reading inference data…')
           : 'messageId' in attrs.target ? this.steps(this.rows, attrs)
           : m(StageTable, {rows: this.rows, host: attrs.host, state: attrs.state}),
-        total > INFERENCE_PAGE_SIZE && m('.ap-inference-summary',
+        total > INFERENCE_PAGE_SIZE && m('.ap-inference-pager',
           m(Button, {label: 'Previous', disabled: offset === 0,
             onclick: () => void this.load(attrs, offset - INFERENCE_PAGE_SIZE)}),
           m('span', `${offset + 1}–${Math.min(total, offset + INFERENCE_PAGE_SIZE)} of ${total}`),

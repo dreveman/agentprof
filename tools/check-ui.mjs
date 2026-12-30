@@ -1660,8 +1660,10 @@ try {
   await page.waitForURL(/#!\/agentprof\/inference\/steps/);
   await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 10);
-  await page.locator('.ap-engine-analysis .ap-inference-step').first().getByText(/1,784 new, 1,784 KV/).waitFor();
-  await page.locator('.ap-engine-analysis .ap-inference-step').first().getByText(/ms batch GPU/).waitFor();
+  const firstInfStep = page.locator('.ap-engine-analysis .ap-inference-step').first();
+  await firstInfStep.getByText(/1,784 new, 1,784 KV/).waitFor();
+  await firstInfStep.getByText(/ms batch GPU/).waitFor();
+  await firstInfStep.locator('.ap-step-stages-bar').waitFor();
   await page.locator('.ap-engine-analysis').getByText('1–10 of 15').waitFor();
   await inferenceTabs.getByText('Functions', {exact: true}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/functions/);
@@ -1673,7 +1675,7 @@ try {
   await inferenceSummary.getByRole('button', {name: 'Explore SGLang inference in Turns'}).click();
   await page.waitForURL(/#!\/agentprof\/turns.*agentprof_example=glimmer/);
   await page.getByRole('button', {name: /^Expand turn /}).first().click();
-  const models = page.getByRole('button', {name: 'Model response, SGLang · 3 steps', exact: true});
+  const models = page.getByRole('button', {name: 'Model response, SGLang · 3 steps captured', exact: true});
   const model = models.first();
   await model.waitFor();
   assert.equal(await models.count(), 5);
@@ -1684,14 +1686,13 @@ try {
   await engineBadge.locator('[data-vendor="nvidia"] svg').waitFor();
   await inferencePreview.getByText('1 prefill · 2 decode', {exact: true}).waitFor();
   await inferencePreview.getByText('Server: 1,784 in / 221 out', {exact: true}).waitFor();
-  // The prompt and the model's replies are part of the recording.
+  // The prompt is visible; reply text stays hidden until the response row is expanded.
   await page.getByText(/^Fix lru\.py so test_lru\.py passes\./).waitFor();
-  assert.deepEqual((await page.locator('.ap-turn-reply-excerpt').allTextContents()).map(text => text.slice(0, 16)),
-    ['Fixing your LRU ', 'Found three bugs', 'Fixed `lru.py` ('], 'Responses that only call tools show no reply');
+  assert.equal(await page.locator('.ap-turn-reply').count(), 0, 'Replies stay hidden while response rows are collapsed');
   await checkDisclosure(responseRow);
-  await responseRow.getByText('SGLang · 3 steps', {exact: true}).click();
+  await responseRow.getByText('SGLang · 3 steps captured', {exact: true}).click();
   await page.locator('.ap-turn-reply').getByText(/diagnosing why the tests fail/).waitFor();
-  await page.getByRole('button', {name: 'Model response, SGLang · 3 steps', expanded: true}).waitFor();
+  await page.getByRole('button', {name: 'Model response, SGLang · 3 steps captured', expanded: true}).waitFor();
   await page.getByRole('button', {name: 'Explore inference for this response'}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/steps/);
   const responseFilter = page.locator('.ap-engine-analysis').getByRole('button', {name: 'Inference response', exact: true});
@@ -1699,11 +1700,12 @@ try {
   await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 3);
   await hybridTabs.getByText('Turns', {exact: true}).click();
-  // The turn and the response are still open.
-  await page.locator('.ap-inference-metric').filter({hasText: 'Matched by'}).getByText('Request ID', {exact: true}).waitFor();
+  // The turn and the response are still open, without a Matched by box and with stage bars on step rows.
+  await page.locator('.ap-inference-metric').filter({hasText: 'Server prompt tokens'}).waitFor();
+  assert.equal(await page.locator('.ap-inference-metric').filter({hasText: 'Matched by'}).count(), 0);
   assert.equal(await page.locator('.ap-inference-step').count(), 3);
-  assert.equal(await page.locator('.ap-inference-step .ap-inference-step-gpu').count(), 0,
-    'Turns step rows omit whole-batch GPU ms to avoid loading stage work');
+  await page.locator('.ap-inference-step .ap-step-stages-bar').first().waitFor();
+  await page.locator('.ap-inference-step .ap-inference-step-gpu').first().waitFor();
   const step = page.locator('.ap-inference-step').first();
   const prefill = step.getByRole('button', {name: 'Prefill (EXTEND) #1817', exact: true});
   await checkDisclosure(step.locator('.ap-inference-summary').first());
@@ -1712,6 +1714,24 @@ try {
   assert.equal(await step.getByRole('button', {name: /Stage breakdown|linked kernels/}).count(), 0);
   const measured = step.locator('.ap-stage-section').first();
   await measured.getByText('Measured batch work', {exact: true}).waitFor();
+  const stageNames = async () => (
+    await measured.locator('> .pf-pytorch-workload-table-wrap > table > tbody > tr.ap-stage-line > td:first-child').allTextContents()
+  ).map((t) => t.replace(/^(chevron_right|expand_more)/, '').trim());
+  assert.deepEqual(
+    await stageNames(),
+    ['Embedding', 'Attention', 'Dense FFN', 'LM head', 'Unattributed'],
+    'Expanded step stages default to execution order with Unattributed last',
+  );
+  await measured.getByRole('columnheader', {name: 'Summed GPU work'}).click();
+  await measured.locator('th[aria-sort="descending"]', {hasText: 'Summed GPU work'}).waitFor();
+  assert.equal((await stageNames())[0], 'Dense FFN', 'Clicking Summed GPU work sorts largest GPU work first');
+  await measured.getByRole('columnheader', {name: 'First seen'}).click();
+  await measured.locator('th[aria-sort="ascending"]', {hasText: 'First seen'}).waitFor();
+  assert.deepEqual(
+    await stageNames(),
+    ['Embedding', 'Attention', 'Dense FFN', 'LM head', 'Unattributed'],
+    'Clicking First seen returns to execution order with Unattributed last',
+  );
   assert.equal(await page.evaluate(() => window.lateInferenceQueries), 0,
     'Opening the prepared inference views and the first prefill step uses cached results');
   await page.evaluate(() => window.restoreInferenceQueries());

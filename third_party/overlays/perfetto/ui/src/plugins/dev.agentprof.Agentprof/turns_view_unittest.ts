@@ -32,16 +32,22 @@ function drawTurns(host: ViewHost, options: {read?: typeof read; row?: Row; open
 test('a turn shows the same in the UI and in a report', async () => {
   const live = drawTurns(liveHost().host, {read});
   const saved = drawTurns(reportHost(), {read});
+  // Reply text stays hidden until the Model response row is expanded.
+  await live.click(/^Expand turn /);
+  expect(live.root.textContent).not.toContain('The secret reply.');
+  expect(live.root.textContent).toContain('SGLang · 1 step captured');
   await live.openAllRows();
   await saved.openAllRows();
-  for (const text of ['The secret reply.', 'SGLang · 1 step', 'Dense FFN', 'kernel_attention', '75.0%']) {
+  for (const text of ['The secret reply.', 'SGLang · 1 step captured', 'Dense FFN', 'kernel_attention', '75.0%']) {
     expect(saved.root.textContent).toContain(text);
   }
+  expect(saved.root.textContent).not.toContain('Matched by');
   expect(onlyIn(live.content(), saved.content())).toEqual(
-    ['[Open model response in timeline]', '[Open #1 in timeline]', '[Open CPU launch in timeline]',
-      '[Explore inference for this response]', '[Open turn in timeline]']);
+    ['[Open model response in timeline]', '[Open CPU step in timeline]', '[Open #1 in timeline]',
+      '[Open CPU launch in timeline]', '[Explore inference for this response]', '[Open turn in timeline]']);
   expect(onlyIn(saved.content(), live.content())).toEqual(
-    ['[Copy the event ID of model response]', '[Copy the event ID of #1]', '[Copy the event ID of CPU launch]']);
+    ['[Copy the event ID of model response]', '[Copy the event ID of CPU step]',
+      '[Copy the event ID of #1]', '[Copy the event ID of CPU launch]']);
 });
 
 test('turns, responses, steps and stages open again from their saved state', async () => {
@@ -90,7 +96,7 @@ test('events and steps are opened through the host', async () => {
   await saved.click('Copy the event ID of model response');
   expect(host.open).toHaveBeenLastCalledWith({id: 501});
   await saved.openAllRows();
-  await saved.click('CPU step');
+  await saved.click('Copy the event ID of CPU step');
   expect(host.open).toHaveBeenLastCalledWith({id: 600});
 });
 
@@ -108,9 +114,9 @@ test('inference stages show the same in the UI and in a report', async () => {
     expect(saved.root.textContent).toContain('Dense FFN');
     expect(saved.root.textContent).toContain('75.0%');
     expect(onlyIn(live.content(), saved.content())).toEqual(
-      steps ? ['[Open #1 in timeline]', '[Open CPU launch in timeline]'] : ['[Explore steps]']);
+      steps ? ['[Open CPU step in timeline]', '[Open #1 in timeline]', '[Open CPU launch in timeline]'] : ['[Explore steps]']);
     expect(onlyIn(saved.content(), live.content())).toEqual(
-      steps ? ['[Copy the event ID of #1]', '[Copy the event ID of CPU launch]'] : []);
+      steps ? ['[Copy the event ID of CPU step]', '[Copy the event ID of #1]', '[Copy the event ID of CPU launch]'] : []);
   }
 });
 
@@ -164,17 +170,20 @@ test('step rows format stage-aware tokens, shared batches, prior KV, and batch G
     batch_query_tokens: 256n, batch_kv_tokens: 9000n}))
     .toEqual(['Batch of 3: 256 new, 9,000 KV']);
 
-  // Inference -> Steps shows whole-batch GPU ms on step rows; Turns does not.
+  // Both Inference -> Steps and expanded Turns render the stage bar and batch GPU identically.
   const infSteps = drawView(liveHost().host, () => m(InferenceAnalysis, {
     host: liveHost().host, profileId: 1, spanId: 8, steps: true, read,
   }));
   await infSteps.redraw();
   expect(infSteps.root.textContent).toContain('28.00 ms batch GPU');
   expect(infSteps.root.textContent).toContain('1 query, 1,201 KV');
+  expect(infSteps.root.querySelectorAll('.ap-step-stages-bar').length).toBe(1);
 
   const turns = drawTurns(liveHost().host, {read});
   await turns.openAllRows();
   expect(turns.root.textContent).toContain('Cached prompt KV');
   expect(turns.root.textContent).toContain('900 (response usage)');
-  expect(turns.root.textContent).not.toContain('batch GPU');
+  expect(turns.root.textContent).toContain('28.00 ms batch GPU');
+  expect(turns.root.querySelectorAll('.ap-step-stages-bar').length).toBe(1);
+  expect(turns.root.textContent).not.toContain('Matched by');
 });
