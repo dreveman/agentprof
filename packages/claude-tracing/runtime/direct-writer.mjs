@@ -1507,6 +1507,9 @@ function convertDirectObservations(rows) {
       if (n !== undefined)
         attrs[target] = n;
     }
+    if (typeof attrs.input_tokens === "number") {
+      attrs.prompt_tokens = attrs.input_tokens + (typeof attrs.cache_read_tokens === "number" ? attrs.cache_read_tokens : 0) + (typeof attrs.cache_write_tokens === "number" ? attrs.cache_write_tokens : 0);
+    }
     return attrs;
   };
   for (const r of events.filter((r) => r.data.phase === "begin" && ["prompt", "agent"].includes(text(r.data.event)))) {

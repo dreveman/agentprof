@@ -2045,6 +2045,8 @@ function convertObservations(rows) {
       if (value !== undefined)
         attrs[target] = value;
     }
+    if (typeof attrs.input_tokens === "number")
+      attrs.prompt_tokens = attrs.input_tokens;
     const effort = log.attrs.model_reasoning_effort ?? (configuration ? configuration.effort : getSession(id).attrs.effort);
     if (effort !== undefined && effort !== "")
       attrs.effort = effort;
@@ -2108,6 +2110,8 @@ function convertObservations(rows) {
           if (value !== undefined)
             attrs[target] = value;
         }
+        if (typeof attrs.input_tokens === "number")
+          attrs.prompt_tokens = attrs.input_tokens;
         if (sample.limit)
           attrs.context_window_tokens = sample.limit;
         if (attrs.input_tokens !== undefined)

@@ -247,5 +247,10 @@ export function assistantAnnotations(message: unknown, stream: {
       attrs[tokenFields[key]] = value as number;
     }
   }
+  if (typeof attrs["input_tokens"] === "number") {
+    attrs["prompt_tokens"] = attrs["input_tokens"]
+      + (typeof attrs["cache_read_tokens"] === "number" ? attrs["cache_read_tokens"] : 0)
+      + (typeof attrs["cache_write_tokens"] === "number" ? attrs["cache_write_tokens"] : 0);
+  }
   return attrs;
 }

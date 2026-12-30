@@ -88,8 +88,16 @@ function tableSortText(row: Row, key: string): SqlValue | undefined {
   return row[key];
 }
 
+function promptCoverage(row: Row): m.Children {
+  const samples = numericOrUndefined(row.prompt_samples);
+  const total = numericOrUndefined(row.responses);
+  if (samples === undefined || total === undefined || samples <= 0 || samples >= total) return undefined;
+  return m('span.ap-muted', ` (${samples.toLocaleString('en-US')}/${total.toLocaleString('en-US')} responses)`);
+}
+
 const DELTA_KINDS: Record<string, DeltaKind> = {
-  input_tokens: 'tokens', output_tokens: 'tokens', peak_context: 'tokens',
+  input_tokens: 'tokens', prompt_tokens: 'tokens', cache_read_tokens: 'tokens',
+  output_tokens: 'tokens', peak_context: 'tokens',
   tokens_per_s: 'rate', context_share: 'share', duration_ms: 'duration',
   model_busy_ms: 'duration', turns: 'count', responses: 'count', tools: 'count',
   subagents: 'count', peak_model_responses: 'count', incomplete: 'count',
@@ -105,6 +113,8 @@ const DELTA_POLARITIES: Record<string, MetricPolarity> = {
   peak_context: 'lower_is_better',
   context_share: 'lower_is_better',
   input_tokens: 'lower_is_better',
+  prompt_tokens: 'lower_is_better',
+  cache_read_tokens: 'neutral',
   output_tokens: 'lower_is_better',
   work_ms: 'lower_is_better',
   longest_ms: 'lower_is_better',
@@ -217,7 +227,8 @@ export class ProfileViews {
         const seriesByCapture = activitySeries(seriesRows);
         const columns: [string, string][] = [
           ['harness', 'Agent'], ['model', 'Model'], ['prompt_text', 'Session'],
-          ['input_tokens', 'Input tokens'], ['output_tokens', 'Output tokens'],
+          ['prompt_tokens', 'Prompt tokens'], ['cache_read_tokens', 'Cache read'],
+          ['output_tokens', 'Output tokens'],
           ['tokens_per_s', 'Tokens/s'], ['context_share', 'Context usage'],
           ['duration_ms', 'Recorded window'], ['model_busy_ms', 'Model busy'],
         ];
@@ -394,8 +405,9 @@ export class ProfileViews {
     return this.card('Recorded model responses', 'First 200 responses; no user-turn boundaries are available in this recording.',
       m('.ap-recorded-responses', this.section('responses', rows => this.table(rows,
         [['session', 'Session'], ['model', 'Model'], ['first_content_ms', 'First content'],
-          ['duration_ms', 'Message duration'], ['input_tokens', 'Input tokens'],
-          ['output_tokens', 'Output tokens']], this.host, true, undefined, undefined, 'responses'))));
+          ['duration_ms', 'Message duration'], ['prompt_tokens', 'Prompt tokens'],
+          ['cache_read_tokens', 'Cache read'], ['output_tokens', 'Output tokens']],
+        this.host, true, undefined, undefined, 'responses'))));
   }
 
   toolSummaryCard(): m.Children {
@@ -569,8 +581,8 @@ export class ProfileViews {
       ['model', 'Model'], ['responses', 'Responses'],
       ['first_content_ms', 'Avg first content'], ['duration_ms', 'Avg message'],
       ['latency_samples', 'With first content'],
-      ['input_tokens', 'Input tokens'], ['output_tokens', 'Output tokens'],
-      ['cache_read_tokens', 'Cache read'], ['input_samples', 'With input usage'],
+      ['prompt_tokens', 'Prompt tokens'], ['cache_read_tokens', 'Cache read'],
+      ['output_tokens', 'Output tokens'], ['prompt_samples', 'With prompt usage'],
       ['output_samples', 'With output usage'],
     ], undefined, true, undefined, undefined, 'models', undefined, 'rows', baselineModelsByKey));
   }
@@ -895,6 +907,9 @@ export class ProfileViews {
           key.endsWith('_bytes') ? formatBytes(row[key]) :
           key.endsWith('_pct') ? formatPct(row[key]) :
           key === 'is_main_thread' && row[key] !== null && row[key] !== undefined ? (number(row[key]) ? 'Yes' : 'No') :
+          key === 'prompt_tokens' ? m('span',
+            tokens(row[key]),
+            !columns.some(([c]) => c === 'prompt_samples') && promptCoverage(row)) :
           key.endsWith('_tokens') || key === 'peak_context' ? tokens(row[key]) :
           key === 'harness' ? harnessIcons(row[key]) :
           key === 'model' ? modelIdentity(row) :
@@ -923,7 +938,8 @@ export class ProfileViews {
       sessionFact('Capture', value(row.capture)),
       sessionFact('Effort', typeof row.effort === 'string' ? row.effort.split(',').map(v =>
         v.charAt(0).toUpperCase() + v.slice(1)).join(', ') : value(row.effort)),
-      sessionFact('Input tokens', [tokens(row.input_tokens), fact('input_tokens')]),
+      sessionFact('Prompt tokens', [tokens(row.prompt_tokens), promptCoverage(row), fact('prompt_tokens')]),
+      sessionFact('Cache read', [tokens(row.cache_read_tokens), fact('cache_read_tokens')]),
       sessionFact('Output tokens', [tokens(row.output_tokens), fact('output_tokens')]),
       nested && sessionFact('Tokens/s', rateMarker(row.tokens_per_s, fastestRate)),
       nested && sessionFact('Context usage', shareBar(row.context_share,

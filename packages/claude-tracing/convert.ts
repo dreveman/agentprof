@@ -176,6 +176,11 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
       const traceId = string(s.attrs.trace_id ?? s.trace).trim();
       if (traceId && traceId.length <= 200 && !/^0+$/.test(traceId)) attrs.trace_id = traceId;
       if (s.attrs.cache_creation_tokens !== undefined) attrs.cache_write_tokens = s.attrs.cache_creation_tokens;
+      if (typeof attrs.input_tokens === 'number') {
+        attrs.prompt_tokens = attrs.input_tokens
+          + (typeof attrs.cache_read_tokens === 'number' ? attrs.cache_read_tokens : 0)
+          + (typeof attrs.cache_write_tokens === 'number' ? attrs.cache_write_tokens : 0);
+      }
       if (typeof s.attrs.ttft_ms === 'number') attrs.ttft_ns = Math.round(s.attrs.ttft_ms * 1e6);
       // Older clients' ttft_ms has a different boundary from first content.
       if (typeof s.attrs.first_content_ms === 'number') attrs.first_content_ns = Math.round(s.attrs.first_content_ms * 1e6);

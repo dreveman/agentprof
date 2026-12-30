@@ -160,3 +160,14 @@ test('sorting and open rows last until the views are reset', async () => {
   await card.redraw();
   expect(first()).toContain('bash');
 });
+
+test('partial prompt token coverage is shown in session summary and details', async () => {
+  const partialRun = {...piSession, prompt_tokens: 960, prompt_samples: 1n, responses: 2n};
+  const overview = draw(reportHost(), 'overviewCard', {data: profileData({runs: [partialRun]})});
+  expect(overview.root.textContent).toContain('Prompt tokens');
+  expect(overview.root.textContent).toContain('Cache read');
+  expect(overview.root.textContent).toContain('960 (1/2 responses)');
+  const sessions = draw(reportHost(), 'sessionsCard', {data: profileData({sessions: [partialRun]})});
+  await sessions.openAllRows();
+  expect(sessions.root.textContent).toContain('960 (1/2 responses)');
+});

@@ -108,12 +108,21 @@ const stream = { startNs: 100n, firstUpdateNs: 120n, updates: 3, bytes: 10 };
 test("assistant metadata preserves measured zeroes and omits unknown usage", () => {
   const attrs = assistantAnnotations({ usage: { input: 0, output: 4, cacheRead: -1, cacheWrite: NaN } }, stream, 200n);
   expect(attrs["input_tokens"]).toBe(0);
+  expect(attrs["prompt_tokens"]).toBe(0);
   expect(attrs["output_tokens"]).toBe(4);
   expect(attrs["cache_read_tokens"]).toBeUndefined();
   expect(attrs["cache_write_tokens"]).toBeUndefined();
   expect(attrs["total_tokens"]).toBeUndefined();
   expect(attrs["first_content_ns"]).toBe(20);
   expect(attrs["duration_ns"]).toBe(100);
+});
+
+test("assistant metadata sums input, cacheRead, and cacheWrite into prompt_tokens", () => {
+  const attrs = assistantAnnotations({ usage: { input: 5, cacheRead: 1000, cacheWrite: 200, output: 40 } }, stream, 200n);
+  expect(attrs["prompt_tokens"]).toBe(1205);
+  expect(attrs["input_tokens"]).toBe(5);
+  expect(attrs["cache_read_tokens"]).toBe(1000);
+  expect(attrs["cache_write_tokens"]).toBe(200);
 });
 
 test("assistant metadata never copies content, headers, errors, or arbitrary fields", () => {

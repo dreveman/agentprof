@@ -13,7 +13,8 @@ export const piSession: Row = {
   capture_id: 1n, root_capture_id: 1n, parent_capture_id: null, session: 'aaaaaaaa-1111-4111-8111-111111111111',
   capture: 'aaaaaaaa', recorded_id: 'aaaaaaaa11111111', prompt_id: 100n, prompt_text: PROMPT, is_subagent: 0n, role: 'Primary',
   harness: 'pi', provider: 'example', model: 'model-a', model_identities: identities('model-a'), effort: 'high',
-  session_labels: '["nightly"]', input_tokens: 1200, output_tokens: 300, peak_context: 5000,
+  session_labels: '["nightly"]', input_tokens: 1200, prompt_tokens: 1200, prompt_samples: 2n,
+  cache_read_tokens: 0, output_tokens: 300, peak_context: 5000,
   context_window_tokens: 200000n, context_share: 0.025, tokens_per_s: 50, model_busy_ms: 6000,
   peak_model_responses: 1n, duration_ms: 10000, turns: 1n, responses: 2n, tools: 2n, incomplete: 1n, subagents: 1n,
 };
@@ -51,7 +52,8 @@ const rows: Record<string, Row[]> = {
     peak_tools: 2n, parallel_ms: 20, tool_active_ms: 400}],
   concurrency: [{root_capture_id: 1n, n: 0n, offset_ms: 0, tools: 1n}, {root_capture_id: 1n, n: 1n, offset_ms: 10, tools: 2n}],
   models: [{root_capture_id: 1n, provider: 'example', model: 'model-a', responses: 2n, first_content_ms: 150.5, latency_samples: 2n,
-    duration_ms: 3000, input_tokens: 1200n, output_tokens: 300n, cache_read_tokens: 0n, input_samples: 2n, output_samples: 2n}],
+    duration_ms: 3000, input_tokens: 1200n, prompt_tokens: 1200n, output_tokens: 300n, cache_read_tokens: 0n,
+    input_samples: 2n, prompt_samples: 2n, output_samples: 2n}],
   tools: [
     {root_capture_id: 1n, tool: 'bash', calls: 1n, work_ms: 300, longest_ms: 300, errors: 1n, outcomes: 1n, incomplete: 0n},
     {root_capture_id: 1n, tool: 'read', calls: 1n, work_ms: 100, longest_ms: 100, errors: 0n, outcomes: 1n, incomplete: 1n},
@@ -72,7 +74,7 @@ const rows: Record<string, Row[]> = {
   context_compactions: [],
   turn_unassigned: [{root_capture_id: 1n, events: 3n, responses: 1n, tools: 2n}],
   responses: [{id: 501n, session: piSession.session!, provider: 'example', model: 'model-a', first_content_ms: 150, duration_ms: 3000,
-    input_tokens: 1200n, output_tokens: 300n}],
+    input_tokens: 1200n, prompt_tokens: 1200n, cache_read_tokens: 0n, output_tokens: 300n}],
   system_summary: [{root_capture_id: 1n, has_system_data: 1n, has_sched: 1n, has_thread_state: 1n, has_process_stats: 1n, has_sys_stats: 1n,
     has_perf_samples: 0n, unaligned_system_machine: 0n, harness_cpu_ms: 500, child_cpu_ms: 300, runnable_delay_ms: 80, uninterruptible_ms: 40,
     io_wait_ms: 30, child_processes: 2n, peak_tree_rss_bytes: 450000000, host_cpu_busy_pct: 10.4, host_cpu_iowait_pct: 0.6, host_forks: 8,

@@ -285,7 +285,7 @@ export function agentTrace(scale: number): Uint8Array {
       .map((name) => trace.track({name, parentUuid: root}));
     const counters = ['Input tokens', 'Output tokens', 'Context size', 'Context: User prompts', 'Resident memory',
       'JS heap', 'CPU time (interval)', 'Dropped events', 'Queue depth', 'Lane overflows'].map((name) => trace.counter(root, name));
-    const metadata = {provider: 'provider', model, effort: 'high', harness: 'Pi', context_window_tokens: 200_000};
+    const metadata = {provider: 'provider', model, effort: 'high', harness: 'pi', context_window_tokens: 200_000};
     trace.slice(thread!, {category: 'pi.metadata', name: 'profile (1)', ts: from, dur: to - from - 1, args: {
       ...metadata, kind: 'capture', capture_id: root.toString(16), session_id: id, label: `run ${index}`,
       session_labels: ['nightly', 'bench'], unavailable_child_sessions: 0, schema_version: 1,
@@ -326,7 +326,7 @@ export function agentTrace(scale: number): Uint8Array {
         const text: Args = step === responsesPerTurn - 1 ? {text: TEXT, text_truncated: false} : {};
         trace.slice(responses!, {category: 'pi.llm', name: 'response', ts: ts + US, dur: 44 * MS, args: {
           kind: 'assistant-message', provider: 'provider', model, first_content_ns: 9 * MS, duration_ns: 44 * MS,
-          input_tokens: tokens, output_tokens: 220, cache_read_tokens: tokens - 500, cache_write_tokens: 500,
+          input_tokens: 200, output_tokens: 220, cache_read_tokens: tokens - 500, cache_write_tokens: 300,
           stop_reason: step === responsesPerTurn - 1 ? 'stop' : 'toolUse', request_id: key, response_id: `r-${key}`, ...text}});
         if (index === 0 && calls.length < matched) calls.push({id: key, ts: ts + US});
         for (const [i, value] of [tokens, 220, tokens, 300, 90 * MS, 50 * MS, 2_000, 0, 3, 0].entries()) {
