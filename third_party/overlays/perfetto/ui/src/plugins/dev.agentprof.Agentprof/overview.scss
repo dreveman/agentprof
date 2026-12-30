@@ -238,8 +238,7 @@
   .ap-tabs > .pf-tabs__content {overflow: visible;}
   .ap-content {padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 16px;}
   .ap-card.pf-pytorch-loading {gap: 12px;}
-  .ap-profile-load-timings {margin: 12px 28px; color: var(--pf-color-text-muted); font-size: var(--pf-font-size-s);}
-  .ap-profile-load-timings > summary {cursor: pointer;}
+  .ap-header .ap-profile-load-timings {margin-bottom: 0;}
   h1, h2 {font-size: var(--pf-font-size-xxl); font-weight: 600; letter-spacing: -.01em; margin: 0;}
   p {margin: 0; line-height: 1.45;}
   .ap-muted, .ap-intro {color: var(--pf-color-text-muted); font-size: var(--pf-font-size-m);}

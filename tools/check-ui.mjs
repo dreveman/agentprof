@@ -787,12 +787,17 @@ try {
   await selectProfileByName(/classic/);
   await comparison.getByText('model-1', {exact: true}).waitFor();
   const switchedTimings = page.locator('.ap-profile-load-timings');
-  await switchedTimings.locator('summary').first().click();
+  assert.equal(await switchedTimings.count(), 0,
+    'Query timings are in the More options menu instead of the Overview footer');
+  await page.locator('.ap-navigation-actions').getByRole('button', {name: 'More options', exact: true}).click();
+  await openPopup().getByText(/^Query timings/).click();
   await switchedTimings.getByText(/Agent overview/).waitFor();
   // Discovery can check for links even when the profile has no linked inference to prepare.
   assert.equal(await switchedTimings.getByText(/Linked batches|Step markers|Model response steps/).count(), 0);
   assert.equal(await switchedTimings.locator('.pf-pytorch-loading__step--running').count(), 0);
-  await switchedTimings.locator('summary').first().click();
+  await page.locator('.ap-navigation-actions').getByRole('button', {name: 'More options', exact: true}).click();
+  await openPopup().getByText(/^Query timings/).click();
+  await switchedTimings.waitFor({state: 'detached'});
   assert.equal(await comparison.locator('tbody tr').count(), 1);
   await page.getByRole('heading', {name: 'How responsive were model responses?', exact: true}).waitFor();
   assert.deepEqual(await comparison.locator('tbody tr').first().locator('.ap-model-name').allTextContents(), ['model-1', 'model-2']);
@@ -1563,12 +1568,16 @@ try {
   const inferenceSummary = profileSummary.getByRole('region', {name: 'SGLang inference'});
   await inferenceSummary.getByText('5 matched responses · 15 recorded steps').waitFor();
   const agentTimings = page.locator('.ap-profile-load-timings');
-  await agentTimings.locator('summary').first().click();
+  assert.equal(await agentTimings.count(), 0);
+  await page.locator('.ap-navigation-actions').getByRole('button', {name: 'More options', exact: true}).click();
+  await openPopup().getByText(/^Query timings/).click();
   await agentTimings.getByRole('heading', {name: 'Profile query timings'}).waitFor();
   await agentTimings.getByText(/Model response steps/).waitFor();
   await agentTimings.getByText(/Recording waterfall/).waitFor();
   await agentTimings.getByText(/CPU operators/, {exact: false}).first().waitFor();
-  await agentTimings.locator('summary').first().click();
+  await page.locator('.ap-navigation-actions').getByRole('button', {name: 'More options', exact: true}).click();
+  await openPopup().getByText(/^Query timings/).click();
+  await agentTimings.waitFor({state: 'detached'});
   await inferenceSummary.locator('[data-vendor="nvidia"] svg').waitFor();
   await inferenceSummary.getByRole('button', {name: /Open Accelerator: .*H100/}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/accelerator/);

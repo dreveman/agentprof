@@ -13,6 +13,8 @@ let lastOverviewRoute = OVERVIEW_BASE;
 let secondaryPaneWasOpen = false;
 let restoredRoutePending = false;
 let overviewCollapsed = false;
+let loadTimingsVisible = false;
+let loadTimingsLabel: string | undefined;
 
 export function isOverviewCollapsed(): boolean {
   return overviewCollapsed;
@@ -20,6 +22,22 @@ export function isOverviewCollapsed(): boolean {
 
 export function setOverviewCollapsed(collapsed: boolean): void {
   overviewCollapsed = collapsed;
+}
+
+export function isLoadTimingsVisible(): boolean {
+  return loadTimingsVisible;
+}
+
+export function setLoadTimingsVisible(visible: boolean): void {
+  loadTimingsVisible = visible;
+}
+
+export function getLoadTimingsLabel(): string | undefined {
+  return loadTimingsLabel;
+}
+
+export function setLoadTimingsLabel(label: string | undefined): void {
+  loadTimingsLabel = label;
 }
 
 export function isWideSplitViewport(): boolean {
@@ -204,4 +222,6 @@ export function resetNavigationForTesting(): void {
   secondaryPaneWasOpen = false;
   restoredRoutePending = false;
   overviewCollapsed = false;
+  loadTimingsVisible = false;
+  loadTimingsLabel = undefined;
 }
