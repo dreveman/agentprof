@@ -25,7 +25,7 @@ Open an agent trace together with an SGLang Kineto trace—or launch the [end-to
 2. Expand a **Prefill (EXTEND)** or **Decode** step, then expand a stage (such as **Dense FFN** or **Attention**) and operation to reach the individual GPU kernels and launch instances.
 3. Switch to **Inference → Overview** to compare summed GPU work across prefill and decode steps, or open **Timeline** to line up kernels with CPU launches and GPU power/temperature telemetry.
 
-![Model response expanded into SGLang Prefill #1817, Dense FFN stages, operations, and GPU kernels](images/inference-kernels.png)
+![Model response expanded into SGLang Prefill #8898, Dense FFN stages, operations, and GPU kernels](images/inference-kernels.png)
 
 > [!NOTE]
 > Kernel durations can overlap on the GPU. Summed kernel time per stage shows where GPU work was concentrated—not exclusive end-to-end request latency.

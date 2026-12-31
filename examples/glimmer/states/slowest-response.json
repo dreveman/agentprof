@@ -2,15 +2,15 @@
   "format": "agentprof-ui-state",
   "version": 1,
   "trace": {
-    "id": "835c8803f12c618b010238e7e01da9292d0d3f3d",
+    "id": "614991c1439163ed76a8c09b462cd6061593fce1",
     "title": "glimmer-all-traces"
   },
   "page": "/viewer",
   "selectedEvent": {
     "track": "dev.agentprof.Agentprof/track/43",
-    "id": 42410,
-    "ts": "5306107015188891",
-    "dur": "41364075420"
+    "id": 114942,
+    "ts": "118884646127525",
+    "dur": "28231056885"
   },
   "perfetto": {
     "version": 1,
@@ -23,8 +23,8 @@
       "dev.agentprof.Agentprof/track/43"
     ],
     "viewport": {
-      "start": "5306104717184700",
-      "end": "5306150677268501"
+      "start": "118883077735475",
+      "end": "118914445576460"
     },
     "notes": [],
     "selection": [],

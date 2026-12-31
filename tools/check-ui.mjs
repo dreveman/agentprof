@@ -1597,9 +1597,9 @@ try {
     return rows;
   });
   assert.deepEqual(streams, [
-    ['Stream #13', 0, 10024, 26642, true, true],
-    ['Stream #33', 0, 15, 30, true, true],
+    ['Stream #13', 0, 10024, 26538, true, true],
     ['Stream #25', 0, 29, 159, true, true],
+    ['Stream #33', 0, 15, 30, true, true],
   ]);
   // Groups that lost all rows to the agent groups must not stay behind.
   assert.deepEqual(await page.evaluate(() => window.app.trace.defaultWorkspace.flatTracks
@@ -1660,7 +1660,7 @@ try {
   assert.equal(inferenceHeadings[acceleration + 1], 'How was GPU work distributed across inference stages?');
   await page.getByRole('button', {name: 'Explore steps'}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/steps/);
-  await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
+  await page.getByRole('button', {name: 'Prefill (EXTEND) #8898'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 10);
   const firstInfStep = page.locator('.ap-engine-analysis .ap-inference-step').first();
   await firstInfStep.getByText('New tokens 1,784', {exact: true}).waitFor();
@@ -1688,19 +1688,19 @@ try {
   const engineBadge = responseRow.locator('.ap-response-actions .ap-response-engine');
   await engineBadge.locator('[data-vendor="nvidia"] svg').waitFor();
   await inferencePreview.getByText('1 prefill · 2 decode', {exact: true}).waitFor();
-  await inferencePreview.getByText('Server: 1,784 in / 221 out', {exact: true}).waitFor();
+  await inferencePreview.getByText('Server: 1,784 in / 202 out', {exact: true}).waitFor();
   // The prompt is visible; reply text stays hidden until the response row is expanded.
   await page.getByText(/^Fix lru\.py so test_lru\.py passes\./).waitFor();
   assert.equal(await page.locator('.ap-turn-reply').count(), 0, 'Replies stay hidden while response rows are collapsed');
   await checkDisclosure(responseRow);
   await responseRow.getByText('SGLang · 3 steps captured', {exact: true}).click();
-  await page.locator('.ap-turn-reply').getByText(/diagnosing why the tests fail/).waitFor();
+  await page.locator('.ap-turn-reply').getByText(/hunting the bugs so the tests pass/).waitFor();
   await page.getByRole('button', {name: 'Model response, SGLang · 3 steps captured', expanded: true}).waitFor();
   await page.getByRole('button', {name: 'Explore inference for this response'}).click();
   await page.waitForURL(/#!\/agentprof\/inference\/steps/);
   const responseFilter = page.locator('.ap-engine-analysis').getByRole('button', {name: 'Inference response', exact: true});
   assert.match(await responseFilter.getAttribute('title') ?? '', /^Model response #\d+$/);
-  await page.getByRole('button', {name: 'Prefill (EXTEND) #1817'}).waitFor();
+  await page.getByRole('button', {name: 'Prefill (EXTEND) #8898'}).waitFor();
   assert.equal(await page.locator('.ap-engine-analysis .ap-inference-step').count(), 3);
   await hybridTabs.getByText('Turns', {exact: true}).click();
   // The turn and the response are still open, framed inside .ap-turn-response--open, without a Matched by box and with stage bars on step rows.
@@ -1711,10 +1711,10 @@ try {
   await page.locator('.ap-inference-step .ap-step-stages-bar').first().waitFor();
   await page.locator('.ap-inference-step .ap-inference-step-gpu').first().waitFor();
   const step = page.locator('.ap-inference-step').first();
-  const prefill = step.getByRole('button', {name: 'Prefill (EXTEND) #1817', exact: true});
+  const prefill = step.getByRole('button', {name: 'Prefill (EXTEND) #8898', exact: true});
   await checkDisclosure(step.locator('.ap-inference-summary').first());
   await prefill.click();
-  await step.getByRole('button', {name: 'Prefill (EXTEND) #1817', expanded: true}).waitFor();
+  await step.getByRole('button', {name: 'Prefill (EXTEND) #8898', expanded: true}).waitFor();
   assert.equal(await step.getByRole('button', {name: /Stage breakdown|linked kernels/}).count(), 0);
   const measured = step.locator('.ap-stage-section').first();
   await measured.getByText('Measured batch work', {exact: true}).waitFor();
@@ -1773,14 +1773,14 @@ try {
   await instance.locator('td').nth(2).click();
   await measured.getByRole('button', {name: 'Open CPU launch in timeline'}).waitFor();
   const decode = page.locator('.ap-inference-step').nth(1);
-  const decodeButton = decode.getByRole('button', {name: 'DECODE #1818', exact: true});
+  const decodeButton = decode.getByRole('button', {name: 'DECODE #8899', exact: true});
   await decodeButton.click();
   await decode.getByText('Attention', {exact: true}).click();
   await decode.getByText('radix_attention', {exact: true}).click();
   await decode.locator('.pf-pytorch-kernel-row').nth(3).waitFor();
   assert.equal(await decode.locator('.pf-pytorch-kernel-row').count(), 4);
   await decodeButton.click();
-  await decode.getByRole('button', {name: 'DECODE #1818', expanded: false}).waitFor();
+  await decode.getByRole('button', {name: 'DECODE #8899', expanded: false}).waitFor();
   const kernelId = Number(await instance.getAttribute('data-slice-id'));
   await instance.locator('.pf-pytorch-timeline-link').click();
   await page.waitForFunction(id => {

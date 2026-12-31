@@ -141,19 +141,19 @@ try {
   // The committed example: its numbers, and the drill-downs it offers.
   const example = readFileSync(path.join(ROOT, 'examples/glimmer/report.html'), 'utf8');
   const withContent = make(example, GLIMMER, {args: ['--include-content']});
-  for (const value of ['83.9 s', '0.2 s', '23.0 tokens/s', '66 ms', '28 ms', '44 ms']) {
+  for (const value of ['74.8 s', '0.2 s', '23.2 tokens/s', '65 ms', '28 ms', '43 ms']) {
     assert.ok(withContent.stdout.includes(`<ap-value> = ${value}`), `${value} in ${withContent.stdout}`);
   }
   let page = await open(withContent);
   assert.deepEqual(await page.locator('.report-value').allTextContents(),
-    ['83.9 s', '0.2 s', '23.0 tokens/s', '66 ms', '28 ms', '44 ms']);
+    ['74.8 s', '0.2 s', '23.2 tokens/s', '65 ms', '28 ms', '43 ms']);
   const turn = page.locator('.ap-turn');
   await turn.getByText('Do not change the tests').waitFor();
   await turn.getByRole('button', {name: /^Model response, SGLang/}).first().click();
-  await turn.getByText('DECODE #1818', {exact: true}).click();
+  await turn.getByText('DECODE #8899', {exact: true}).click();
   await turn.getByText('Dense FFN', {exact: true}).first().waitFor();
   await page.locator('.ap-custom-table th', {hasText: 'Speed'}).first().click();
-  assert.match(await page.locator('.ap-custom-table tbody tr').first().textContent(), /23\.3 tok\/s/);
+  assert.match(await page.locator('.ap-custom-table tbody tr').first().textContent(), /23\.2 tok\/s/);
   await page.getByText('nvjet_sm90_tst_192x8_64x8_2x1_v_bz_TNT').first().click();
   await page.getByText('Launch instances', {exact: true}).click();
   await page.getByText('10 of 520 launches').waitFor();
@@ -161,10 +161,10 @@ try {
     'A report offers nothing that needs the open trace');
   // The printed text has the numbers that the page shows.
   for (const [text, shown] of [
-    ['| Dense FFN | 228.9 |', '228.879 ms'],
-    ['| 17273 | assistant-message | response | 9494325049 | 151.1 | 221 |', '221 output tokens'],
-    ['| 17273 | 1818 | 7529 | DECODE |', 'DECODE #1818'],
-    ['| nvjet_sm90_tst_192x8_64x8_2x1_v_bz_TNT | 520 | 133.5 |', '133.5ms'],
+    ['| Dense FFN | 207.8 |', '207.762 ms'],
+    ['| 17279 | assistant-message | response | 8710466497 | 149.4 | 202 |', '202 output tokens'],
+    ['| 17279 | 8899 | 7510 | DECODE |', 'DECODE #8899'],
+    ['| nvjet_sm90_tst_192x8_64x8_2x1_v_bz_TNT | 520 | 133.6 |', '133.6ms'],
   ]) {
     assert.ok(withContent.stdout.includes(text), text);
     assert.ok((await page.locator('main').textContent()).includes(shown), shown);
@@ -175,12 +175,12 @@ try {
     const [message] = await page.evaluate(() => window.sent.splice(0));
     return message;
   };
-  const RECORDING = {id: '835c8803f12c618b010238e7e01da9292d0d3f3d', file: 'glimmer-all-traces.tar'};
+  const RECORDING = {id: '614991c1439163ed76a8c09b462cd6061593fce1', file: 'glimmer-all-traces.tar'};
   await turn.getByRole('button', {name: /^Open model response in Agent Profiler/}).first().click();
   const {address, origin, ...message} = await sent();
   assert.deepEqual([address, origin], ['https://ui.agentprof.dev', 'https://ui.agentprof.dev']);
   assert.deepEqual({...message, id: ''}, {type: 'show', version: 1, id: '', recording: RECORDING,
-    event: {id: 17273, ts: '5306097259259554'}});
+    event: {id: 17279, ts: '118837218035465'}});
   await page.getByRole('button', {name: 'See the slowest response'}).click();
   await page.waitForFunction(() => window.sent.some(({state}) => state));
   const {state} = (await page.evaluate(() => window.sent)).find(({state}) => state);
@@ -190,12 +190,12 @@ try {
   await page.reload();
   await page.evaluate(() => {window.open = () => null;});
   await turn.getByRole('button', {name: /^Open model response in Agent Profiler/}).first().click();
-  await page.getByText(/browser blocked the tab with Agent Profiler\. (Copied e|E)vent ID: slice 17273/).waitFor();
+  await page.getByText(/browser blocked the tab with Agent Profiler\. (Copied e|E)vent ID: slice 17279/).waitFor();
   assert.deepEqual(page.problems, []);
   await page.close();
 
   // Recorded text is left out unless asked for.
-  const recordedText = /Do not change the tests|diagnosing why|OrderedDict|test_lru/;
+  const recordedText = /Do not change the tests|hunting the bugs|insertion-order|test_lru/;
   assert.match(withContent.html, recordedText);
   const standard = make(example, GLIMMER);
   assert.doesNotMatch(standard.html, recordedText);
@@ -205,14 +205,14 @@ try {
   // The report for agents: short, with the same numbers, and queries that return them.
   assert.doesNotMatch(standard.markdown, recordedText);
   assert.match(withContent.markdown, recordedText);
-  for (const text of ['Model responses took 83.9 s [q1] and tools took 0.2 s [q2].', '**Answer:** Generating text', '## What this does not show',
-    '| Response 1 | 221 | 9.494s | 23.3 tok/s |', 'See the slowest response (event 42410)']) assert.ok(standard.markdown.includes(text), text);
+  for (const text of ['Model responses took 74.8 s [q1] and tools took 0.2 s [q2].', '**Answer:** Generating text', '## What this does not show',
+    '| Response 1 | 202 | 8.71s | 23.2 tok/s |', 'See the slowest response (event 114942)']) assert.ok(standard.markdown.includes(text), text);
   assert.ok(standard.markdown.length < 13_000, `${standard.markdown.length} characters`);
   assert.ok(checkQueries(standard.markdown, GLIMMER) > 50);
   // It is also in the HTML, before anything else that is long.
   assert.ok(standard.html.indexOf(standard.markdown.trimEnd()) < 1000);
   const [seconds] = standard.html.match(/<span data-ap="e1">[^<]*/);
-  assert.equal(seconds, '<span data-ap="e1">83.9 s', 'Numbers show without scripts');
+  assert.equal(seconds, '<span data-ap="e1">74.8 s', 'Numbers show without scripts');
 
   // Every element, on recordings that have data for it.
   const list = spawnSync(process.execPath, [TOOL, '--elements'], {encoding: 'utf8'}).stdout;
@@ -297,7 +297,7 @@ try {
     '--trace', path.join(ROOT, GLIMMER), '--profiles'], {encoding: 'utf8'}).stdout;
   assert.match(listed, /^profile="1" {2}capture_id 7 · pi · muse-glimmer-1\.5 /m);
   assert.match(listed, /^span="1" {2}span_id \d+ · Profile/m);
-  assert.match(standard.stdout, /<ap-table>\n {2}Speed by response \(5 rows\)\n {2}\| response \| tokens \| duration \| speed \|\n.*\n {2}\| Response 1 \| 221 \| 9\.494s \| 23\.3 tok\/s \|\n/);
+  assert.match(standard.stdout, /<ap-table>\n {2}Speed by response \(5 rows\)\n {2}\| response \| tokens \| duration \| speed \|\n.*\n {2}\| Response 1 \| 202 \| 8\.71s \| 23\.2 tok\/s \|\n/);
 
   // The agent's own queries, with text that must not become markup.
   const own = make(`<h1>Own &amp; queries</h1>

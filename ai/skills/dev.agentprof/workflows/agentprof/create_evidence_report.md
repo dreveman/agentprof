@@ -75,7 +75,7 @@ use another one, for example where nothing can be downloaded.
 Write normal HTML, without `<html>`, `<head>` or `<body>`:
 
 ```html
-<h1>Why did this small fix take 85 seconds?</h1>
+<h1>Why did this small fix take 76 seconds?</h1>
 <p class="report-meta">Pi · 1 turn · recording: run.pftrace</p>
 <p class="report-answer">Generating text took almost all of the time.</p>
 
@@ -131,7 +131,7 @@ Write the steps to each view in `views.json`, next to the page:
 {
   "slowest-response.json": [
     ["navigate", {"page": "/viewer"}],
-    ["select_sql_event", {"table": "slice", "id": 42410}]
+    ["select_sql_event", {"table": "slice", "id": 114942}]
   ],
   "third-turn.json": [
     ["navigate", {"page": "/agentprof/turns"}],

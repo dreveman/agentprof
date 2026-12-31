@@ -24,7 +24,7 @@ export const BUNDLED_EXAMPLES = [
     harnesses: ['pi'],
     accelerator: 'nvidia',
     screenshot: '/assets/images/inference-kernels.png',
-    screenshotAlt: 'Model response expanded into SGLang Prefill #1817, Dense FFN stages, operations, and H100 CUDA kernels',
+    screenshotAlt: 'Model response expanded into SGLang Prefill #8898, Dense FFN stages, operations, and H100 CUDA kernels',
     uiUrl: `${UI_URL}/#!/agentprof?agentprof_example=glimmer`,
     sourcePath: 'examples/glimmer/README.md',
   },

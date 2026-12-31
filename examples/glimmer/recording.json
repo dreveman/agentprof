@@ -7,8 +7,8 @@
   "responseTextChars": 4096,
   "sanitization": "Host name, user name, kernel build, device identifiers and local output paths were replaced; recorded text is otherwise unchanged.",
   "sourceSha256": {
-    "gpu-probes.pftrace": "cc16d15c514b9928f82b75972bb429acfec666f823bd3779610d1272533d7db8",
-    "pi-agent.pftrace": "d7721c9d21730594b87742f5cf5a69ffbe6b71335953c42d92f000a8719d94f8",
-    "sglang-kineto.pftrace": "6e1abec540bad01325f118141c9aefddfce7f42f0d1651af5a3dd80b91931dd1"
+    "gpu-probes.pftrace": "baed232cf95a6d935872627bbc9541ec11738b61ae900943ab9cec4f1d387372",
+    "pi-agent.pftrace": "e9f92acca875bc2054fdd8dad808802e54d129877abb49983cfeffe67d96b743",
+    "sglang-kineto.pftrace": "faa37ec9463bfa057d1bcff92b408df61ab1464bd6d91023a30645831c058625"
   }
 }

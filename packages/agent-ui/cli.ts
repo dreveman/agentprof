@@ -19,7 +19,7 @@ recording, and is saved next to VIEWS.json, with a screenshot (.png):
   {
     "slowest-response.json": [
       ["navigate", {"page": "/viewer"}],
-      ["select_sql_event", {"table": "slice", "id": 42410}]
+      ["select_sql_event", {"table": "slice", "id": 114942}]
     ],
     "first-turn.json": [
       ["navigate", {"page": "/agentprof/turns"}],
