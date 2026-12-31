@@ -73,4 +73,22 @@
     color: var(--pf-color-text-muted);
     font-variant-numeric: tabular-nums;
   }
+  .ap-disclosure-section--open {
+    border: 1px solid var(--pf-color-border);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--pf-color-background);
+    margin-top: 12px;
+    > .ap-disclosure-header {
+      margin-top: 0;
+      border-top: 0;
+      border-radius: 0;
+      padding: 8px 10px;
+    }
+    > .ap-disclosure-body {
+      padding: 12px;
+      border-top: 1px solid var(--pf-color-border);
+      min-width: 0;
+    }
+  }
 }

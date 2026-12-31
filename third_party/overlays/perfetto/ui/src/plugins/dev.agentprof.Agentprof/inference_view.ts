@@ -207,7 +207,10 @@ export function inferenceStep(row: Row, options: InferenceStepOptions) {
     ...stepTokenDetails(row),
     ...(row.step_id == null ? [{text: 'Step slice unavailable'}] : []),
   ];
-  return m('.ap-inference-step', {key: `${row.forward_id}:${row.step_id}`},
+  return m('.ap-inference-step', {
+    key: `${row.forward_id}:${row.step_id}`,
+    className: open ? 'ap-inference-step--open' : undefined,
+  },
     m('.ap-inference-summary', row.step_id == null ? {} : disclosureRow(open, toggle),
       m('.ap-inference-step-header',
         m('.ap-response-actions',
