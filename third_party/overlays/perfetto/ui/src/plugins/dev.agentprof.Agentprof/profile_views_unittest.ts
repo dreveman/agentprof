@@ -270,7 +270,20 @@ test('unpriced traces hide all cost UI elements', async () => {
   const sessions = draw(reportHost(), 'sessionsCard', scope);
   await sessions.openAllRows();
   expect(sessions.root.textContent).not.toContain('Cost');
-  expect(sessions.root.textContent).not.toContain('Recorded cost');
+  expect(sessions.root.textContent).not.toContain('Input cost');
+});
+
+test('sessions details show individual cost component facts without duplicating total cost', async () => {
+  const sessions = draw(reportHost(), 'sessionsCard');
+  await sessions.openAllRows();
+  const labels = [...sessions.root.querySelectorAll('.ap-session-fact .ap-label')].map((el) => el.textContent);
+  expect(labels).toContain('Input cost');
+  expect(labels).toContain('Cache write cost');
+  expect(labels).toContain('Cache read cost');
+  expect(labels).toContain('Output cost');
+  expect(labels).toContain('Compaction / helper cost');
+  expect(labels).not.toContain('Recorded cost');
+  expect(labels).not.toContain('Cost breakdown');
 });
 
 test('costCard handles partial coverage and unsplit cost-only recordings', () => {
