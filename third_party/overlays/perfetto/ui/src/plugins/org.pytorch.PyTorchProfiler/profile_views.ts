@@ -880,26 +880,43 @@ export class SpanViews {
         ),
         ...(devGraphs.length > 0
           ? [
-              disclosureHeader(
-                '.pf-pytorch-device-kernels-header.pf-pytorch-device-row',
-                `${graphApiLabel} graphs`,
-                `${devGraphs.length.toLocaleString()} ${graphWord} · ${devGraphReplays.toLocaleString()} ${replayWord}`,
-                isGraphsExpanded,
-                toggleDeviceGraphs,
+              m(
+                '.ap-disclosure-section',
+                {
+                  className: isGraphsExpanded
+                    ? 'ap-disclosure-section--open'
+                    : undefined,
+                },
+                disclosureHeader(
+                  '.pf-pytorch-device-kernels-header.pf-pytorch-device-row',
+                  `${graphApiLabel} graphs`,
+                  `${devGraphs.length.toLocaleString()} ${graphWord} · ${devGraphReplays.toLocaleString()} ${replayWord}`,
+                  isGraphsExpanded,
+                  toggleDeviceGraphs,
+                ),
+                isGraphsExpanded &&
+                  m(
+                    '.ap-disclosure-body',
+                    m(CudaGraphSection, {
+                      host: this.host,
+                      state: this.state.part('graphs').part(device.id),
+                      graphs: devGraphs,
+                      deviceKernelTime: devKernelTime,
+                      defaultLimit: 10,
+                      graphKindLabel: graphApiLabel,
+                    }),
+                  ),
               ),
-              isGraphsExpanded &&
-                m(CudaGraphSection, {
-                  host: this.host,
-                  state: this.state.part('graphs').part(device.id),
-                  graphs: devGraphs,
-                  deviceKernelTime: devKernelTime,
-                  defaultLimit: 10,
-                  graphKindLabel: graphApiLabel,
-                }),
             ]
           : []),
         devKernels.length > 0
-          ? [
+          ? m(
+              '.ap-disclosure-section',
+              {
+                className: isExpanded
+                  ? 'ap-disclosure-section--open'
+                  : undefined,
+              },
               disclosureHeader(
                 '.pf-pytorch-device-kernels-header.pf-pytorch-device-row',
                 'Device kernels',
@@ -908,24 +925,27 @@ export class SpanViews {
                 toggleDevice,
               ),
               isExpanded &&
-                m(KernelTable, {
-                  host: this.host,
-                  kernels: devKernels,
-                  totalKernelTime: devKernelTime,
-                  defaultLimit: 10,
-                  state: this.kernelState(device.id),
-                  focusedKernel:
-                    this.focused.device.get() === device.id
-                      ? this.focused.kernel.get()
-                      : undefined,
-                  baselineKernel: this.baselineKernel,
-                  onSetBaseline: (k) => {
-                    this.baseline.kernel.set(k?.name);
-                    this.baseline.device.set(k && device.id);
-                  },
-                  onFocusKernel: (name) => this.inspectKernel(name, device.id),
-                }),
-            ]
+                m(
+                  '.ap-disclosure-body',
+                  m(KernelTable, {
+                    host: this.host,
+                    kernels: devKernels,
+                    totalKernelTime: devKernelTime,
+                    defaultLimit: 10,
+                    state: this.kernelState(device.id),
+                    focusedKernel:
+                      this.focused.device.get() === device.id
+                        ? this.focused.kernel.get()
+                        : undefined,
+                    baselineKernel: this.baselineKernel,
+                    onSetBaseline: (k) => {
+                      this.baseline.kernel.set(k?.name);
+                      this.baseline.device.set(k && device.id);
+                    },
+                    onFocusKernel: (name) => this.inspectKernel(name, device.id),
+                  }),
+                ),
+            )
           : m('p', 'No compute kernel identities recorded.'),
       );
     });

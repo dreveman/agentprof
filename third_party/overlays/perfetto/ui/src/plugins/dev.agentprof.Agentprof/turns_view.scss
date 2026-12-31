@@ -319,6 +319,26 @@
     padding: 6px 0;
     border-top: 1px solid var(--pf-color-border);
   }
+  .ap-inference-step--open {
+    padding: 0;
+    margin: 6px 0;
+    border: 1px solid var(--pf-color-border);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--pf-color-background);
+    > .ap-inference-summary {
+      border-radius: 0;
+      padding: 8px 10px;
+    }
+    > .ap-inference-body {
+      border: 0;
+      border-top: 1px solid var(--pf-color-border);
+      border-radius: 0;
+    }
+  }
+  .ap-inference-step--open + .ap-inference-step {
+    border-top: 0;
+  }
   .ap-inference-step .ap-inference-step-header .ap-turn-event-link {
     color: var(--ap-turn-model);
     font-weight: 600;

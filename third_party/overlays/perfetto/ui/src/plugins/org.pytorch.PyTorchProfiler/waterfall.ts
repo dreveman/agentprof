@@ -447,18 +447,20 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
       ['share', 'Relative duration'],
     ];
 
+    const open = this.expanded.get();
     return m(
       '.pf-pytorch-call-instances',
+      {className: open ? 'ap-disclosure-section--open' : undefined},
       disclosureHeader(
         '.pf-pytorch-device-kernels-header.pf-pytorch-device-row',
         title,
-        this.expanded.get() && visible.length < totalCount
+        open && visible.length < totalCount
           ? `${visible.length.toLocaleString()} of ${totalCount.toLocaleString()} ${unitWord}`
           : `${totalCount.toLocaleString()} ${unitWord}`,
-        this.expanded.get(),
+        open,
         toggleExpanded,
       ),
-      this.expanded.get() && [
+      open && m('.ap-disclosure-body', [
         m(
           'table.pf-pytorch-session-table.pf-pytorch-session-table--subagents',
           m(
@@ -663,7 +665,7 @@ export class CallInstancesSection implements m.ClassComponent<CallInstancesSecti
               },
             }),
           ),
-      ],
+      ]),
     );
   }
 }
