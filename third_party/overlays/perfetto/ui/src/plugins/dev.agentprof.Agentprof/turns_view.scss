@@ -229,10 +229,6 @@
     margin-top: 12px;
   }
   .ap-stage-section .pf-pytorch-session-name {font-weight: 500;}
-  .ap-stage-section .pf-pytorch-session-expanded .pf-pytorch-workload-table-wrap {
-    max-height: 480px;
-    overflow: auto;
-  }
   .ap-response-actions {
     display: flex;
     align-items: center;
@@ -381,8 +377,6 @@
     background: var(--pf-color-background-secondary);
     p {
       margin: 6px 0 0;
-      max-height: 360px;
-      overflow: auto;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
