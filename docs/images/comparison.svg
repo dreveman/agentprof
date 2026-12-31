@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 412" width="600" height="412" class="ap-diagram-svg" role="img" aria-label="Multi-trace comparison diagram: Baseline trace (Claude Code) and Candidate trace (Pi Codemode) merge via Perfetto multi-trace loading into side-by-side baseline comparison bars showing -26% recorded window, -33% model responses, -19% output tokens, and -33% tool calls.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 412" width="600" height="412" class="ap-diagram-svg" role="img" aria-label="Multi-trace comparison diagram: Baseline trace (Claude Code) and Candidate trace (Pi Codemode) merge via Perfetto multi-trace loading into side-by-side baseline comparison bars showing -43% recorded window, -52% USD cost, -68% prompt tokens, and -41% output tokens.">
   <style>
     .d-canvas { fill: var(--d-canvas, #f6f9fe); stroke: var(--d-border, #dce4f0); }
     .d-card { fill: var(--d-card, #ffffff); stroke: var(--d-border, #dce4f0); }
@@ -53,7 +53,7 @@
     <text x="73" y="47" text-anchor="middle" font-size="10" font-weight="700" class="d-teal-text">BASELINE</text>
     <text x="274" y="47" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" class="d-muted">claude.pftrace</text>
     <text x="40" y="69" font-size="13" font-weight="700" class="d-ink">Claude Code</text>
-    <text x="40" y="84" font-size="11" class="d-muted">Anthropic Haiku 4.5 · thinking off</text>
+    <text x="40" y="84" font-size="11" class="d-muted">Anthropic Haiku 5.5 · thinking off</text>
   </g>
 
   <!-- TOP RIGHT: Candidate trace -->
@@ -64,7 +64,7 @@
     <text x="366" y="47" text-anchor="middle" font-size="10" font-weight="700" class="d-blue-text">CANDIDATE</text>
     <text x="562" y="47" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="10.5" class="d-muted">pi.pftrace</text>
     <text x="328" y="69" font-size="13" font-weight="700" class="d-ink">Pi (codemode)</text>
-    <text x="328" y="84" font-size="11" class="d-muted">Anthropic Haiku 4.5 · thinking off</text>
+    <text x="328" y="84" font-size="11" class="d-muted">Anthropic Haiku 5.5 · thinking off</text>
   </g>
 
   <!-- Center pill on merge -->
@@ -92,50 +92,50 @@
     <rect x="172" y="191" width="236" height="8" rx="4" class="d-track"/>
     <rect x="172" y="191" width="236" height="8" rx="4" fill="#18a389" opacity="0.85"/>
     <rect x="172" y="203" width="236" height="8" rx="4" class="d-track"/>
-    <rect x="172" y="203" width="174" height="8" rx="4" fill="#3979e8"/>
-    <text x="488" y="199" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">22.2 s</text>
-    <text x="488" y="213" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">16.4 s</text>
+    <rect x="172" y="203" width="135" height="8" rx="4" fill="#3979e8"/>
+    <text x="488" y="199" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">12.1 s</text>
+    <text x="488" y="213" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">6.9 s</text>
     <rect x="502" y="194" width="54" height="20" rx="10" class="d-teal-badge"/>
-    <text x="529" y="208" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-26%</text>
+    <text x="529" y="208" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-43%</text>
 
     <line x1="44" y1="226" x2="556" y2="226" class="d-divider" stroke-width="1"/>
 
-    <!-- Row 2: Model responses -->
-    <text x="44" y="250" font-size="12" font-weight="600" class="d-ink">Model responses</text>
+    <!-- Row 2: Cost (USD) -->
+    <text x="44" y="250" font-size="12" font-weight="600" class="d-ink">Cost (USD)</text>
     <rect x="172" y="238" width="236" height="8" rx="4" class="d-track"/>
     <rect x="172" y="238" width="236" height="8" rx="4" fill="#18a389" opacity="0.85"/>
     <rect x="172" y="250" width="236" height="8" rx="4" class="d-track"/>
-    <rect x="172" y="250" width="157" height="8" rx="4" fill="#3979e8"/>
-    <text x="488" y="246" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">9</text>
-    <text x="488" y="260" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">6</text>
+    <rect x="172" y="250" width="113" height="8" rx="4" fill="#3979e8"/>
+    <text x="488" y="246" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">$0.0033</text>
+    <text x="488" y="260" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">$0.0016</text>
     <rect x="502" y="241" width="54" height="20" rx="10" class="d-teal-badge"/>
-    <text x="529" y="255" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-33%</text>
+    <text x="529" y="255" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-52%</text>
 
     <line x1="44" y1="273" x2="556" y2="273" class="d-divider" stroke-width="1"/>
 
-    <!-- Row 3: Output tokens -->
-    <text x="44" y="297" font-size="12" font-weight="600" class="d-ink">Output tokens</text>
+    <!-- Row 3: Prompt tokens -->
+    <text x="44" y="297" font-size="12" font-weight="600" class="d-ink">Prompt tokens</text>
     <rect x="172" y="285" width="236" height="8" rx="4" class="d-track"/>
     <rect x="172" y="285" width="236" height="8" rx="4" fill="#18a389" opacity="0.85"/>
     <rect x="172" y="297" width="236" height="8" rx="4" class="d-track"/>
-    <rect x="172" y="297" width="191" height="8" rx="4" fill="#3979e8"/>
-    <text x="488" y="293" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">2,023</text>
-    <text x="488" y="307" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">1,637</text>
+    <rect x="172" y="297" width="77" height="8" rx="4" fill="#3979e8"/>
+    <text x="488" y="293" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">44,583</text>
+    <text x="488" y="307" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">14,466</text>
     <rect x="502" y="288" width="54" height="20" rx="10" class="d-teal-badge"/>
-    <text x="529" y="302" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-19%</text>
+    <text x="529" y="302" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-68%</text>
 
     <line x1="44" y1="320" x2="556" y2="320" class="d-divider" stroke-width="1"/>
 
-    <!-- Row 4: Tool calls -->
-    <text x="44" y="344" font-size="12" font-weight="600" class="d-ink">Tool calls</text>
+    <!-- Row 4: Output tokens -->
+    <text x="44" y="344" font-size="12" font-weight="600" class="d-ink">Output tokens</text>
     <rect x="172" y="332" width="236" height="8" rx="4" class="d-track"/>
     <rect x="172" y="332" width="236" height="8" rx="4" fill="#18a389" opacity="0.85"/>
     <rect x="172" y="344" width="236" height="8" rx="4" class="d-track"/>
-    <rect x="172" y="344" width="157" height="8" rx="4" fill="#3979e8"/>
-    <text x="488" y="340" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">9</text>
-    <text x="488" y="354" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">6</text>
+    <rect x="172" y="344" width="140" height="8" rx="4" fill="#3979e8"/>
+    <text x="488" y="340" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" class="d-muted">2,466</text>
+    <text x="488" y="354" text-anchor="end" font-family="Roboto Mono, ui-monospace, monospace" font-size="11.5" font-weight="700" class="d-ink">1,463</text>
     <rect x="502" y="335" width="54" height="20" rx="10" class="d-teal-badge"/>
-    <text x="529" y="349" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-33%</text>
+    <text x="529" y="349" text-anchor="middle" font-family="Roboto Mono, ui-monospace, monospace" font-size="11" font-weight="700" class="d-teal-text">-41%</text>
 
     <!-- Footer note -->
     <text x="44" y="376" font-size="10.5" class="d-muted">Same task &amp; model (bounded coding example) · Compare harnesses, models, or before/after optimizations</text>
