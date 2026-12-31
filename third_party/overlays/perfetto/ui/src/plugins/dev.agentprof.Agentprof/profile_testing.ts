@@ -14,18 +14,25 @@ export const piSession: Row = {
   capture: 'aaaaaaaa', recorded_id: 'aaaaaaaa11111111', prompt_id: 100n, prompt_text: PROMPT, is_subagent: 0n, role: 'Primary',
   harness: 'pi', provider: 'example', model: 'model-a', model_identities: identities('model-a'), effort: 'high',
   session_labels: '["nightly"]', input_tokens: 1200, prompt_tokens: 1200, prompt_samples: 2n,
-  cache_read_tokens: 0, output_tokens: 300, peak_context: 5000,
+  cache_read_tokens: 0, output_tokens: 300,
+  cost_usd: 0.042, cost_input_usd: 0.008, cost_output_usd: 0.012, cost_cache_read_usd: 0.002,
+  cost_cache_write_usd: 0.02, auxiliary_cost_usd: 0.005, cost_samples: 2n, cost_event_count: 3n,
+  peak_context: 5000,
   context_window_tokens: 200000n, context_share: 0.025, tokens_per_s: 50, model_busy_ms: 6000,
   peak_model_responses: 1n, duration_ms: 10000, turns: 1n, responses: 2n, tools: 2n, incomplete: 1n, subagents: 1n,
 };
 export const subagentSession: Row = {
   ...piSession, capture_id: 2n, parent_capture_id: 1n, session: 'bbbbbbbb-2222-4222-8222-222222222222',
   prompt_id: null, prompt_text: null, is_subagent: 1n, role: 'Reviewer', model: 'model-b', model_identities: identities('model-b'),
-  session_labels: null, tokens_per_s: 25, duration_ms: 2000,
+  session_labels: null, cost_usd: 0.012, cost_input_usd: 0.003, cost_output_usd: 0.004, cost_cache_read_usd: 0.001,
+  cost_cache_write_usd: 0.004, auxiliary_cost_usd: 0, cost_samples: 1n, cost_event_count: 1n,
+  tokens_per_s: 25, duration_ms: 2000,
 };
 export const claudeSession: Row = {
   ...piSession, capture_id: 3n, root_capture_id: 3n, session: 'cccccccc-3333-4333-8333-333333333333', harness: 'claude-code',
-  model: 'model-c', model_identities: identities('model-c'), tokens_per_s: 40, model_busy_ms: 9000, duration_ms: 12000,
+  model: 'model-c', model_identities: identities('model-c'), cost_usd: 0.068, cost_input_usd: 0.015, cost_output_usd: 0.018,
+  cost_cache_read_usd: 0.005, cost_cache_write_usd: 0.03, auxiliary_cost_usd: 0,
+  tokens_per_s: 40, model_busy_ms: 9000, duration_ms: 12000,
   subagents: 0n, session_labels: null,
 };
 
@@ -54,6 +61,8 @@ const rows: Record<string, Row[]> = {
   concurrency: [{root_capture_id: 1n, n: 0n, offset_ms: 0, tools: 1n}, {root_capture_id: 1n, n: 1n, offset_ms: 10, tools: 2n}],
   models: [{root_capture_id: 1n, provider: 'example', model: 'model-a', responses: 2n, first_content_ms: 150.5, latency_samples: 2n,
     duration_ms: 3000, input_tokens: 1200n, prompt_tokens: 1200n, output_tokens: 300n, cache_read_tokens: 0n,
+    cache_write_tokens: 3000n, cost_usd: 0.037, cost_input_usd: 0.008, cost_output_usd: 0.012,
+    cost_cache_read_usd: 0.002, cost_cache_write_usd: 0.015, cost_samples: 2n,
     input_samples: 2n, prompt_samples: 2n, output_samples: 2n}],
   tools: [
     {root_capture_id: 1n, tool: 'bash', calls: 1n, work_ms: 300, longest_ms: 300, errors: 1n, outcomes: 1n, incomplete: 0n},
@@ -78,16 +87,18 @@ const rows: Record<string, Row[]> = {
       end_ts: T0 + 4_000_000_000n, provider: 'example', model: 'model-a', query_source: null, request_id: 'req-1',
       prompt_tokens: 3000n, prompt_tokens_basis: 'recorded', cache_read_tokens: 0n, cache_write_tokens: 3000n,
       prev_prompt_tokens: null, reusable_tokens: null, raw_cache_gap: null, lost_tokens: null, new_tokens: 3000n,
-      idle_gap_ms: null, prior_cache_seen: 0n, cache_loss_cause: null},
+      idle_gap_ms: null, prior_cache_seen: 0n, cache_loss_cause: null,
+      cost_usd: 0.025, cost_input_usd: 0.005, cost_output_usd: 0.005, cost_cache_read_usd: 0, cost_cache_write_usd: 0.015},
     {event_id: 502n, capture_id: 1n, root_capture_id: 1n, session: piSession.session!, ts: T0 + 9_000_000_000n,
       end_ts: T0 + 10_000_000_000n, provider: 'example', model: 'model-a', query_source: null, request_id: 'req-2',
       prompt_tokens: 5000n, prompt_tokens_basis: 'recorded', cache_read_tokens: 2995n, cache_write_tokens: 2005n,
       prev_prompt_tokens: 3000n, reusable_tokens: 3000n, raw_cache_gap: 5n, lost_tokens: 0n, new_tokens: 2005n,
-      idle_gap_ms: 5000, prior_cache_seen: 1n, cache_loss_cause: null},
+      idle_gap_ms: 5000, prior_cache_seen: 1n, cache_loss_cause: null,
+      cost_usd: 0.012, cost_input_usd: 0.003, cost_output_usd: 0.007, cost_cache_read_usd: 0.002, cost_cache_write_usd: 0},
   ],
   turn_unassigned: [{root_capture_id: 1n, events: 3n, responses: 1n, tools: 2n}],
   responses: [{id: 501n, session: piSession.session!, provider: 'example', model: 'model-a', first_content_ms: 150, duration_ms: 3000,
-    input_tokens: 1200n, prompt_tokens: 1200n, cache_read_tokens: 0n, output_tokens: 300n}],
+    input_tokens: 1200n, prompt_tokens: 1200n, cache_read_tokens: 0n, output_tokens: 300n, cost_usd: 0.025}],
   system_summary: [{root_capture_id: 1n, has_system_data: 1n, has_sched: 1n, has_thread_state: 1n, has_process_stats: 1n, has_sys_stats: 1n,
     has_perf_samples: 0n, unaligned_system_machine: 0n, harness_cpu_ms: 500, child_cpu_ms: 300, runnable_delay_ms: 80, uninterruptible_ms: 40,
     io_wait_ms: 30, child_processes: 2n, peak_tree_rss_bytes: 450000000, host_cpu_busy_pct: 10.4, host_cpu_iowait_pct: 0.6, host_forks: 8,
@@ -118,16 +129,17 @@ export const turnRow: Row = {
   prompt_id: 100n, capture_id: 1n, session: piSession.session!, start_ts: T0, capture_start_ts: T0 - 5_000_000n, incomplete: 0n,
   display_end_ts: T0 + 10_000_000_000n, turn_number: 1n, model_calls: 2n, tools: 1n, unmatched_requests: 0n, unknown_models: 0n,
   unknown_tools: 0n, model_identities: identities('model-a'), models_only_ns: 6_000_000_000n, tools_only_ns: 300_000_000n,
-  overlap_ns: 0n, unattributed_ns: 3_700_000_000n, prompt_text: PROMPT, total_turns: 1n,
+  overlap_ns: 0n, unattributed_ns: 3_700_000_000n, cost_usd: 0.037, cost_samples: 2n, prompt_text: PROMPT, total_turns: 1n,
 };
 
 export const turnEvents: Row[] = [
   {id: 501n, kind: 'assistant-message', name: null, start_ts: T0, observed_end_ts: T0 + 3_000_000_000n, measured_ns: 3_000_000_000n,
-    first_content_ms: 150, output_tokens: 200n, response_text: 'The secret reply.', response_truncated: 1n, depth: 0n, incomplete: 0n,
+    first_content_ms: 150, output_tokens: 200n, cost_usd: 0.025, cost_input_usd: 0.005, cost_output_usd: 0.005,
+    cost_cache_read_usd: 0, cost_cache_write_usd: 0.015, response_text: 'The secret reply.', response_truncated: 1n, depth: 0n, incomplete: 0n,
     is_error: 0n, child_session: null, child_prompt_id: null, has_inference: 1n, total_events: 2n},
   {id: 201n, kind: 'tool-execution', name: 'bash', start_ts: T0 + 3_000_000_000n, observed_end_ts: T0 + 3_300_000_000n,
     measured_ns: 300_000_000n, arguments: '{"command":"cat secret.txt"}', intent: null, args_truncated: 0n, depth: 0n, incomplete: 0n,
-    is_error: 1n, child_session: null, child_prompt_id: null, has_inference: 1n, total_events: 2n},
+    is_error: 1n, child_session: null, child_prompt_id: null, cost_usd: null, has_inference: 1n, total_events: 2n},
 ];
 
 /** Rows of `dev_agentprof_message_inference`, for the response above. */

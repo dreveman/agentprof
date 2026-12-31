@@ -31,6 +31,9 @@ test('delta formatting follows the metric kind and display mode', () => {
   expect(deltaText(12.5, 10, 'rate')).toBe('+2.5 (+25%)');
   expect(deltaText(0.5, 0.25, 'share')).toBe('+25.0 pts (+100%)');
   expect(deltaText(0.5, 0.25, 'share', 'percent')).toBe('+25.0 pts');
+  expect(deltaText(0.067, 0.108, 'cost')).toBe('−$0.041 (−38%)');
+  expect(deltaText(0.0042, 0.0084, 'cost')).toBe('−$0.0042 (−50%)');
+  expect(deltaText(2.5, 1.0, 'cost')).toBe('+$1.50 (+150%)');
 });
 
 test('classifyDelta applies metric polarity and deadband threshold', () => {
@@ -68,4 +71,12 @@ test('deltaInfo pairs formatted text with directional tone', () => {
     tone: 'neutral',
   });
   expect(deltaInfo(1500, 1000, 'tokens', 'off', 'lower_is_better')).toBeUndefined();
+  expect(deltaInfo(0.067, 0.108, 'cost', 'both', 'lower_is_better')).toEqual({
+    text: '−$0.041 (−38%)',
+    tone: 'better',
+  });
+  expect(deltaInfo(0.142, 0.100, 'cost', 'both', 'lower_is_better')).toEqual({
+    text: '+$0.042 (+42%)',
+    tone: 'worse',
+  });
 });

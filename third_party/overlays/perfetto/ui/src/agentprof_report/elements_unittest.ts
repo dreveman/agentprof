@@ -95,7 +95,7 @@ test('an element without data is an error, not an empty card', async () => {
     .rejects.toMatchObject({problems: [2, 3, 4, 5].map((line) => expect.stringMatching(`^Line ${line}: .* has no data for this element`))});
 });
 
-const PROFILE_ELEMENTS = ['summary', 'activity', 'turns', 'models', 'tools', 'tool-calls', 'scripts', 'parallelism', 'context',
+const PROFILE_ELEMENTS = ['summary', 'activity', 'cost', 'turns', 'models', 'tools', 'tool-calls', 'scripts', 'parallelism', 'context',
   'sessions', 'health', 'system', 'processes', 'threads'];
 
 test('recorded text stays out of a report unless it is asked for', async () => {
@@ -135,18 +135,19 @@ test('profiles are chosen by the number that --profiles lists', async () => {
 // The same numbers twice: what agents read, and what people see.
 const EVIDENCE: Readonly<Record<string, ReadonlyArray<readonly [text: string, drawn: string]>>> = {
   'link': [['Open in Agent Profiler', 'Open in Agent Profiler']],
-  'summary': [['duration_ms: 10000', '10.00 s'], ['tokens_per_s: 50', 'TOKENS/S50'], ['context_share: 0.025', '2.5%']],
+  'summary': [['duration_ms: 10000', '10.00 s'], ['tokens_per_s: 50', 'TOKENS/S50'], ['context_share: 0.025', '2.5%'], ['cost_usd: 0.042', 'TOTAL COST$0.042']],
   'activity': [['models_only_ms: 5900', '5.90 s'], ['scripts_only_ms: 50', '50.0 ms'], ['harness_cpu_ms: 500', '500.0 ms harness CPU']],
-  'turns': [['models_only_ns: 6000000000', 'Model 6.00 s'], ['| 501 | assistant-message | — | 3000000000 | 150 | 200 |', '150.0 ms · 200 output tokens'],
+  'cost': [['cost_usd: 0.042', '$0.042'], ['cost_cache_write_usd: 0.02', 'Cache write: $0.020']],
+  'turns': [['models_only_ns: 6000000000', 'Model 6.00 s'], ['| 501 | assistant-message | — | 3000000000 | 150 | 200 |', '$0.025 · first content 150.0 ms · 200 output tokens'],
     ['| 3000 | 100 | 201 | tool-execution | bash | 300000000 |', '300 ms']],
-  'models': [['first_content_ms: 150.5', '150.5 ms'], ['output_tokens: 300', '300']],
+  'models': [['first_content_ms: 150.5', '150.5 ms'], ['output_tokens: 300', '300'], ['cost_usd: 0.037', '$0.037']],
   'tools': [['| bash | 1 | 300 | 300 | 1 | 1 | 0 |', '300.0 ms75.0%300.0 ms'], ['cpu_ms: 114', '114.0 ms']],
   'tool-calls': [['| 201 | bash | 120.5 | 0 | 1 |', '120.5 ms'], ['child_processes: bash,node', 'bash,node']],
   'scripts': [['line_count: 3 · calls: 1 · duration_ms: 70', '3 lines70.0 ms1']],
   'parallelism': [['parallel_ms: 20 · peak_tools: 2', 'Peak concurrent tools2Time with 2+ tools20.0 ms']],
   'context': [['estimated_tokens: 5000 · window_tokens: 200000', '5,000 estimated tokens of 200,000'], ['"messages":2500', 'Conversation2,500'],
     ['delta_tokens: 2400', '+2,400']],
-  'sessions': [['| 1 | — | Primary | pi | model-a |', 'model-a'], ['| 10000 | 6000 | 50 | 1 |', '502.5%10.00 s1']],
+  'sessions': [['| 1 | — | Primary | pi | model-a |', 'model-a'], ['| 10000 | 6000 | 50 | 1 |', '502.5%10.00 s$0.0421']],
   'health': [['incomplete: 1 · unavailable_children: 1', '1 child sessions have no retained recording'], ['| Lane overflows | 2 |', 'Lane overflows2']],
   'system': [['harness_cpu_ms: 500', '500.0 ms'], ['min_mem_available_pct: 65.9', '65.9%']],
   'processes': [['| 1 | 10 | pi | harness | 0 | 2 | 500 | 60 | 40 |', 'pi10harness2500.0 ms60.0 ms40.0 ms']],

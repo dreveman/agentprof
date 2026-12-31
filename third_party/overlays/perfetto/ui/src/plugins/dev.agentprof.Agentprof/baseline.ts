@@ -4,7 +4,7 @@
 // share, errors) or higher (throughput) is generally preferable, while
 // remaining descriptive only across profiles that may cover different tasks.
 
-export type DeltaKind = 'duration' | 'tokens' | 'count' | 'rate' | 'share';
+export type DeltaKind = 'duration' | 'tokens' | 'count' | 'rate' | 'share' | 'cost';
 export type DeltaMode = 'both' | 'percent' | 'off';
 export type MetricPolarity = 'higher_is_better' | 'lower_is_better' | 'neutral';
 export type DeltaTone = 'better' | 'worse' | 'neutral';
@@ -58,6 +58,13 @@ function formatAbsolute(difference: number, kind: DeltaKind): string {
   const prefix = sign(difference), amount = Math.abs(difference);
   if (kind === 'duration') {
     return prefix + (amount >= 1000 ? `${(amount / 1000).toFixed(2)} s` : `${amount.toFixed(1)} ms`);
+  }
+  if (kind === 'cost') {
+    const formatted = amount === 0 ? '0.00'
+      : amount < 0.01 ? amount.toFixed(4)
+      : amount < 1 ? amount.toFixed(3)
+      : amount.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    return `${prefix}$${formatted}`;
   }
   if (kind === 'share') return `${prefix}${(amount * 100).toFixed(1)} pts`;
   if (kind === 'rate') return `${prefix}${amount.toLocaleString('en-US', {maximumFractionDigits: 1})}`;

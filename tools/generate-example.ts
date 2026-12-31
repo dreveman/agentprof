@@ -25,6 +25,17 @@ recorder.setRunConfiguration({model: "opus-5", provider: "synthetic", effort: "h
 const started = await recorder.start();
 if (!started.started) throw new Error(started.message);
 const tracks = recorder.trackSet()!;
+const pricedRecorder = new Recorder({ config, outDir: resolve(outDir, 'captures'), sessionTag: "priced",
+  identity: { pid: 1002, processName: "pi-priced", labels: ["session:agentprof-priced"],
+    mainThread: {tid: 1002, name: "pi"} }, machineId: 101 });
+pricedRecorder.setRunConfiguration({
+  model: "claude-sonnet-4-5", provider: "anthropic", effort: "medium",
+  contextWindowTokens: 200000, activeToolCount: 4, sessionLabels: ["baseline"],
+  modelCost: {input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75},
+});
+const pricedStarted = await pricedRecorder.start();
+if (!pricedStarted.started) throw new Error(pricedStarted.message);
+const pTracks = pricedRecorder.trackSet()!;
 // Bun may use a process-relative hrtime epoch. Let it advance before backfilling
 // the synthetic run so every encoded timestamp is nonnegative.
 await new Promise((resolve) => setTimeout(resolve, 4100));
@@ -101,3 +112,50 @@ const badClock = buildTracePacket({seqId: 0x7ffffffe, machineId: 101,
 await writeFile(resolve(outDir, "import-error.pftrace"),
   Buffer.concat([await readFile(path), framePacket(badClock)]));
 console.log(path);
+
+// Priced Pi fixture exercising USD cost totals, 4-way splits, auxiliary
+// compaction spend, and the llm.cost_usd timeline counter.
+const pBase = pricedRecorder.captureTimestamp() - 2_000_000_000n;
+const pAt = (ms: number) => pBase + BigInt(ms) * 1_000_000n;
+const pPrompt = pricedRecorder.beginSlice({cat: "agent", trackUuid: pTracks.sessionUuid, name: "prompt", tNs: pAt(0),
+  annotations: {kind: "prompt", text: "Synthetic priced run"}})!;
+const pMsg1 = pricedRecorder.beginSlice({cat: "llm", trackUuid: pTracks.responseUuid, name: "response", tNs: pAt(50),
+  annotations: {kind: "assistant-message"}})!;
+const pUsage1 = {
+  input: 1000, output: 200, cacheRead: 0, cacheWrite: 2000,
+  cost: {input: 0.003, output: 0.003, cacheRead: 0, cacheWrite: 0.0075, total: 0.0135},
+};
+pricedRecorder.emitEnd(pMsg1, assistantAnnotations({model: "claude-sonnet-4-5", provider: "anthropic", stopReason: "toolUse",
+  usage: pUsage1}, {startNs: pAt(50), firstUpdateNs: pAt(200), updates: 4, bytes: 80}, pAt(600)), pAt(600));
+pricedRecorder.recordTokenUsage({usage: pUsage1}, pAt(600));
+const pTool = pricedRecorder.beginToolSlice("priced-read", "read", pAt(650))!;
+pricedRecorder.emitEnd(pTool, {is_error: false}, pAt(720));
+const pTool2 = pricedRecorder.beginToolSlice("priced-grep", "grep", pAt(730))!;
+pricedRecorder.emitEnd(pTool2, {is_error: false}, pAt(760));
+const pTool3 = pricedRecorder.beginToolSlice("priced-edit", "edit", pAt(770))!;
+pricedRecorder.emitEnd(pTool3, {is_error: false}, pAt(800));
+const pTool4 = pricedRecorder.beginToolSlice("priced-bash", "bash", pAt(810))!;
+pricedRecorder.emitEnd(pTool4, {is_error: false}, pAt(840));
+const pMsg2 = pricedRecorder.beginSlice({cat: "llm", trackUuid: pTracks.responseUuid, name: "response", tNs: pAt(850),
+  annotations: {kind: "assistant-message"}})!;
+const pUsage2 = {
+  input: 500, output: 300, cacheRead: 2800, cacheWrite: 400,
+  cost: {input: 0.0015, output: 0.0045, cacheRead: 0.00084, cacheWrite: 0.0015, total: 0.00834},
+};
+pricedRecorder.emitEnd(pMsg2, assistantAnnotations({model: "claude-sonnet-4-5", provider: "anthropic", stopReason: "stop",
+  usage: pUsage2}, {startNs: pAt(850), firstUpdateNs: pAt(950), updates: 5, bytes: 100}, pAt(1400)), pAt(1400));
+pricedRecorder.recordTokenUsage({usage: pUsage2}, pAt(1400));
+pricedRecorder.emitEnd(pPrompt, undefined, pAt(1450));
+const pCompact = pricedRecorder.beginSlice({cat: "session", trackUuid: pTracks.compactionUuid, name: "compact", tNs: pAt(1500),
+  annotations: {kind: "compaction", reason: "threshold", tokens_before: 3700}})!;
+pricedRecorder.emitEnd(pCompact, {
+  status: "success", tokens_after: 1200,
+  cost_usd: 0.004, cost_input_usd: 0.0025, cost_output_usd: 0.0015,
+  cost_cache_read_usd: 0, cost_cache_write_usd: 0,
+}, pAt(1700));
+pricedRecorder.recordTokenUsage({usage: {cost: {total: 0.004}}}, pAt(1700));
+const pricedManifest = await pricedRecorder.stop("priced");
+if (!pricedManifest || pricedManifest.shutdownTruncated) throw new Error("Priced fixture did not finalize");
+const pricedPath = resolve(outDir, "priced.pftrace");
+await copyFile(pricedManifest.path, pricedPath);
+console.log(pricedPath);

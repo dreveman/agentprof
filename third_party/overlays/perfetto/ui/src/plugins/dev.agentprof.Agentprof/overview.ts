@@ -47,7 +47,7 @@ import {
 import {modelDisplayName} from './model_display';
 import type {DeltaMode} from './baseline';
 import {harnessIcons, profileDisplayLabel, sessionLabels} from './profile_cells';
-import {duration, number, value, type Row} from './profile_format';
+import {duration, formatCostUsd, number, numericOrUndefined, value, type Row} from './profile_format';
 import {ProfileViews, type ProfileData} from './profile_views';
 import {addInference} from './turn_inference';
 import {loadedTurns, TurnsView} from './turns_view';
@@ -91,6 +91,7 @@ function profilePickerOption(row: Row, index: number): {description: string; con
   const details = [
     ...labels,
     subagents > 0 ? `${subagents} subagent${subagents === 1 ? '' : 's'}` : undefined,
+    numericOrUndefined(row.cost_usd) !== undefined ? formatCostUsd(row.cost_usd) : undefined,
     duration(row.duration_ms),
   ].filter(Boolean).join(' · ');
   const description = [value(row.harness), label, model, details]
@@ -768,6 +769,7 @@ export class Overview implements m.ClassComponent<Attrs> {
           views.overviewCard(inference && this.inferenceSummary(inference, linked.map(item => item.span),
             linked.some(item => number(item.coverage.accelerator) > 0))),
           views.activityCard(),
+          views.costCard(),
           views.contextSummaryCard(),
           views.modelsCard(),
           views.topToolsCard(),

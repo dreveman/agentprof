@@ -9,7 +9,7 @@ import type {SqlValue} from '../../trace_processor/query_result';
 import {deltaInfo, type DeltaKind, type DeltaMode, type MetricPolarity} from './baseline';
 import {modelDisplayName} from './model_display';
 import {harnessIcons} from './profile_cells';
-import {duration} from './profile_format';
+import {duration, formatCostUsd, numericOrUndefined} from './profile_format';
 import {SelectMenu} from './select_menu';
 
 type Row = Record<string, SqlValue>;
@@ -142,11 +142,14 @@ interface CacheStats {
   modelChanges: number;
   noCacheSeen: number;
   cachedShare?: number;
+  totalCostUsd: number;
+  costRows: number;
 }
 
 function cacheStats(rows: Row[]): CacheStats {
   let promptTokens = 0, cachedTokens = 0, lostTokens = 0, measuredLostRows = 0;
   let unexplainedLost = 0, expectedLost = 0, modelChanges = 0, noCacheSeen = 0;
+  let totalCostUsd = 0, costRows = 0;
   for (const r of rows) {
     promptTokens += Math.max(0, n(r.prompt_tokens));
     cachedTokens += Math.max(0, n(r.cache_read_tokens));
@@ -161,11 +164,17 @@ function cacheStats(rows: Row[]): CacheStats {
     }
     if (r.cache_loss_cause === 'model_change') modelChanges++;
     if (r.cache_loss_cause === 'no_cache_seen') noCacheSeen++;
+    const cost = numericOrUndefined(r.cost_usd);
+    if (cost !== undefined) {
+      totalCostUsd += cost;
+      costRows++;
+    }
   }
   return {
     responses: rows.length, promptTokens, cachedTokens, lostTokens, measuredLostRows,
     unexplainedLost, expectedLost, modelChanges, noCacheSeen,
     cachedShare: promptTokens > 0 ? cachedTokens / promptTokens : undefined,
+    totalCostUsd, costRows,
   };
 }
 
@@ -192,6 +201,16 @@ function cacheDetailSummary(row: Row): string {
   if (write > 0) parts.push(`${format(write)} cache write`);
   if (row.idle_gap_ms !== null && row.idle_gap_ms !== undefined && n(row.idle_gap_ms) >= 60_000) {
     parts.push(`idle ${duration(row.idle_gap_ms)}`);
+  }
+  const costUsd = numericOrUndefined(row.cost_usd);
+  if (costUsd !== undefined) {
+    const split = [
+      numericOrUndefined(row.cost_input_usd) ? `in ${formatCostUsd(row.cost_input_usd)}` : '',
+      numericOrUndefined(row.cost_cache_write_usd) ? `write ${formatCostUsd(row.cost_cache_write_usd)}` : '',
+      numericOrUndefined(row.cost_cache_read_usd) ? `read ${formatCostUsd(row.cost_cache_read_usd)}` : '',
+      numericOrUndefined(row.cost_output_usd) ? `out ${formatCostUsd(row.cost_output_usd)}` : '',
+    ].filter(Boolean);
+    parts.push(split.length > 0 ? `${formatCostUsd(costUsd)} (${split.join(', ')})` : formatCostUsd(costUsd));
   }
   return parts.join(' · ');
 }
@@ -529,10 +548,11 @@ export class ContextView implements m.ClassComponent<Attrs> {
         }, m('title', `Baseline: ${format(baseLastPoint[baseLineField])} tokens at ${((n(baseLastPoint.ts) - baseSeries.start) / 1e9).toFixed(2)} s`)),
         compact.filter(c => n(c.ts) >= start && n(c.ts) <= end).map(c => m('line', {x1: x(c.ts), x2: x(c.ts), y1: 20, y2: 175,
           stroke: 'currentColor', 'stroke-dasharray': '2 4'}, m('title',
-            c.before_tokens !== null && c.before_tokens !== undefined &&
+            (c.before_tokens !== null && c.before_tokens !== undefined &&
             c.after_tokens !== null && c.after_tokens !== undefined
               ? `Compaction: ${format(c.before_tokens)} → ${format(c.after_tokens)} tokens (${format(c.reclaimed_tokens)} reclaimed)`
-              : 'Compaction'))),
+              : 'Compaction') +
+            (numericOrUndefined(c.cost_usd) !== undefined ? ` · ${formatCostUsd(c.cost_usd)}` : '')))),
         samples.map(s => m('g', {onclick: () => {saved.sample.set(n(s.event_id));}, role: 'button', tabindex: 0,
           'aria-label': `Inspect context at ${((n(s.ts) - start) / 1e9).toFixed(2)} seconds`,
           onkeydown: (e: KeyboardEvent) => {if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); saved.sample.set(n(s.event_id));}}},
@@ -574,7 +594,11 @@ export class ContextView implements m.ClassComponent<Attrs> {
                 ` · ${(curCacheStats.cachedShare * 100).toFixed(1)}% cached (${format(curCacheStats.cachedTokens)} / ${format(curCacheStats.promptTokens)})`),
               baseCacheStats?.cachedShare !== undefined && curCacheStats.cachedShare !== undefined &&
                 renderDeltaSpan(curCacheStats.cachedShare, baseCacheStats.cachedShare, 'share', deltaMode, 'higher_is_better',
-                  `Baseline cached share: ${(baseCacheStats.cachedShare * 100).toFixed(1)}%`))),
+                  `Baseline cached share: ${(baseCacheStats.cachedShare * 100).toFixed(1)}%`),
+              curCacheStats.costRows > 0 && m('span.ap-muted', ` · ${formatCostUsd(curCacheStats.totalCostUsd)}`),
+              curCacheStats.costRows > 0 && baseCacheStats !== undefined && baseCacheStats.costRows > 0 &&
+                renderDeltaSpan(curCacheStats.totalCostUsd, baseCacheStats.totalCostUsd, 'cost', deltaMode, 'lower_is_better',
+                  `Baseline response cost: ${formatCostUsd(baseCacheStats.totalCostUsd)}`))),
           baseCacheStats !== undefined && m('.ap-context-cache__compare',
             m('.ap-context-cache__compare-item',
               m('span.ap-label', 'Lost reusable tokens'),
@@ -592,7 +616,17 @@ export class ContextView implements m.ClassComponent<Attrs> {
                   CACHE_COLORS.cached),
               curCacheStats.cachedShare !== undefined && baseCacheStats.cachedShare !== undefined &&
                 renderDeltaSpan(curCacheStats.cachedShare, baseCacheStats.cachedShare, 'share', deltaMode, 'higher_is_better',
-                  `Baseline cached share: ${(baseCacheStats.cachedShare * 100).toFixed(1)}%`))),
+                  `Baseline cached share: ${(baseCacheStats.cachedShare * 100).toFixed(1)}%`)),
+            (curCacheStats.costRows > 0 || baseCacheStats.costRows > 0) && m('.ap-context-cache__compare-item',
+              m('span.ap-label', 'Response cost'),
+              m('strong', curCacheStats.costRows > 0 ? formatCostUsd(curCacheStats.totalCostUsd) : 'Not recorded'),
+              curCacheStats.costRows > 0 && baseCacheStats.costRows > 0 &&
+                parallelBars(curCacheStats.totalCostUsd, baseCacheStats.totalCostUsd,
+                  Math.max(curCacheStats.totalCostUsd, baseCacheStats.totalCostUsd),
+                  `Response cost ${formatCostUsd(curCacheStats.totalCostUsd)} vs baseline ${formatCostUsd(baseCacheStats.totalCostUsd)}`),
+              curCacheStats.costRows > 0 && baseCacheStats.costRows > 0 &&
+                renderDeltaSpan(curCacheStats.totalCostUsd, baseCacheStats.totalCostUsd, 'cost', deltaMode, 'lower_is_better',
+                  `Baseline response cost: ${formatCostUsd(baseCacheStats.totalCostUsd)}`))),
           m('svg.ap-context-cache__chart', {
             viewBox: '0 0 1000 132',
             role: 'img',
