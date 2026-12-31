@@ -1114,17 +1114,16 @@ export class ProfileViews {
       sessionFact('Prompt tokens', [tokens(row.prompt_tokens), promptCoverage(row), fact('prompt_tokens')]),
       sessionFact('Cache read', [tokens(row.cache_read_tokens), fact('cache_read_tokens')]),
       sessionFact('Output tokens', [tokens(row.output_tokens), fact('output_tokens')]),
-      (hasRecordedCost(row) || hasRecordedCost(baselineRow)) &&
-        sessionFact('Recorded cost', [formatCostUsd(row.cost_usd), costCoverage(row), fact('cost_usd')]),
-      (hasRecordedCost(row) && (row.cost_input_usd != null || row.cost_cache_write_usd != null ||
-        row.cost_cache_read_usd != null || row.cost_output_usd != null)) &&
-        sessionFact('Cost breakdown', [
-          row.cost_input_usd != null && `Input ${formatCostUsd(row.cost_input_usd)}`,
-          row.cost_cache_write_usd != null && `Cache write ${formatCostUsd(row.cost_cache_write_usd)}`,
-          row.cost_cache_read_usd != null && `Cache read ${formatCostUsd(row.cost_cache_read_usd)}`,
-          row.cost_output_usd != null && `Output ${formatCostUsd(row.cost_output_usd)}`,
-        ].filter(Boolean).join(' · ')),
-      numericOrUndefined(row.auxiliary_cost_usd) !== undefined && number(row.auxiliary_cost_usd) > 0 &&
+      (row.cost_input_usd != null || baselineRow?.cost_input_usd != null) &&
+        sessionFact('Input cost', [formatCostUsd(row.cost_input_usd), fact('cost_input_usd')]),
+      (row.cost_cache_write_usd != null || baselineRow?.cost_cache_write_usd != null) &&
+        sessionFact('Cache write cost', [formatCostUsd(row.cost_cache_write_usd), fact('cost_cache_write_usd')]),
+      (row.cost_cache_read_usd != null || baselineRow?.cost_cache_read_usd != null) &&
+        sessionFact('Cache read cost', [formatCostUsd(row.cost_cache_read_usd), fact('cost_cache_read_usd')]),
+      (row.cost_output_usd != null || baselineRow?.cost_output_usd != null) &&
+        sessionFact('Output cost', [formatCostUsd(row.cost_output_usd), fact('cost_output_usd')]),
+      ((numericOrUndefined(row.auxiliary_cost_usd) !== undefined && number(row.auxiliary_cost_usd) > 0) ||
+        (numericOrUndefined(baselineRow?.auxiliary_cost_usd) !== undefined && number(baselineRow?.auxiliary_cost_usd) > 0)) &&
         sessionFact('Compaction / helper cost', [formatCostUsd(row.auxiliary_cost_usd), fact('auxiliary_cost_usd')]),
       nested && sessionFact('Tokens/s', rateMarker(row.tokens_per_s, fastestRate)),
       nested && sessionFact('Context usage', shareBar(row.context_share,
