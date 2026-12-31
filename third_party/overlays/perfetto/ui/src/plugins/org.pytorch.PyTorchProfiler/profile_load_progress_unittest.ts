@@ -22,6 +22,8 @@ test('profile progress is indeterminate until work is known, then shows steps wi
   expect(
     root.querySelector('[role="progressbar"]')?.hasAttribute('aria-valuenow'),
   ).toBe(false);
+  expect(root.querySelector('.pf-pytorch-loading__indeterminate')).not.toBeNull();
+  expect(root.querySelector('.pf-pytorch-loading__fill')).toBeNull();
   expect(root.textContent).toContain('Elapsed 1.20 s');
   expect(root.textContent).toContain(active.detail);
 
@@ -37,6 +39,10 @@ test('profile progress is indeterminate until work is known, then shows steps wi
   expect(
     root.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow'),
   ).toBe('1');
+  expect(root.querySelector('.pf-pytorch-loading__indeterminate')).toBeNull();
+  expect(
+    root.querySelector<HTMLElement>('.pf-pytorch-loading__fill')?.style.width,
+  ).toBe('33%');
   expect(root.textContent).toContain('Step 2 of 3 · 33% · 1.20 s');
 });
 

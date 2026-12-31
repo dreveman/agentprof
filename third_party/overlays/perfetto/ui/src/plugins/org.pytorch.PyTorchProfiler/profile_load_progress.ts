@@ -75,9 +75,15 @@ export function renderProfileLoadProgress(attrs: ProgressAttrs): m.Children {
         'aria-valuenow': bounded ? position.completed : undefined,
         'aria-valuetext': stepLabel,
       },
-      m('.pf-pytorch-loading__fill', {
-        style: bounded ? {width: `${pct}%`} : undefined,
-      }),
+      bounded
+        ? m('.pf-pytorch-loading__fill', {
+            key: 'bounded',
+            style: {width: `${pct}%`},
+          })
+        : m('.pf-pytorch-loading__indeterminate', {
+            key: 'indeterminate',
+            'aria-hidden': 'true',
+          }),
     ),
     active &&
       m(
