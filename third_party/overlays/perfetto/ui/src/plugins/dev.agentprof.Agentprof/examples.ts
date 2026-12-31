@@ -58,7 +58,7 @@ export const EXAMPLES = {
     title: 'Open Codex example',
     traceName: 'codex-coding',
     description: 'Coding task using scripted tools to inspect files, fix interval calculations, and run regression tests.',
-    metadata: 'Codex · OpenAI GPT-6-Luna · Low effort · 1 session',
+    metadata: 'Codex · OpenAI GPT-6.1-Sol · Low effort · 1 session',
     harnesses: ['codex'],
     icon: 'smart_toy',
   },
@@ -66,7 +66,7 @@ export const EXAMPLES = {
     routeId: 'muse', commandId: 'dev.agentprof.Agentprof.OpenMuseExample',
     title: 'Open Muse Code example', traceName: 'muse-code-coding',
     description: 'Coding task fixing interval calculations, adding regression tests, and checking the results.',
-    metadata: 'Muse Code · Meta Muse Spark 1.3 Contributor · Low effort · 3 sessions', harnesses: ['muse'], icon: 'smart_toy',
+    metadata: 'Muse Code · Meta Muse Ember 1.1 · Low effort · 1 session', harnesses: ['muse'], icon: 'smart_toy',
   },
   inference: {
     routeId: 'sglang',

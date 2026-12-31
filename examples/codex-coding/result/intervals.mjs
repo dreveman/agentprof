@@ -11,15 +11,12 @@ export function summarizeIntervals(intervals) {
   let activeMs = 0;
   let peakConcurrency = 0;
   let concurrency = 0;
-  let previousTime;
+  let unionStart = 0;
   for (const [time, delta] of events) {
-    if (previousTime !== undefined && concurrency > 0) {
-      activeMs += time - previousTime;
-    }
+    if (concurrency === 0) unionStart = time;
     concurrency += delta;
+    if (concurrency === 0) activeMs += time - unionStart;
     peakConcurrency = Math.max(peakConcurrency, concurrency);
-    previousTime = time;
   }
-
   return {activeMs, peakConcurrency};
 }

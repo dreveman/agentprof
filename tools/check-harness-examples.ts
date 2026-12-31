@@ -36,7 +36,8 @@ try {
       'categories',(SELECT JSON_GROUP_ARRAY(category) FROM (SELECT DISTINCT category FROM dev_agentprof_slices)),
       'system',(SELECT JSON_OBJECT(
         'has_system_data',has_system_data,'has_sched',has_sched,'has_thread_state',has_thread_state,
-        'has_process_stats',has_process_stats,'has_sys_stats',has_sys_stats,'child_processes',child_processes
+        'has_process_stats',has_process_stats,'has_sys_stats',has_sys_stats,
+        'has_perf_samples',has_perf_samples,'child_processes',child_processes
       ) FROM dev_agentprof_system_profile_summary LIMIT 1)
     ) AS result;`);
 
@@ -87,7 +88,8 @@ try {
         has_thread_state: 1,
         has_process_stats: 1,
         has_sys_stats: 1,
-        child_processes: 7,
+        has_perf_samples: manifest.systemTraceHasPerf ? 1 : 0,
+        child_processes: manifest.systemTraceChildProcesses ?? 7,
       });
     }
   }

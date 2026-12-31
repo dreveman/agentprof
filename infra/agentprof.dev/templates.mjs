@@ -241,14 +241,14 @@ ${renderHeader({ section: 'home', brand })}
                 <span class="stack-layer__num">02</span>
                 <div>
                   <strong>OS &amp; Runtime</strong>
-                  <span class="stack-layer__sub">Perfetto tracebox · CPU sched · Runnable · D-state I/O · RSS</span>
+                  <span class="stack-layer__sub">Perfetto tracebox · CPU sched · Perf callstacks · D-state I/O · RSS</span>
                 </div>
               </div>
               <div class="stack-layer__bars" aria-hidden="true">
-                <span class="tbar tbar--sys" style="left:1.5%;width:21%">CPU 246ms</span>
+                <span class="tbar tbar--sys" style="left:1.5%;width:21%">CPU 1.11s</span>
                 <span class="tbar tbar--warn" style="left:24%;width:17%">D-state</span>
-                <span class="tbar tbar--sys" style="left:42.5%;width:27%">Children 377ms</span>
-                <span class="tbar tbar--teal" style="left:71%;width:27.5%">RSS 465 MiB</span>
+                <span class="tbar tbar--sys" style="left:42.5%;width:27%">Children 637ms</span>
+                <span class="tbar tbar--teal" style="left:71%;width:27.5%">179 perf stacks</span>
               </div>
             </button>
 

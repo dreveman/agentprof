@@ -1,17 +1,19 @@
 [
   {
-    "sessionId": "2ad8f760-831f-42f8-afc6-b7fbe511b74c",
-    "eventsSha256": "4041c10ee4d6b0bdccf97cbd6efa1b9eac32813c5e7570cb10e503a678d2b2a4",
+    "round": 1,
+    "mode": "classic",
+    "sessionId": "cd3031fd-26d7-4472-803e-a3bc44dc2bb0",
+    "eventsSha256": "b153a9b0c1f195b7b6d33622288a1d9bea23f48ac4c4590eea2d52341e76c19e",
     "calls": [
       {
-        "toolCallId": "toolu_01EYn9vgnVHdTW3t8GjAJwPt",
+        "toolCallId": "toolu_01DVGQGb762vK9xpVt3UcZ8e",
         "toolName": "ci_list_failures",
         "args": {
           "run_id": "nightly-98"
         }
       },
       {
-        "toolCallId": "toolu_01SdKAodAftcuUKnYwNcTzKT",
+        "toolCallId": "toolu_01FzHbtqnW8RUr6dyR3UCJrG",
         "toolName": "ci_list_failures",
         "args": {
           "run_id": "nightly-98",
@@ -19,112 +21,112 @@
         }
       },
       {
-        "toolCallId": "toolu_013C5eUdLf6WBbEjyqmrRA3R",
+        "toolCallId": "toolu_011iW1RgPjrqetMCQzzoJa7Z",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c52c3f84fc81"
         }
       },
       {
-        "toolCallId": "toolu_0198LmtszkLUVdMYxmZR7hgP",
+        "toolCallId": "toolu_01ByMh2ugNf7Zw6XwDHq9v8q",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a7b1345dc257"
         }
       },
       {
-        "toolCallId": "toolu_01F7n2LJmCyaq8SFGu19be8v",
+        "toolCallId": "toolu_01EAt4oRLyuXrg5U5ANP9SY2",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "03f563e4195d"
         }
       },
       {
-        "toolCallId": "toolu_017tk4aj4FGihstgNrcCHnSk",
+        "toolCallId": "toolu_01SE99YAijCi8gtf38kiMFgR",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "3468097a2e11"
         }
       },
       {
-        "toolCallId": "toolu_01KHuSCTHbwSEDpRMzBg1yWR",
+        "toolCallId": "toolu_01LuMerVVbj8WPwo9dWvhryq",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "0be6defbf250"
         }
       },
       {
-        "toolCallId": "toolu_01AYWfFAxVy2pGGteUyCeo6r",
+        "toolCallId": "toolu_01BcpSRo3FMKACaib1z5zZrH",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "647c968df9e7"
         }
       },
       {
-        "toolCallId": "toolu_01XEFtUu3SLNJ37mRjKn8iVr",
+        "toolCallId": "toolu_01HLDb1rtbyQoRdbQ5miKMjQ",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b6167f8fd158"
         }
       },
       {
-        "toolCallId": "toolu_015ixabHRD56mmRrdM5utkVj",
+        "toolCallId": "toolu_01W6mVd2okd4UmzPziju2pka",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "fe1bab21583e"
         }
       },
       {
-        "toolCallId": "toolu_015iHisBr1UMvBtYWVpqwWy2",
+        "toolCallId": "toolu_01Toigdn1AYne2pfJSWfg9nN",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "f898a46da87b"
         }
       },
       {
-        "toolCallId": "toolu_01YGFMyCp1dYgq2rKPgKp8EQ",
+        "toolCallId": "toolu_01FVQtoTAg85BWiAerFAkKxC",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "2f1089a80470"
         }
       },
       {
-        "toolCallId": "toolu_01QTamUYqWugfhhB1puWc22L",
+        "toolCallId": "toolu_01LvYEJgE5kgpwJzbAVskRua",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8d98424353e5"
         }
       },
       {
-        "toolCallId": "toolu_01DWXe8YpnPgkeSzSf8TAvrK",
+        "toolCallId": "toolu_01K5wxpYG6d86cH8aFSDKUd5",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4126729b7eea"
         }
       },
       {
-        "toolCallId": "toolu_01LcMmnNt2zPbdYUoFkGmqva",
+        "toolCallId": "toolu_01479HrCa6MAYYUXsSARFvAE",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e0470641e7b3"
         }
       },
       {
-        "toolCallId": "toolu_015rUx2uSMU4JjVM8pj8oCp1",
+        "toolCallId": "toolu_01U3CkLZwQcQjxzQJqA7mZVq",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "3604cc9424a3"
         }
       },
       {
-        "toolCallId": "toolu_01J65iiW2msk9zGSss1ihXNM",
+        "toolCallId": "toolu_01BQgZpUTKiExCNe4BiLCzqC",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "30eb467eaa10"
         }
       },
       {
-        "toolCallId": "toolu_01HJTs4938ECFfyNAdpWLgYX",
+        "toolCallId": "toolu_01GnMxpjbYVy1RrRLnz2PH4b",
         "toolName": "ci_list_failures",
         "args": {
           "run_id": "nightly-98",
@@ -132,112 +134,112 @@
         }
       },
       {
-        "toolCallId": "toolu_018K2VKKeESCrDoTpEV5oG9w",
+        "toolCallId": "toolu_014x14fsFWnFywkYyZKLS3xU",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c4f5c1e91234"
         }
       },
       {
-        "toolCallId": "toolu_01DtG91FaqqL2KJDD3AQpD8e",
+        "toolCallId": "toolu_01BKfJ2jHQNbAzL1K5JpEETQ",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ad0732a163d0"
         }
       },
       {
-        "toolCallId": "toolu_01CoXkSguELkiv8esR2UMDZh",
+        "toolCallId": "toolu_01Ne9XC9RHhuGe8tZcLhDQ4P",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bd76e38e3db6"
         }
       },
       {
-        "toolCallId": "toolu_012iaVNB1jcvE5hcgPDc7366",
+        "toolCallId": "toolu_014z6Hfp41aDsU4YNuADZACW",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bbf07e8880f3"
         }
       },
       {
-        "toolCallId": "toolu_01BSVPVHKL3qqDpbLW17Qg4M",
+        "toolCallId": "toolu_01DV6rqranLV4VhotdiZppkj",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4a5a9559d165"
         }
       },
       {
-        "toolCallId": "toolu_01JSHxpx6jdbs4vvHjoTVG98",
+        "toolCallId": "toolu_0193SFiU8pacsT6CfvnDdc6E",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ab5478426559"
         }
       },
       {
-        "toolCallId": "toolu_01CEZZo9Kz8rauXwdRCRoZKs",
+        "toolCallId": "toolu_015ztgEJ9GoiE4RvUuqcYWuL",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e2505f55bf9e"
         }
       },
       {
-        "toolCallId": "toolu_017hgwoszBPGn3VaSfePEdze",
+        "toolCallId": "toolu_0129Z1mgbVMk7KSM6Mq1TbYL",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "af630451ef7c"
         }
       },
       {
-        "toolCallId": "toolu_0188KKmraURTrKceWyxpQR52",
+        "toolCallId": "toolu_016rsxT26MG2oX4HmubKgNGg",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9747c72f1373"
         }
       },
       {
-        "toolCallId": "toolu_0191TaJJ2KqaSP67QDG2nW9V",
+        "toolCallId": "toolu_01F7RCEtiTCMAkSKRwgA3LK4",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "53c004f632e6"
         }
       },
       {
-        "toolCallId": "toolu_01QLFzzGrWm11ZFEkJNziySt",
+        "toolCallId": "toolu_019KVb8HUpXfbfx4hPNeTwDW",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "3f1af1a53173"
         }
       },
       {
-        "toolCallId": "toolu_01LdCAgA5bcBKA9VDBSLSebV",
+        "toolCallId": "toolu_01X4jwhCsq5ZG4Xyr9M79V7M",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e1f7be9fa747"
         }
       },
       {
-        "toolCallId": "toolu_01FLAXu32RXmcq87NvRHQz5M",
+        "toolCallId": "toolu_01HdMvRUDoqa3BZcuws1nB9M",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "55fc268080a6"
         }
       },
       {
-        "toolCallId": "toolu_01QQaUbyCrgh4SBAfLjAYtS3",
+        "toolCallId": "toolu_01P3KBu2UesDhpvvCjJpCLoo",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8a66e9bd1145"
         }
       },
       {
-        "toolCallId": "toolu_01MhpnjDZ9cUQKVAK6YQSy6E",
+        "toolCallId": "toolu_01FVaNf1Ycf36PaDdVps8Mnv",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "add1926af150"
         }
       },
       {
-        "toolCallId": "toolu_015cfqXiXan35ADBV8bTy4iA",
+        "toolCallId": "toolu_0148mmCRUSzVH7dnYr7sjCzt",
         "toolName": "ci_list_failures",
         "args": {
           "run_id": "nightly-98",
@@ -245,2541 +247,2732 @@
         }
       },
       {
-        "toolCallId": "toolu_01F875FwB6Y1NaH55ZZZE92Z",
+        "toolCallId": "toolu_016vPBiC4z9x3qFSJXtVSW9t",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5f62804c7bcd"
         }
       },
       {
-        "toolCallId": "toolu_01RiYuMxCdY8JYbJozXpWo31",
+        "toolCallId": "toolu_01Ej3bcMSMEc6n9dSi9TcD9M",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "98affe857d68"
         }
       },
       {
-        "toolCallId": "toolu_01SD885NfXB6aTB8TAX21DCX",
+        "toolCallId": "toolu_013ZAzBw3poVxQPMusmXQ7f6",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b1d4ec85f896"
         }
       },
       {
-        "toolCallId": "toolu_01RxjerStdw4eeftpHq9wCYv",
+        "toolCallId": "toolu_016uCJsTJCChktkNLyWEhzPG",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "698adf876ade"
         }
       },
       {
-        "toolCallId": "toolu_01Ku2Ua91FG5vg7CvckG5qGh",
+        "toolCallId": "toolu_01B43izTkWLagHBhfLxWWYMQ",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7c25ece834e4"
         }
       },
       {
-        "toolCallId": "toolu_01UYXrrHk4riiX6s3KmTJBZA",
+        "toolCallId": "toolu_018xqjUp6C6eRMqGjU6AzVvd",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ad86b7d909e0"
         }
       },
       {
-        "toolCallId": "toolu_013b9m5rDZMJW2qJ54mPT9Qh",
+        "toolCallId": "toolu_01SdC6ZStCEMhSnKBuAwXi4b",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "f7bda0fa4362"
         }
       },
       {
-        "toolCallId": "toolu_018FtNdWHvd8UmNSwK27y8tG",
+        "toolCallId": "toolu_01Tp8BE8XHTf4jtTkMYdPogk",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4b7cd9821088"
         }
       },
       {
-        "toolCallId": "toolu_01TShYCkKaq1yMpe6Xw3UqBA",
+        "toolCallId": "toolu_01MQ7nL8g5Wud9pv1eY1Yhpb",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5c4768030ef3"
         }
       },
       {
-        "toolCallId": "toolu_018jiBo3N2E8S7XdESeLr9WT",
+        "toolCallId": "toolu_01EBGttRBdSbq2SoiQs52kHu",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b5b0f6bc8542"
         }
       },
       {
-        "toolCallId": "toolu_01XWM9U4636ojEhKDZjozrkv",
+        "toolCallId": "toolu_01KBUHs74Dtd95YKzrEpgRNg",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a37285c5a9a5"
         }
       },
       {
-        "toolCallId": "toolu_01KjHMPfMaa26qGJQzgJHSuX",
+        "toolCallId": "toolu_01SpFViCQTfRg6bECFQ1kTty",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6645bbfc6eac"
         }
       },
       {
-        "toolCallId": "toolu_01Em4CAkqyKowFGfdqbDbJQ5",
+        "toolCallId": "toolu_011XkEkq2fHcrJRjGgF9FfBw",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ec14f17714f2"
         }
       },
       {
-        "toolCallId": "toolu_01SipoYaYhD2gfzygPRZaoxN",
+        "toolCallId": "toolu_016uP68A4z7bdF9cyaagcdsH",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b3b4391c1e1c"
         }
       },
       {
-        "toolCallId": "toolu_01PTU2B76VcmbdS2oHz6k7cB",
+        "toolCallId": "toolu_01TgjyJHR5Q7nM51jr13xWLs",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c8c03d43d012"
         }
       },
       {
-        "toolCallId": "toolu_017brFvVmM8NKLkDkF2ccLsA",
+        "toolCallId": "toolu_0128xbGPJCsLanaW6mkpj8TL",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "83445ee46239"
         }
       },
       {
-        "toolCallId": "toolu_01642aYcvEPzUZJa4Hr2apPH",
+        "toolCallId": "toolu_01G5y6o86KgQj9as7Hj7QGnq",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "44eef6bb004d"
         }
       },
       {
-        "toolCallId": "toolu_01NjQEcJoE9XHJP3JxCqrqzU",
+        "toolCallId": "toolu_01D4gXBq9wUnspN9MtVoKeke",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6b297080b4e0"
         }
       },
       {
-        "toolCallId": "toolu_01U54BoEJgWNT1iQhmKbNqz8",
+        "toolCallId": "toolu_0149boTwC6QWFrpMdMrHPLGZ",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6c70a61e51f9"
         }
       },
       {
-        "toolCallId": "toolu_01EYjRipYQwRTb9T1EBhNq1m",
+        "toolCallId": "toolu_011em5JDgg2Tf5waCSoTTiMn",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "220e9c880371"
         }
       },
       {
-        "toolCallId": "toolu_01GKfMwjMzCiNBztYmo8esF1",
+        "toolCallId": "toolu_011nC7DR288gJC9beuYr6Xx8",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8aca0ab88846"
         }
       },
       {
-        "toolCallId": "toolu_018UUBxCQhyPbYqyw8tjiguV",
+        "toolCallId": "toolu_0165rjXwgMEpMSVJgoNfAJda",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b7cf4aa9444a"
         }
       },
       {
-        "toolCallId": "toolu_01X2ASZPrhqQdfDzYnKvKHpW",
+        "toolCallId": "toolu_01DdEcigbsn63NKLpovfHPbM",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6f3549a1f0da"
         }
       },
       {
-        "toolCallId": "toolu_018FF2bndsBGmpwRYdH9ETZu",
+        "toolCallId": "toolu_01Ff81W1w25Z136FQAmePV9f",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bd7fb9c4ba5a"
         }
       },
       {
-        "toolCallId": "toolu_01XVCR921NNVWNrn4izDLqvy",
+        "toolCallId": "toolu_01FiRDPrtarv5pb3sxyaW9BR",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ac2208e06917"
         }
       },
       {
-        "toolCallId": "toolu_01E2WUnoL8wjSNWwtwkcB8T8",
+        "toolCallId": "toolu_01NXu7N6quN8ykd51c7CX3tP",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9f674d9addb5"
         }
       },
       {
-        "toolCallId": "toolu_01Q6K6z3TihZGdow9m3AkiNG",
+        "toolCallId": "toolu_012HKvcohJidnJ5CyN3PTgPr",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "833cfc476e50"
         }
       },
       {
-        "toolCallId": "toolu_01NK6CjQm586d8tNXRb2XDyW",
+        "toolCallId": "toolu_01PVh6nxasmZfa8bepMqFbWB",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c2c0841e3354"
         }
       },
       {
-        "toolCallId": "toolu_01SPavDkJ3Ae8VMVYsEjPgUJ",
+        "toolCallId": "toolu_019gYutxqH4Ko4ujzrboURGP",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "1db02524996e"
         }
       },
       {
-        "toolCallId": "toolu_01BUtnUUzpxG3CXJmC3TNQaZ",
+        "toolCallId": "toolu_015QRbPR8eCfFf1FjyJRU89w",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "eb78dc44fbf6"
         }
       },
       {
-        "toolCallId": "toolu_01J8PXxBVNaFZNCq9if2agiD",
+        "toolCallId": "toolu_01WuDekRkn6NKvnrJrLcQNyg",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "868395b8586d"
         }
       },
       {
-        "toolCallId": "toolu_01P5JimiznwtpHnXGfukAadQ",
+        "toolCallId": "toolu_01CpaU7ymMwoRUMwNMu53NfU",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "80dd1ae1240b"
         }
       },
       {
-        "toolCallId": "toolu_013hEdJ4ojnsiwmYXVHCW9Pw",
+        "toolCallId": "toolu_01AwC75ojzxva77j4zEzxB3E",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a1221ec792ed"
         }
       },
       {
-        "toolCallId": "toolu_01RqY3FcdA4eiQboep1fXQbs",
+        "toolCallId": "toolu_01EbJk1JZkJKPZp6sRiNQMiw",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7e25e386fb6d"
         }
       },
       {
-        "toolCallId": "toolu_014q9A9APczvKqrBPPBtWR1S",
+        "toolCallId": "toolu_01Foof12XhN9Nd6vHi4zb6iA",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ea6328e0d0df"
         }
       },
       {
-        "toolCallId": "toolu_012U9wBzJCmLDq8d1CvKyjnd",
+        "toolCallId": "toolu_0196Da3iwCT9cjFuv2HP1yZk",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d50600c9aca1"
         }
       },
       {
-        "toolCallId": "toolu_01TVqn8rBE69s6V5eWdDZXEE",
+        "toolCallId": "toolu_019hwot4c8tjAypaZu6sFems",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "0046acbad83f"
         }
       },
       {
-        "toolCallId": "toolu_01Bd1oLERxbwsbgrMPuPV3KG",
+        "toolCallId": "toolu_01GLPywivvTMzgaEQapTbDAL",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "65e3992a9025"
         }
       },
       {
-        "toolCallId": "toolu_01HkTtu6jcmEMakNu77mXiLg",
+        "toolCallId": "toolu_01SWD9ceenemTqjfJD2XLQFN",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "44287edde3c6"
         }
       },
       {
-        "toolCallId": "toolu_01VMfs6Y9B4nZ76kimaq2s2v",
+        "toolCallId": "toolu_01NPuATBa8xtis3VDxjeFWRG",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "1168cafe6ab5"
         }
       },
       {
-        "toolCallId": "toolu_01RmAuezz3mMvzkHf1xJCwQt",
+        "toolCallId": "toolu_01K3w8KuYSPUeAPJDh1F8Z7H",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4c3798ab0859"
         }
       },
       {
-        "toolCallId": "toolu_01W1eKSd7wHJGaeYFMNx4mfm",
+        "toolCallId": "toolu_015GXZ1RWZU1HPETU1Ly7oEt",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "aa5feb7d7b97"
         }
       },
       {
-        "toolCallId": "toolu_014FmXavwCVHu1ANt9Zy8FRz",
+        "toolCallId": "toolu_01BvbhEk7MyNCNJCG9zf9LQH",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ebe543664dbc"
         }
       },
       {
-        "toolCallId": "toolu_01XsWuSwpRdwFRCyUZKAjojT",
+        "toolCallId": "toolu_013WikXg46XkqMN56AJaTyVc",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6f7634ea4dd9"
         }
       },
       {
-        "toolCallId": "toolu_01MnuNF7ApqVAe7C7FothZEX",
+        "toolCallId": "toolu_013oGV5THUVm8DL1no1c9Vg3",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "abb665616beb"
         }
       },
       {
-        "toolCallId": "toolu_01ScdwQp2Mpz1bBE7ndaEHdJ",
+        "toolCallId": "toolu_01KUQ5vFykuMfAcRXYB1ekeQ",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "41d684cad882"
         }
       },
       {
-        "toolCallId": "toolu_01T7NCstomEd7DeL4pTKCVgZ",
+        "toolCallId": "toolu_01B5e7ESXqGfBUheYsek9pG9",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8358222436e4"
         }
       },
       {
-        "toolCallId": "toolu_01Gkv2Hnig7svE9gPYwtiug6",
+        "toolCallId": "toolu_01SRfBW7snLmRLjYihrJy5zM",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "2ccdd92c95ef"
         }
       },
       {
-        "toolCallId": "toolu_01VED8Wxxb6BsgLvcjnz4EsW",
+        "toolCallId": "toolu_016REdGFE49igzvzBzVpuax1",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "3f072a16051e"
         }
       },
       {
-        "toolCallId": "toolu_01SwjuLpaSj8WtT3PU7cXBdi",
+        "toolCallId": "toolu_01WAyoiQFtBRKocHoqRXn5jQ",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "feb96230b099"
         }
       },
       {
-        "toolCallId": "toolu_017GDkWeczW9iUZr6ufwMVaB",
+        "toolCallId": "toolu_018yTmqM8hnZiwF7P7Pqraya",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "dd4b077df872"
         }
       },
       {
-        "toolCallId": "toolu_01AEsHTU31WFrRJdingnEV1W",
+        "toolCallId": "toolu_01DEKQ1xgEtLTP4cjVYAVHRt",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "665a0e767adc"
         }
       },
       {
-        "toolCallId": "toolu_01JebQ7PsheTuDAXdUGsM58b",
+        "toolCallId": "toolu_01X9edw5SZsnc5gMa3jSVShC",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5d85af6e83df"
         }
       },
       {
-        "toolCallId": "toolu_011DGeHFvx7Xn6Bi7dRDQYaM",
+        "toolCallId": "toolu_01JVnjoMG8iWPFQz3wwuvdN9",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e156ef8038ef"
         }
       },
       {
-        "toolCallId": "toolu_01KRdM3q2q4rUwJxjaFpn4ig",
+        "toolCallId": "toolu_01PNVQXVyYcsXNG5bUQWYwFL",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c0d3791d8c8b"
         }
       },
       {
-        "toolCallId": "toolu_01E8wwNaJieCofdsnjJdaCxB",
+        "toolCallId": "toolu_01VYAGjV35ZdfC24bfh8DVpP",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ec5936f45b83"
         }
       },
       {
-        "toolCallId": "toolu_01NKY7dxpUQiEVB96YhrVHt8",
+        "toolCallId": "toolu_01VNWggTtphWecABx5Zviqu4",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "389dc80c8a83"
         }
       },
       {
-        "toolCallId": "toolu_013wK5L4E4tFesE1zJayFcSJ",
+        "toolCallId": "toolu_011CQZB4BQDLD1JPqNbFvqqn",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "90e2e2ed5fac"
         }
       },
       {
-        "toolCallId": "toolu_013M7b4wf9r86nvEJRpFmAQ8",
+        "toolCallId": "toolu_013Vn9J7DV8M5mY9sJQjuLqv",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d0109f55f45c"
         }
       },
       {
-        "toolCallId": "toolu_01A1k13KwbXAijYW4bUbXzDH",
+        "toolCallId": "toolu_017ym2q6tmY3f7rTHvu2JpGR",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ba917d814d95"
         }
       },
       {
-        "toolCallId": "toolu_016KmQs8EKrMewdfff4yykfm",
+        "toolCallId": "toolu_01P3asuGeN75AEqXCvcyDjcC",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "15fc3fc76818"
         }
       },
       {
-        "toolCallId": "toolu_01DxZxqWndybe2Xv7aqGNFpt",
+        "toolCallId": "toolu_01UbQfqVJ2NW1XAjQ1y34g7Y",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7046e5728382"
         }
       },
       {
-        "toolCallId": "toolu_01WuxvHnenQPQixRNhxLMRgw",
+        "toolCallId": "toolu_016Shyt3KibpsSmJm4EeRVo9",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "95681303927a"
         }
       },
       {
-        "toolCallId": "toolu_01JfyGBB1kFfgFDDiChRxExK",
+        "toolCallId": "toolu_01XTrwBkfXeE76nHXGSN49Gz",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4e1167ffa256"
         }
       },
       {
-        "toolCallId": "toolu_01PxBkBByAnBH55dFijYsFK7",
+        "toolCallId": "toolu_01NsxCMU2LqszS7QskGgZgwW",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "0ebf2d1397f3"
         }
       },
       {
-        "toolCallId": "toolu_01VuLstwfvVPYGjBZNfXPLf3",
+        "toolCallId": "toolu_01TfLUFmu77e92wvnH3GMBz6",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7aa9f9b199ed"
         }
       },
       {
-        "toolCallId": "toolu_01QfosoXPF5oTmRHd4bVSNBe",
+        "toolCallId": "toolu_01GthSJQkjydGVgx5dheeAD3",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6c50a1ff89bc"
         }
       },
       {
-        "toolCallId": "toolu_01GBvQEVPEuCnrcq6M5APDKE",
+        "toolCallId": "toolu_013bpbEKbXRiKaousCz8KmW2",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e3fbede3f1cc"
         }
       },
       {
-        "toolCallId": "toolu_0185YiL4Ngi3DxN713HCJAta",
+        "toolCallId": "toolu_0186ch4NvLze5gZAJwU5EJPQ",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "86f4399281bc"
         }
       },
       {
-        "toolCallId": "toolu_01AY7a9tRtqxLc6tB4iCKTVA",
+        "toolCallId": "toolu_01TqFTCCaTSwPUbQ9Sxb2zwD",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "eea727dae26c"
         }
       },
       {
-        "toolCallId": "toolu_016Ezk8zYKanbf8E9w2jcsp2",
+        "toolCallId": "toolu_01BKg1daS5W7ewdmFk1GBiZw",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bfd0b7575e63"
         }
       },
       {
-        "toolCallId": "toolu_01AwDM1rAh8xTeaFKENQXYLS",
+        "toolCallId": "toolu_014EKKbYiQmxJ6sSfHcPhBBf",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9f2efb0effa7"
         }
       },
       {
-        "toolCallId": "toolu_014wgNGzc6goVLqpfP7Qsi5C",
+        "toolCallId": "toolu_01TqTCnN4FqSWhEYHMrA7FUi",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "f43b2b426c42"
         }
       },
       {
-        "toolCallId": "toolu_01EVMrM4j5RNqzWDUDMrhZB7",
+        "toolCallId": "toolu_01VQHET64BDMRjzAuyM5MoV5",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "476fa2c3530e"
         }
       },
       {
-        "toolCallId": "toolu_01H9Gp7j69YEGzSLE4pKPxvx",
+        "toolCallId": "toolu_01FJKBHgd1cxHmRWJoYDQJh8",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "eeb1dac3a462"
         }
       },
       {
-        "toolCallId": "toolu_01WxioVx2KHETdUUR6GDJja5",
+        "toolCallId": "toolu_012vaSQxcLMsmHwdBoFNeQM4",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "856d50d4bb4e"
         }
       },
       {
-        "toolCallId": "toolu_01Y19Xs3nq1MjEQoVFA3UtLn",
+        "toolCallId": "toolu_01XNV4jNtbwfH7f36NX7Miap",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9e03e8866778"
         }
       },
       {
-        "toolCallId": "toolu_01XyAcxxP3oGMHDzvKuumvHD",
+        "toolCallId": "toolu_01DHqW9Kdm8GaUYyh8xgrFRg",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a274ff77dc17"
         }
       },
       {
-        "toolCallId": "toolu_016MVcZiaPzQW179CUx9kuXk",
+        "toolCallId": "toolu_01E1r5Z8xJ1iUfJYgFB28K5x",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6d3e06b29866"
         }
       },
       {
-        "toolCallId": "toolu_01AYRfyhMZB1h6y4wXsdHuZ3",
+        "toolCallId": "toolu_01MuUW8djrpmkioyFKDkomwC",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d6f80ce81357"
         }
       },
       {
-        "toolCallId": "toolu_01KUhxnXmdbWZkfn3FnV86CZ",
+        "toolCallId": "toolu_01EzX5N22HinE6MvZgQzdDmE",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "be2d1edabff8"
         }
       },
       {
-        "toolCallId": "toolu_01MC9mutGuayJAXt9QdSa496",
+        "toolCallId": "toolu_01MkJAUPToEc79gxEr9wNGnM",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "261b65cbd171"
         }
       },
       {
-        "toolCallId": "toolu_011cWWgUBDyR9pDeGXMJW2Km",
+        "toolCallId": "toolu_014bkZ2WZ4dU4E3AuXn68sMU",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a7e95d709831"
         }
       },
       {
-        "toolCallId": "toolu_01A72VssW14zktQqMtcsms6E",
+        "toolCallId": "toolu_01XqGNk5H2VUJ4ng51UqMjdE",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c4aaba841dbd"
         }
       },
       {
-        "toolCallId": "toolu_01PSjWiUKqdWvATT6BLsyHTV",
+        "toolCallId": "toolu_018jPXktD8boRqtFQK2YVKHa",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "91b9db2a6ce9"
         }
       },
       {
-        "toolCallId": "toolu_01YbX95CiXeDBNPhGLGL13uA",
+        "toolCallId": "toolu_016cUA5A32LDELtatv9ZUYe7",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "45a0605c0206"
         }
       },
       {
-        "toolCallId": "toolu_01AwMHjWRRVgbwQ9JjbLoA1Z",
+        "toolCallId": "toolu_01WNaXqwuTanxiA8icUbBgs3",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "cf347679475e"
         }
       },
       {
-        "toolCallId": "toolu_0142i6iAptkj9Pupiu7tH71r",
+        "toolCallId": "toolu_01T4qU1JppvQz1wpVxhzQo33",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "29a95ddf0053"
         }
       },
       {
-        "toolCallId": "toolu_01NbfjCoELoZDnD6UipyaExy",
+        "toolCallId": "toolu_01542vUg1senTVQvjsFoJpTB",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5078f770c7d5"
         }
       },
       {
-        "toolCallId": "toolu_01Ai9MuijTA2xkcDwwnt7wm5",
+        "toolCallId": "toolu_01Ajxtdw93vX8u4MbHQ12Lfd",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9167db9dc791"
         }
       },
       {
-        "toolCallId": "toolu_013YS1Ndb3aYDAVzES5wJZUN",
+        "toolCallId": "toolu_01DUuYDrATRES7Hj27r6SmXp",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e2904559c7fc"
         }
       },
       {
-        "toolCallId": "toolu_017edyGD1PRRdTQxYuzsB7aT",
+        "toolCallId": "toolu_01QTWm7DgrQVYHYt8EDKTchY",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "94bf4a6b7bd3"
         }
       },
       {
-        "toolCallId": "toolu_01UgGmKhifdACrJUpkG8SH2d",
+        "toolCallId": "toolu_01889SxcdLn2aHzTQ5ZbF2yX",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c895cd41a809"
         }
       },
       {
-        "toolCallId": "toolu_01T9Tt336BGC3oRovcsMbsvP",
+        "toolCallId": "toolu_01QJpCMd2VLovm7puuP6BVNF",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bb22e505b77d"
         }
       },
       {
-        "toolCallId": "toolu_011LUBLXCXeK448QhznLyiPp",
+        "toolCallId": "toolu_01RatuGV8irAghVuNR2EdWAb",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "75f7c47f2265"
         }
       },
       {
-        "toolCallId": "toolu_01MrUwrFtMPNyEnG1P2JtNxo",
+        "toolCallId": "toolu_01X5KYxhkuYurwxMVkGGVX7Y",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "38b452985480"
         }
       },
       {
-        "toolCallId": "toolu_01HQz5913T9yKNzmuArie68x",
+        "toolCallId": "toolu_018ztiQ1itNniaK5XxLySv58",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "05c680fe4e5b"
         }
       },
       {
-        "toolCallId": "toolu_01WayziJztjs8qcXJvHZQwRn",
+        "toolCallId": "toolu_01WfYNVTWDz8SQ52CKmwL7Ky",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "50bade5dcc04"
         }
       },
       {
-        "toolCallId": "toolu_01MuxJVG1JDKuJohJdy5ez6Q",
+        "toolCallId": "toolu_01JUensefEwu1cxiSTG9ojrk",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "2a027e60fda3"
         }
       },
       {
-        "toolCallId": "toolu_01U7ohNngVkp9dmBeQGHEcFa",
+        "toolCallId": "toolu_01R1ZtkD2Um2pJR6Eguv6oH5",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "dfef470c9cb0"
         }
       },
       {
-        "toolCallId": "toolu_01B45piHyoc6aU8E3iTwC5EU",
+        "toolCallId": "toolu_0142STYnRTVthQu4YWTGkSUT",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ed5bdb8b86c6"
         }
       },
       {
-        "toolCallId": "toolu_0169t1chCxzJwkdJ5UjRzE1g",
+        "toolCallId": "toolu_017GcFQ8LeR1beRicN3MUB5P",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "0e7aeb294b49"
         }
       },
       {
-        "toolCallId": "toolu_014e9YVDATLpDNAzCKUVdotV",
+        "toolCallId": "toolu_018RytRErN1bAw3awM1XRbad",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "be9e22070100"
         }
       },
       {
-        "toolCallId": "toolu_015HUTfUCQebkzc6owU6ZkHF",
+        "toolCallId": "toolu_01UXcMoWJwFtzxxyGUhP86qH",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "198fa3a02d9b"
         }
       },
       {
-        "toolCallId": "toolu_01DGcH4CMKiRYySEVMZhVbL2",
+        "toolCallId": "toolu_0121MaCCnCnuaStwaU4eKf45",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "092d3f8b0f7b"
         }
       },
       {
-        "toolCallId": "toolu_01JdzJDDyf1eHQ4uoDfWgs2e",
+        "toolCallId": "toolu_01S3kBPEwKcCgKhdpdRypn22",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4228f5e77e50"
         }
       },
       {
-        "toolCallId": "toolu_01HFFVSC6nsEQmgML77avgsb",
+        "toolCallId": "toolu_01VhfEsD2fV4BcPbv1mWyy4h",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "72644df46627"
         }
       },
       {
-        "toolCallId": "toolu_01M7xeZhy89ia9Z9Ay6vT3Lq",
+        "toolCallId": "toolu_013sovFzKAgusrMU3S8Z9QJK",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "544b407037d2"
         }
       },
       {
-        "toolCallId": "toolu_012pHvyCbaNqDxbKLgvD1iRp",
+        "toolCallId": "toolu_015zBgM2B54gb4nQEvnBHYUi",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a0ec95fc8283"
         }
       },
       {
-        "toolCallId": "toolu_01PneiYMSWLBAWRBiMRGCiXD",
+        "toolCallId": "toolu_01WXHUT8zLGZkQgwSpgHd8vU",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d7c69022b6f3"
         }
       },
       {
-        "toolCallId": "toolu_01Fmn86MBSx6R9nT7JdJEgEY",
+        "toolCallId": "toolu_015kUSRQBD5iT4sBaEg1Jyiv",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "080a8143bc4b"
         }
       },
       {
-        "toolCallId": "toolu_0159kPMVajQXBqyLUgAKKDzQ",
+        "toolCallId": "toolu_018p3CUyTgaXoB2LMjpHmRC2",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "cfb8d4bf553f"
         }
       },
       {
-        "toolCallId": "toolu_01DoJZCwJ5PqmocVQSg1fkFM",
+        "toolCallId": "toolu_01Bkh19uEr8wqyuTsogb482B",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b950c378aacc"
         }
       },
       {
-        "toolCallId": "toolu_01Bq2qKnpVqAXvj7Lxmp9e7f",
+        "toolCallId": "toolu_016qXSaeD9Ljz9TXf5d6hjrT",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8e985a3593f6"
         }
       },
       {
-        "toolCallId": "toolu_01LXVZ96wv3uE2f1qDVtipD1",
+        "toolCallId": "toolu_01BTKyVRLCnrbJcp5pHMrnx7",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d22eef1a51aa"
         }
       },
       {
-        "toolCallId": "toolu_01PNRX7pdWViKxLXxma9tWEs",
+        "toolCallId": "toolu_01NkUfKKScTsqgADJAfUKscz",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9f423c548f09"
         }
       },
       {
-        "toolCallId": "toolu_01C5DadnNeya9tD7NVi2TFi2",
+        "toolCallId": "toolu_01Q7ZZWng7hiKhjGD53DKtpB",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ae3d5e8f4c4a"
         }
       },
       {
-        "toolCallId": "toolu_01Y6CvJ7atkdznH2k4u3z7XE",
+        "toolCallId": "toolu_01A52PkEkfV3Pex1RsB9LiH9",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "173ee440c35c"
         }
       },
       {
-        "toolCallId": "toolu_01RrmJhiYGzn8nRvxUM3VhyQ",
+        "toolCallId": "toolu_016NhdKRHhxTJpp76gQMjc2b",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ab2cb55debc7"
         }
       },
       {
-        "toolCallId": "toolu_016RnBxwLmBwGgAv1NLXwSjc",
+        "toolCallId": "toolu_01LhveDzooi3qrcQs98uHSgE",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bd2fad2a0ce2"
         }
       },
       {
-        "toolCallId": "toolu_01WpCp2P12dAAGa6wkx54th8",
+        "toolCallId": "toolu_01Dz43cDrpwp7XBbzdnCU59V",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "38c84a7f7b7e"
         }
       },
       {
-        "toolCallId": "toolu_01DnXYGLtApYwuQdgXByNL6d",
+        "toolCallId": "toolu_01D2rCyeQbwWpcjB7EAG4Ypv",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4de7d63ffbc2"
         }
       },
       {
-        "toolCallId": "toolu_01K8SRg5xPeUWh4HeFd2RtWx",
+        "toolCallId": "toolu_01HkDvWzNVTrWL8btYHrtd26",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "53458ed7af3d"
         }
       },
       {
-        "toolCallId": "toolu_016bhkLWWd3FTQN7PgKfvYap",
+        "toolCallId": "toolu_0112aDYxAgCfM9KHxqLCwSB1",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "eeb69f79a6a5"
         }
       },
       {
-        "toolCallId": "toolu_01BgTqjefam8g73SDE7YNbdE",
+        "toolCallId": "toolu_0169QSuAdhKRbhZhA2rhpEvw",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8ce9aea6af30"
         }
       },
       {
-        "toolCallId": "toolu_016MpYauUBX99M6JBaJMRAJM",
+        "toolCallId": "toolu_016Dmy8iyFk5ru3iuBsFyRQm",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d3ff8baf6aa7"
         }
       },
       {
-        "toolCallId": "toolu_01BymXPJELCiRrPhBioTjsNc",
+        "toolCallId": "toolu_016higfshK4Krgfto7NDYy43",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7a389732ae62"
         }
       },
       {
-        "toolCallId": "toolu_01DEiPxVm9XkyiDq8CBeWc7s",
+        "toolCallId": "toolu_017z3P6V5TRouRAbnJgZc7jK",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e73165322755"
         }
       },
       {
-        "toolCallId": "toolu_01VtRkyvcWDeiYQyi4dHivuQ",
+        "toolCallId": "toolu_01Y6iTs4dhg46VLo8Pwh4Way",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "fcb665132312"
         }
       },
       {
-        "toolCallId": "toolu_01UJWxH44YkKtMKZ893ctKyD",
+        "toolCallId": "toolu_01ToXAbU2daz7TJZ25YHfZWy",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "2c97e511e678"
         }
       },
       {
-        "toolCallId": "toolu_01P3xZdp9ovkfipRTWC3fgtR",
+        "toolCallId": "toolu_019rtHt77XcP7N9Hf9LZEnsw",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e72aa2cfdb2a"
         }
       },
       {
-        "toolCallId": "toolu_01MSjWmVjwKZdpYByyyBeqvq",
+        "toolCallId": "toolu_01K7HW4gFseZLUZWDhoBz3Ex",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6537730d1114"
         }
       },
       {
-        "toolCallId": "toolu_014HDSATffmA9S3prvVAHQkQ",
+        "toolCallId": "toolu_013iQo4X2kEcLXhJo59CUdGx",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ce35b8741e53"
         }
       },
       {
-        "toolCallId": "toolu_01D7UWoCqq8uhwkV7afTysnN",
+        "toolCallId": "toolu_01C7Qe2cN37qfBCoLNX8JU3k",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "be63ae2cbd63"
         }
       },
       {
-        "toolCallId": "toolu_01Q31joohaE1kbFQ3j3ispkk",
+        "toolCallId": "toolu_01Thas8wxDo83L4GmeZXYzPM",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "86c1bd1bb9a2"
         }
       },
       {
-        "toolCallId": "toolu_01S8X9XQdJ4f8gb1DtiJa68D",
+        "toolCallId": "toolu_01NbVPYagGDUzCva7mRhuzPd",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7c9229ba74f1"
         }
       },
       {
-        "toolCallId": "toolu_01Ez3EBHzz8Boxx1fp4Fwm8s",
+        "toolCallId": "toolu_01RG65uZeXNFEhgsU7tmGMeF",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "63af4cc7cf7b"
         }
       },
       {
-        "toolCallId": "toolu_01XiHWPtdmSqz7LADEesFjgZ",
+        "toolCallId": "toolu_012BFDAjcD8ZnHCZH6ty8Yp2",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c63c3918dd10"
         }
       },
       {
-        "toolCallId": "toolu_017UKoHhak8RJ5FweyMSneuh",
+        "toolCallId": "toolu_01BG6cR8nXJzysa8zrHY8Btz",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "2dd76c3df7af"
         }
       },
       {
-        "toolCallId": "toolu_01NpzL14G9jbB477n21jocBT",
+        "toolCallId": "toolu_01UQkoGFT7NEWx66JgiMBKX3",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "47cd3b4c24a3"
         }
       },
       {
-        "toolCallId": "toolu_0191rLhQKqQoGbxBM3rXd9zA",
+        "toolCallId": "toolu_01ML9AuJHA16xmioxtf4aGhb",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "fa886e58f325"
         }
       },
       {
-        "toolCallId": "toolu_01P5sWuNxi2QyQqE1uKjxw1n",
+        "toolCallId": "toolu_016saG8fmKVFPHWNsBBHx2Xx",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "eaa887264f92"
         }
       },
       {
-        "toolCallId": "toolu_01Da7NByQSgQzpSyYY92ofVh",
+        "toolCallId": "toolu_014er4nSY2t4iQdjNwGmRfmd",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5a01f690331c"
         }
       },
       {
-        "toolCallId": "toolu_01Bd6jfG8CcZFMwx9gKQ7REY",
+        "toolCallId": "toolu_01XAj3inTdUxpeP86QVuRbtk",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c0563ef8b454"
         }
       },
       {
-        "toolCallId": "toolu_011hGqbYW9bBd8ANPyN6KAg7",
+        "toolCallId": "toolu_01RecxC9rKfLz9FGQFw9MxDb",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "24e9ba4543c5"
         }
       },
       {
-        "toolCallId": "toolu_016K3wuTT1j4U85ZShtnEXiW",
+        "toolCallId": "toolu_016fSz1HE66PPZt36RR1WVAT",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "903dd25df170"
         }
       },
       {
-        "toolCallId": "toolu_01SRJ1NYw8Ng6mmfR7aqz4LT",
+        "toolCallId": "toolu_01VszuKgyHqvdSsddpactenu",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a9cd66f79789"
         }
       },
       {
-        "toolCallId": "toolu_01MAfqiNh6rM9P3yQLQ2VpYP",
+        "toolCallId": "toolu_011u2RgdxkDHidQ11ohQ5YkY",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "44b7c755b1ae"
         }
       },
       {
-        "toolCallId": "toolu_013Zk6SCHAJwuP2HH9awrCYc",
+        "toolCallId": "toolu_01X4aGYx4JPUiQjxJusbxLYn",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ea5baa7c6dda"
         }
       },
       {
-        "toolCallId": "toolu_01YVJCkx3dAbDJ1W8Zrmv4WB",
+        "toolCallId": "toolu_01B7SQMma9UjWwkU56s3gofb",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5cdf8fac9877"
         }
       },
       {
-        "toolCallId": "toolu_014Q9izwHCJcW7dXA4DEpbdW",
+        "toolCallId": "toolu_01J3YHvKfry2xUdbTrY7ThKE",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c1a5199f2cb3"
         }
       },
       {
-        "toolCallId": "toolu_019ki2EnVdE92WSs2hLeHR78",
+        "toolCallId": "toolu_011zaLR2c6rceXXxPYnn6RrZ",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ae7eb8ec7f47"
         }
       },
       {
-        "toolCallId": "toolu_01NwwS3VtkHac5bobVkpffgi",
+        "toolCallId": "toolu_013HMLy1HduzVyHQxYbYMRaX",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "500bc9450dfa"
         }
       },
       {
-        "toolCallId": "toolu_0186NaEsiTkEBxu8b3tWLvKp",
+        "toolCallId": "toolu_01Xp4edsMmsZji7S5Reon7n5",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "0f98da6177dd"
         }
       },
       {
-        "toolCallId": "toolu_0157TPtnTqEjqd8m1upHeT4K",
+        "toolCallId": "toolu_01G4joq1qZYo6ZGMynqGnVsa",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a066c738a1f2"
         }
       },
       {
-        "toolCallId": "toolu_011uvEQSrqzQ9eYuZsQHqVtj",
+        "toolCallId": "toolu_01QPszSWNbrXkKzpNHtRGdXx",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a3a4399480ee"
         }
       },
       {
-        "toolCallId": "toolu_01T24LuZ4d8RQWnuQr5e3MsM",
+        "toolCallId": "toolu_017srjhUp1eUpXt8gGv2SgiA",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e55e02e246d4"
         }
       },
       {
-        "toolCallId": "toolu_01WtC6CBsnJeqASVsnhsoTYv",
+        "toolCallId": "toolu_01TKqJDbVuRfdSXiiLTz1SEb",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d2967b8d20e6"
         }
       },
       {
-        "toolCallId": "toolu_01VPLTZMv59KXSMV5dWJP7vi",
+        "toolCallId": "toolu_012ueeNLghEAydPMmGvfnC8f",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "254af5805686"
         }
       },
       {
-        "toolCallId": "toolu_011zmcgHPCrhLGbHnjFf7mtA",
+        "toolCallId": "toolu_01JJzfHWajeYLxxcj9Yw8TYk",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c05cb189e17f"
         }
       },
       {
-        "toolCallId": "toolu_011XYceoyzGttMYCTLnENG92",
+        "toolCallId": "toolu_01LvDkinuhNjYqGjwMtsxZgK",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "75d89ab403f7"
         }
       },
       {
-        "toolCallId": "toolu_01FHtTk7wHVGdhexx3Ygf3Ky",
+        "toolCallId": "toolu_01RHLAVk8hceAAUvDyJoq39S",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9e592a814dc4"
         }
       },
       {
-        "toolCallId": "toolu_018jrLRqZYnJ1q4gubzQr4F5",
+        "toolCallId": "toolu_011oDq9TQToFbmRFfWz3zNgS",
         "toolName": "bash",
         "args": {
-          "command": "python3 - <<'E'\ns=\"\"\"p78 r151 r41 e71 e126 c99 r175 c26 e61 r5 p125 p31 c10 r187 c19 r33 c72 r189 c163 p47 e69 c44 p97 r181 c34 p109 p2 p63 p111 p122 e127 r147 e49 p25 e68 e120 r9 e20 e59 e3 c143 e74 r85 e106 r12 r185 c15 r13\np168 r146 p100 e155 c102 e21 p6 c11 r67 p101 p52 c182 r65 p173 p132 c133 c124 p184 p160 p84 c178 e128 p17 e27 r57 p90 r86 p113 r169 p118 e8 e121 c56 c117 p79 c95 e140 r105 c108 c64 c191 c38 c53 p81 c157 p0 p145 p183\ne30 p55 c112 r110 p123 e89 e170 r73 c24 r190 r66 r48 r142 r58 e174 p154 e162 c135 c171 p92 r103 p18 c1 p134 r43 e161 e172 p7 c130 p22 e42 e50 e80 r93 c76 e45 c14 c35 r37 e141 c88 c177 e75 p54 c176 c148 p70 e166\ne28 c36 r119 e29 e179 c136 r153 e139 r40 r150 p116 c98 c16 e167 c94 e138 e62 p104 p144 e46 e156 r77 e91 p188 e51 c129 r82 c165 c23 p107 c186 c180 c87 p96 r152 e164 c39 e131 e32 e60 p115 c83 e4 e114 p149 c137 e158 e159\"\"\"\nfrom collections import Counter\nprint([len(l.split()) for l in s.split('\\n')])\nt=s.split();print(len(t),sorted(int(x[1:]) for x in t)==list(range(192)),Counter(x[0] for x in t))\nE",
-          "timeout": 20
+          "command": "for s in \"prreecrcer ppcrcrcrcp ecprcppppp erepeereee cererrcr\" \"prpecepcrp pcrppccppp ceperprprp eeccpcercc cccpcppp\" \"epcrpeercr rrrrepeccp rpcpreepcp eeerceccre ccepccpe\" \"ecreecrerr pcceceeppe erepecrccp cccpreceee pceepcee\"; do t=$(echo \"$s\"|tr -d ' '); echo \"${#t}: $(echo $t|fold -w1|sort|uniq -c|tr '\\n' ' ')\"; all=$all$t; done; echo ${#all}; echo $all|fold -w1|sort|uniq -c",
+          "timeout": 10
         }
       }
     ]
   },
   {
-    "sessionId": "3ecc163b-54c4-4e7f-ba03-f9a36391838d",
-    "eventsSha256": "7febd147a2bb68cba7c31af6ed30cc9ee34f20c0cec5b2396e5d0f8f465ae0ef",
+    "round": 1,
+    "mode": "codemode",
+    "sessionId": "e17cd0b8-acde-416b-b86a-048d08283587",
+    "eventsSha256": "43838e4771a17b43a636c55d9c5c8f035705add16be5d79b796e7e40a9ae760c",
     "calls": [
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx",
         "toolName": "codemode",
         "args": {
-          "code": "const run_id=\"nightly-98\";\nlet all=[],cursor,pages=0;\ndo{const a={run_id};if(cursor!=null)a.cursor=cursor;const r=await tools.ci_list_failures(a);all.push(...r.failures);cursor=r.next_cursor;pages++;}while(cursor!=null);\nstore(\"all\",all);\ntext({pages,n:all.length,sample:all.slice(0,2)});\nconst idk=all[0].id!==undefined?\"id\":\"failure_id\";\nconst ids=[...new Set(all.map(f=>f[idk]))];\nconst hist={},errs=[];let i=0;\nawait Promise.all(Array.from({length:16},async()=>{while(i<ids.length){const id=ids[i++];let e;for(let t=0;t<4;t++){try{hist[id]=await tools.ci_get_failure_history({failure_id:id});e=null;break}catch(x){e=String(x)}}if(e)errs.push([id,e])}}));\nstore(\"hist\",hist);\ntext({unique:ids.length,errs:errs.slice(0,5),nerr:errs.length,h:hist[ids[0]]});\nconst shapes={};for(const id of ids){const h=hist[id];if(!h)continue;const k=h.history.length+\":\"+[...new Set(h.history.map(x=>x.conclusion))].sort()+\":\"+(h.failure_id===id)+\":\"+Object.keys(h.history[0]||{});shapes[k]=(shapes[k]||0)+1}\ntext({shapes,keys:[...new Set(all.map(f=>Object.keys(f).join()))]});"
+          "code": "const run_id=\"nightly-98\";let f=[],c=null,pages=0;\ndo{const a={run_id};if(c!==null)a.cursor=c;const r=await tools.ci_list_failures(a);f.push(...r.failures);c=r.next_cursor;pages++;}while(c!==null&&c!==undefined);\nstore(\"f\",f);\nconst h={};let i=0;const errs=[];\nawait Promise.all(Array.from({length:16},async()=>{while(i<f.length){const x=f[i++];const id=x.id??x.failure_id;for(let t=0;t<4;t++){try{h[id]=await tools.ci_get_failure_history({failure_id:id});break}catch(e){if(t==3)errs.push(id+\": \"+e)}}}}));\nstore(\"h\",h);\nconst shapes={},concl={};for(const k in h){const l=h[k].history.length;shapes[l]=(shapes[l]||0)+1;if(h[k].failure_id!==k)errs.push(\"mismatch \"+k);for(const e of h[k].history){const s=e.conclusion;concl[s]=(concl[s]||0)+1}}\nconst o={},n=[];\nfor(const x of f){const id=x.id??x.failure_id;const p=h[id]?.history.filter(e=>e.conclusion===\"passed\").length;const q=h[id]?.history.filter(e=>e.conclusion===\"failed\").length;const k=p===4?\"new\":q===4?\"persistent\":\"intermittent\";(o[x.owner]??={owner:x.owner,new:0,persistent:0,intermittent:0})[k]++;if(k===\"new\")n.push({id,duration_ms:x.duration_ms})}\nn.sort((a,b)=>b.duration_ms-a.duration_ms||(a.id<b.id?-1:1));\nreturn {pages,unique:new Set(f.map(x=>x.id??x.failure_id)).size,sample:f.slice(0,2),hs:Object.values(h)[0],shapes,concl,errs,result:{total:f.length,owners:Object.values(o).sort((a,b)=>a.owner<b.owner?-1:1),slowest_new:n.slice(0,5)},next:n.slice(5,8)}"
         }
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/1",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/1",
         "toolName": "ci_list_failures",
         "args": {
           "run_id": "nightly-98"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/2",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/2",
         "toolName": "ci_list_failures",
         "args": {
           "run_id": "nightly-98",
           "cursor": 48
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/3",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/3",
         "toolName": "ci_list_failures",
         "args": {
           "run_id": "nightly-98",
           "cursor": 96
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/4",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/4",
         "toolName": "ci_list_failures",
         "args": {
           "run_id": "nightly-98",
           "cursor": 144
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/5",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/5",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c52c3f84fc81"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/6",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/6",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a7b1345dc257"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/7",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/7",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "03f563e4195d"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/8",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/8",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "3468097a2e11"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/9",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/9",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "0be6defbf250"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/10",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/10",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "647c968df9e7"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/11",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/11",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b6167f8fd158"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/12",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/12",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "fe1bab21583e"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/13",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/13",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "f898a46da87b"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/14",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/14",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "2f1089a80470"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/15",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/15",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8d98424353e5"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/16",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/16",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4126729b7eea"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/17",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/17",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e0470641e7b3"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/18",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/18",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "3604cc9424a3"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/19",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/19",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "30eb467eaa10"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/20",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/20",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c4f5c1e91234"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/21",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/21",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ad0732a163d0"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/22",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/22",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bd76e38e3db6"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/23",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/23",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bbf07e8880f3"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/24",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/24",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4a5a9559d165"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/25",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/25",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ab5478426559"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/26",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/26",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e2505f55bf9e"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/27",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/27",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "af630451ef7c"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/28",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/28",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9747c72f1373"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/29",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/29",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "53c004f632e6"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/30",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/30",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "3f1af1a53173"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/31",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/31",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e1f7be9fa747"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/32",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/32",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "55fc268080a6"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/33",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/33",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8a66e9bd1145"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/34",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/34",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "add1926af150"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/35",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/35",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5f62804c7bcd"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/36",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/36",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "98affe857d68"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/37",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/37",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b1d4ec85f896"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/38",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/38",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "698adf876ade"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/39",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/39",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7c25ece834e4"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/40",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/40",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ad86b7d909e0"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/41",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/41",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "f7bda0fa4362"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/42",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/42",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4b7cd9821088"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/43",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/43",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5c4768030ef3"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/44",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/44",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b5b0f6bc8542"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/45",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/45",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a37285c5a9a5"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/46",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/46",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6645bbfc6eac"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/47",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/47",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ec14f17714f2"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/48",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/48",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b3b4391c1e1c"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/49",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/49",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c8c03d43d012"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/50",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/50",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "83445ee46239"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/51",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/51",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "44eef6bb004d"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/52",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/52",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6b297080b4e0"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/53",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/53",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6c70a61e51f9"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/54",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/54",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "220e9c880371"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/55",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/55",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8aca0ab88846"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/56",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/56",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b7cf4aa9444a"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/57",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/57",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6f3549a1f0da"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/58",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/58",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bd7fb9c4ba5a"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/59",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/59",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ac2208e06917"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/60",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/60",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9f674d9addb5"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/61",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/61",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "833cfc476e50"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/62",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/62",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c2c0841e3354"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/63",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/63",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "1db02524996e"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/64",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/64",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "eb78dc44fbf6"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/65",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/65",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "868395b8586d"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/66",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/66",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "80dd1ae1240b"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/67",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/67",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a1221ec792ed"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/68",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/68",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7e25e386fb6d"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/69",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/69",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ea6328e0d0df"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/70",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/70",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d50600c9aca1"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/71",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/71",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "0046acbad83f"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/72",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/72",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "65e3992a9025"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/73",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/73",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "44287edde3c6"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/74",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/74",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "1168cafe6ab5"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/75",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/75",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4c3798ab0859"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/76",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/76",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "aa5feb7d7b97"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/77",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/77",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ebe543664dbc"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/78",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/78",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6f7634ea4dd9"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/79",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/79",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "abb665616beb"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/80",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/80",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "41d684cad882"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/81",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/81",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8358222436e4"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/82",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/82",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "2ccdd92c95ef"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/83",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/83",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "3f072a16051e"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/84",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/84",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "feb96230b099"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/85",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/85",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "dd4b077df872"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/86",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/86",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "665a0e767adc"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/87",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/87",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5d85af6e83df"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/88",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/88",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e156ef8038ef"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/89",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/89",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c0d3791d8c8b"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/90",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/90",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ec5936f45b83"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/91",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/91",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "389dc80c8a83"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/92",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/92",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "90e2e2ed5fac"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/93",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/93",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d0109f55f45c"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/94",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/94",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ba917d814d95"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/95",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/95",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "15fc3fc76818"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/96",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/96",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7046e5728382"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/97",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/97",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "95681303927a"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/98",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/98",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4e1167ffa256"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/99",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/99",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "0ebf2d1397f3"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/100",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/100",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7aa9f9b199ed"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/101",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/101",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6c50a1ff89bc"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/102",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/102",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e3fbede3f1cc"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/103",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/103",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "86f4399281bc"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/104",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/104",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "eea727dae26c"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/105",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/105",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bfd0b7575e63"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/106",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/106",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9f2efb0effa7"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/107",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/107",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "f43b2b426c42"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/108",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/108",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "476fa2c3530e"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/109",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/109",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "eeb1dac3a462"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/110",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/110",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "856d50d4bb4e"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/111",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/111",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9e03e8866778"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/112",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/112",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a274ff77dc17"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/113",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/113",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6d3e06b29866"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/114",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/114",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d6f80ce81357"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/115",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/115",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "be2d1edabff8"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/116",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/116",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "261b65cbd171"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/117",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/117",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a7e95d709831"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/118",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/118",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c4aaba841dbd"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/119",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/119",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "91b9db2a6ce9"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/120",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/120",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "45a0605c0206"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/121",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/121",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "cf347679475e"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/122",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/122",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "29a95ddf0053"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/123",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/123",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5078f770c7d5"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/124",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/124",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9167db9dc791"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/125",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/125",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e2904559c7fc"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/126",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/126",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "94bf4a6b7bd3"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/127",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/127",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c895cd41a809"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/128",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/128",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bb22e505b77d"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/129",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/129",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "75f7c47f2265"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/130",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/130",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "38b452985480"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/131",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/131",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "05c680fe4e5b"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/132",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/132",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "50bade5dcc04"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/133",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/133",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "2a027e60fda3"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/134",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/134",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "dfef470c9cb0"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/135",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/135",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ed5bdb8b86c6"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/136",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/136",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "0e7aeb294b49"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/137",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/137",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "be9e22070100"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/138",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/138",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "198fa3a02d9b"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/139",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/139",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "092d3f8b0f7b"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/140",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/140",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4228f5e77e50"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/141",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/141",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "72644df46627"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/142",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/142",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "544b407037d2"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/143",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/143",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a0ec95fc8283"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/144",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/144",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d7c69022b6f3"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/145",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/145",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "080a8143bc4b"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/146",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/146",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "cfb8d4bf553f"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/147",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/147",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "b950c378aacc"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/148",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/148",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8e985a3593f6"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/149",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/149",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d22eef1a51aa"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/150",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/150",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9f423c548f09"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/151",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/151",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ae3d5e8f4c4a"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/152",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/152",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "173ee440c35c"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/153",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/153",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ab2cb55debc7"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/154",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/154",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "bd2fad2a0ce2"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/155",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/155",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "38c84a7f7b7e"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/156",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/156",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "4de7d63ffbc2"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/157",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/157",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "53458ed7af3d"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/158",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/158",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "eeb69f79a6a5"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/159",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/159",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "8ce9aea6af30"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/160",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/160",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d3ff8baf6aa7"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/161",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/161",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7a389732ae62"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/162",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/162",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e73165322755"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/163",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/163",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "fcb665132312"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/164",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/164",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "2c97e511e678"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/165",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/165",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e72aa2cfdb2a"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/166",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/166",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "6537730d1114"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/167",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/167",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ce35b8741e53"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/168",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/168",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "be63ae2cbd63"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/169",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/169",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "86c1bd1bb9a2"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/170",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/170",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "7c9229ba74f1"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/171",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/171",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "63af4cc7cf7b"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/172",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/172",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c63c3918dd10"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/173",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/173",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "2dd76c3df7af"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/174",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/174",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "47cd3b4c24a3"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/175",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/175",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "fa886e58f325"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/176",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/176",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "eaa887264f92"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/177",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/177",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5a01f690331c"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/178",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/178",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c0563ef8b454"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/179",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/179",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "24e9ba4543c5"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/180",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/180",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "903dd25df170"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/181",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/181",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a9cd66f79789"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/182",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/182",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "44b7c755b1ae"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/183",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/183",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ea5baa7c6dda"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/184",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/184",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "5cdf8fac9877"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/185",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/185",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c1a5199f2cb3"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/186",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/186",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "ae7eb8ec7f47"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/187",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/187",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "500bc9450dfa"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/188",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/188",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "0f98da6177dd"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/189",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/189",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a066c738a1f2"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/190",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/190",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "a3a4399480ee"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/191",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/191",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "e55e02e246d4"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/192",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/192",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "d2967b8d20e6"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/193",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/193",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "254af5805686"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/194",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/194",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "c05cb189e17f"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/195",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/195",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "75d89ab403f7"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       },
       {
-        "toolCallId": "toolu_01MHHafqSnjZxkKoWVBGj5NE/196",
+        "toolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx/196",
         "toolName": "ci_get_failure_history",
         "args": {
           "failure_id": "9e592a814dc4"
-        }
-      },
-      {
-        "toolCallId": "toolu_01W1YryEyXZdmUkCaLmGRGQc",
-        "toolName": "codemode",
-        "args": {
-          "code": "const all=load(\"all\"),hist=load(\"hist\");const o={},nw=[];\nfor(const f of all){const p=hist[f.id].history.filter(x=>x.conclusion===\"passed\").length;const c=p===4?\"new\":p===0?\"persistent\":\"intermittent\";(o[f.owner]??={owner:f.owner,new:0,persistent:0,intermittent:0})[c]++;if(c===\"new\")nw.push({id:f.id,duration_ms:f.duration_ms})}\nnw.sort((a,b)=>b.duration_ms-a.duration_ms||(a.id<b.id?-1:1));\nreturn JSON.stringify({total:all.length,owners:Object.values(o).sort((a,b)=>a.owner<b.owner?-1:1),slowest_new:nw.slice(0,5)})"
-        }
+        },
+        "parentToolCallId": "toolu_01MggJmvoeEqvr7ERGQhDjKx"
       }
     ]
   }

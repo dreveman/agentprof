@@ -61,15 +61,16 @@ try {
   const assertMainThreads = async expectedCount => {
     const result = await page.evaluate(async () => {
       const trace = window.app.trace;
-      const rows = trace.currentWorkspace.flatTracks.flatMap(node => {
-        const track = node.uri && trace.tracks.getTrack(node.uri);
-        return track?.tags?.utid === undefined ? [] : [{name: node.name, uri: node.uri,
-          utid: track.tags.utid, trackIds: track.tags.trackIds}];
-      });
       const captures = await trace.engine.query("SELECT track_id, utid FROM dev_agentprof_slices WHERE name IN ('profile (1)', 'prompt', 'attempt', 'turn')");
       const ids = [];
       for (const it = captures.iter({}); it.valid(); it.next())
         ids.push({id: Number(it.get('track_id')), utid: Number(it.get('utid'))});
+      const captureUtids = new Set(ids.map(c => c.utid));
+      const rows = trace.currentWorkspace.flatTracks.flatMap(node => {
+        const track = node.uri && trace.tracks.getTrack(node.uri);
+        return track?.tags?.utid === undefined || !captureUtids.has(track.tags.utid) || !track.tags.trackIds?.length ? [] : [{name: node.name, uri: node.uri,
+          utid: track.tags.utid, trackIds: track.tags.trackIds}];
+      });
       return {rows, ids};
     });
     assert.equal(result.rows.length, expectedCount, 'One native main-thread row per OS thread');
@@ -237,8 +238,8 @@ try {
   await page.setViewportSize({width: 1440, height: 1000});
   for (const [agent, route, traceName, harness, model] of [
     ['Claude Code', 'claude', 'claude-code-coding', 'claude-code', 'claude-haiku-5-5'],
-    ['Codex', 'codex', 'codex-coding', 'codex', 'gpt-6-luna'],
-    ['Muse Code', 'muse', 'muse-code-coding', 'muse', 'muse-spark-1.3-contributor'],
+    ['Codex', 'codex', 'codex-coding', 'codex', 'gpt-6.1-sol'],
+    ['Muse Code', 'muse', 'muse-code-coding', 'muse', 'muse-ember-1.1'],
   ]) {
     await recordingAgent.getByRole('button', {name: agent, exact: true}).click();
     await page.locator('.ap-home__example').filter({has: page.getByText(`Open ${agent} example`, {exact: true})}).click();
@@ -417,8 +418,9 @@ try {
   assert.ok(tools.tools.some(t => t.ids.length > 1), 'Parallel tools share a visual row');
   assert.ok(tools.names.every(name => !/^(tools\.lane\.|workflow\.child\.)/.test(name)));
   for (const id of tools.ids) assert.equal(tools.tools.filter(t => t.ids.includes(id)).length, 1);
-  const initialGroups = await page.evaluate(() => window.app.trace.currentWorkspace.children.map(n =>
-    ({subtitle: n.subtitle, collapsed: n.collapsed})));
+  const initialGroups = await page.evaluate(() => window.app.trace.currentWorkspace.children
+    .filter(n => n.subtitle?.includes('session:'))
+    .map(n => ({subtitle: n.subtitle, collapsed: n.collapsed})));
   assert.equal(initialGroups.filter(n => n.collapsed).length, 3, 'Subagent processes start collapsed');
   assert.equal(initialGroups.filter(n => !n.collapsed).length, 1, 'The parent process starts expanded');
   const diagnostics = await page.evaluate(() => window.app.trace.currentWorkspace.flatTracks
@@ -433,6 +435,7 @@ try {
     .every(name => tools.names.includes(name)), 'Readable track names are used throughout');
   assert.ok(!tools.names.includes('Agent'), 'No separate Agent track');
   const focusedLayout = await page.evaluate(() => window.app.trace.currentWorkspace.children
+    .filter(n => n.subtitle?.includes('session:'))
     .map(n => n.children.map(c => ({name: c.name, collapsed: c.collapsed, children: c.children.map(t => t.name)}))));
   for (const tracks of focusedLayout) {
     assert.ok(tracks.some(t => /^pi \d+$/.test(t.name)), 'Main Pi thread is directly under its process');
@@ -440,7 +443,7 @@ try {
     assert.ok(['Responses', 'Tools', 'Context size', 'Context window',
       'Token usage', 'Runtime', 'Tracing'].every(name => tracks.some(t => t.name === name)));
     assert.ok(!tracks.some(t => t.name === 'Agent' || t.name === 'Details'));
-    assert.ok(tracks.filter(t => t.children.length).every(t => t.collapsed));
+    assert.ok(tracks.filter(t => ['Token usage', 'Context', 'Runtime', 'Tracing'].includes(t.name)).every(t => t.collapsed));
     assert.deepEqual(tracks.find(t => t.name === 'Token usage').children, ['Cost (USD)', 'Input tokens', 'Output tokens']);
   }
   await page.screenshot({path: 'artifacts/screenshots/agentprof-focused-timeline.png'});
@@ -679,9 +682,9 @@ try {
   await overview().waitFor();
   await assertMainThreads(4);
   await page.screenshot({path: 'artifacts/screenshots/agentprof-overview.png'});
-  const realProcesses = await page.evaluate(() => window.app.trace.currentWorkspace.children.map(node => ({
-    name: node.name, uri: node.uri, subtitle: node.subtitle,
-  })));
+  const realProcesses = await page.evaluate(() => window.app.trace.currentWorkspace.children
+    .filter(node => node.subtitle?.includes('session:'))
+    .map(node => ({name: node.name, uri: node.uri, subtitle: node.subtitle})));
   assert.equal(realProcesses.length, recorded.bundledFiles.length);
   assert.ok(realProcesses.every(group => /^pi \d+/.test(group.name) && group.uri.startsWith('/process_')));
   for (const r of recorded.recordings.filter(r => recorded.bundledFiles.includes(r.file))) {

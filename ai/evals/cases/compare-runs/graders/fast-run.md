@@ -1,7 +1,7 @@
 ---
 type: regex
 flags: i
-pattern: '10[.,][34]\d*\s*(s|sec)|\b10\s*(s|sec)'
+pattern: '8[.,][89]\d*\s*(s|sec)|10[.,][23]\d*\s*(s|sec)|\b[89]\s*(s|sec)'
 ---
 Duration of the faster run.
 

@@ -1,7 +1,7 @@
 ---
 type: regex
 flags: i
-pattern: '8[67]([.,]\d+)?\s*(s|sec)|(1[.,]4[45]|1\s*min(utes?)?,?\s*(and\s*)?2[67])|(72|73)([.,]\d+)?\s*%'
+pattern: '5[89]([.,]\d+)?\s*(s|sec)|(69|70)([.,]\d+)?\s*%'
 ---
 The main agent waited for its subagents most of the time.
 

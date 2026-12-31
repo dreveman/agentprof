@@ -10,23 +10,26 @@ The task fixes an interval-summary function and adds four regression tests.
 Both sessions passed all 12 tests and an independent 500-case oracle
 for union duration, concurrency and input non-mutation.
 
-The bundled example is one TAR archive containing two recordings,
-`pi-codemode.pftrace` and `claude-code.pftrace` — one file per capture,
-loaded through a single buffer. The UI loads both
-members together through Perfetto's multi-file import, so the two
-sessions appear in one view with their original clocks preserved, while each
-recording stays a separate file with its own capture, session, and checksum
+The bundled example is one TAR archive containing three recordings—
+`pi-codemode.pftrace`, `claude-code.pftrace`, and `comparison.system.pftrace`—
+loaded through a single buffer. Both harness runs were recorded sequentially on
+an idle host under one shared Linux Perfetto `tracebox` system trace
+(CPU scheduling, RSS, and `linux.perf` CPU callstacks). The UI loads all
+members together through Perfetto's multi-file import, so the two sessions
+appear in one view with their original clocks preserved, while each recording
+stays a separate file with its own capture, session, and checksum
 (see `recording.json`).
 
 | Measurement | Pi codemode only | Claude Code |
 | --- | ---: | ---: |
-| Recorded window | 6.9 s | 12.1 s |
+| Recorded window | 6.4 s | 13.9 s |
 | Responses | 3 | 4 |
-| Prompt tokens | 14,466 | 44,583 |
-| Output tokens | 1,463 | 2,466 |
-| Cost (USD) | $0.0016 | $0.0033 |
+| Prompt tokens | 13,734 | 49,614 |
+| Output tokens | 1,516 | 3,087 |
+| Cost (USD) | $0.0012 | $0.0033 |
 | Scripts | 2 | 0 |
-| Underlying tool calls | 6 | 7 |
+| Underlying tool calls | 6 | 8 |
+| CPU perf callstack samples | 101 | 128 |
 
 The Pi session has the `codemode` label and includes a full 4-way USD cost
 breakdown (input, cache write, cache read, output). In **Tools → Scripted tool

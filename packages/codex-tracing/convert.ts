@@ -255,6 +255,7 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
     add(id, request.key, warm ? 'Tracing' : 'Requests', warm ? 'prewarm' : 'request', request.start, request.end, reqAttrs);
   }
   const scripts = new Map<string, Slice>();
+  const scriptsByCall = new Map<string, Slice>();
   const toolSlices: {slice: Slice; log: Log}[] = [];
   for (const log of logs.filter(l => l.attrs['event.name'] === 'codex.tool_result')) {
     const id = string(log.attrs['conversation.id']), duration = number(log.attrs.duration_ms);
@@ -291,18 +292,33 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
     if (plugin && start < first) {slice.start = first; slice.attrs.incomplete = true;}
     if (native) {
       scripts.set(`${id}:${native.attrs['cell.id']}`, slice);
+      if (call) scriptsByCall.set(`${id}:${call}`, slice);
       getSession(id).attrs.session_labels = ['scripted tools'];
     }
     toolSlices.push({slice, log}); edge(ownerPrompt(slice), slice);
   }
   for (const {slice, log} of toolSlices) {
     if (slice.attrs.kind === 'script') continue;
-    const brokers = ordered.filter(s => s.trace === log.trace && s.name === 'code_mode.broker.invoke_tool' && spanSession(s) === slice.session);
-    // Each broker invocation has its own trace; do not guess parentage from overlap.
-    if (brokers.length === 1) {
-      const script = scripts.get(`${slice.session}:${brokers[0]!.attrs['cell.id']}`);
-      if (script) {slice.attrs.parent_call_id = script.attrs.call_id!; edge(script, slice);}
+    const call = string(slice.attrs.call_id);
+    let script: Slice | undefined;
+    const callSpan = call
+      ? ordered.find(s => s.attrs.call_id === call && s.attrs.tool_source === 'code_mode' && spanSession(s) === slice.session)
+      : undefined;
+    if (callSpan) {
+      const handler = ancestors(callSpan).find(a => a.name === 'code_mode.handler.execute');
+      if (handler) {
+        script = scriptsByCall.get(`${slice.session}:${string(handler.attrs.call_id)}`)
+          ?? scripts.get(`${slice.session}:${handler.attrs['cell.id']}`);
+      }
     }
+    if (!script) {
+      const brokers = ordered.filter(s => s.trace === log.trace && s.name === 'code_mode.broker.invoke_tool' && spanSession(s) === slice.session);
+      // Each broker invocation has its own trace; do not guess parentage from overlap.
+      if (brokers.length === 1) {
+        script = scripts.get(`${slice.session}:${brokers[0]!.attrs['cell.id']}`);
+      }
+    }
+    if (script) {slice.attrs.parent_call_id = script.attrs.call_id!; edge(script, slice);}
     const response = responses.filter(s => s.session === slice.session && s.start <= slice.start)
       .sort((a, b) => compareTime(b.start, a.start))[0];
     edge(response, slice);

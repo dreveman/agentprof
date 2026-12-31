@@ -5,43 +5,43 @@
   "recorder": "native-plugin",
   "description": "Fix interval union duration and peak concurrency, add four regression tests, and run all tests.",
   "bundledFile": "coding.pftrace",
-  "sha256": "077a1a3a7786c593a77b6a6b1e1bb42e01b0b653b04227784d1211600a1a5b43",
+  "sha256": "1eef8a3e85652fed745eaa689ce514a2f9090c40b52b9050cd1294cbd82345dc",
   "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
   "validation": {
     "testCount": 12,
     "oracleCases": 500
   },
   "recording": {
-    "sessionId": "101dad8a-7b09-432f-ae82-cb86fdbfa8b5",
+    "sessionId": "e1e28d40-6c10-4423-a54f-9638c95700c6",
     "harness": "claude-code",
     "provider": "anthropic",
     "model": "claude-haiku-5-5",
     "effort": "medium",
     "inputTokens": 8,
-    "outputTokens": 2466,
+    "outputTokens": 3087,
     "responses": 4,
     "turns": 1,
-    "tools": 7,
+    "tools": 8,
     "contextWindowTokens": 1000000,
-    "peakContext": 14236,
+    "peakContext": 16356,
     "incomplete": 0,
-    "startNs": "480674773876912",
-    "endNs": "480686836281052",
+    "startNs": "499623579332346",
+    "endNs": "499637469736779",
     "scripts": 0,
     "nestedTools": 0,
-    "flows": 41
+    "flows": 45
   },
   "resultSha256": {
-    "intervals.mjs": "0f718eda0a3abb2dc274db45ad8710aabe316482688ded41d10dbf76442fa804",
+    "intervals.mjs": "119911699d269cc20a001d450ccc6043bf809640790bd90e26f54b21b3a72825",
     "intervals.test.mjs": "49609387ab0d161abc34099c146db0bfed2bc3b4d131a5770ac3903498840b3f",
-    "additional.test.mjs": "06f236e23f13cd34fd62d09d908373e67e63fc1ec36e9b6db5510cc3c88d3518"
+    "additional.test.mjs": "05dccbba92abbd857edd4c6b92c98f2e50758b449345846b295d4c5a0ba60176"
   },
   "source": "Claude Code task recorded with the native recording plugin.",
   "contextData": "Native context breakdowns sampled during this run, with partial message attribution. Category estimates remain independent of reported usage.",
   "originalResultSha256": {
-    "intervals.mjs": "0f718eda0a3abb2dc274db45ad8710aabe316482688ded41d10dbf76442fa804",
+    "intervals.mjs": "119911699d269cc20a001d450ccc6043bf809640790bd90e26f54b21b3a72825",
     "intervals.test.mjs": "49609387ab0d161abc34099c146db0bfed2bc3b4d131a5770ac3903498840b3f",
-    "additional.test.mjs": "06f236e23f13cd34fd62d09d908373e67e63fc1ec36e9b6db5510cc3c88d3518"
+    "additional.test.mjs": "05dccbba92abbd857edd4c6b92c98f2e50758b449345846b295d4c5a0ba60176"
   },
   "sourceLicenseNote": "Distributed result files have Apache-2.0 headers; original captured source hashes are retained in originalResultSha256.",
   "bundle": "tar",
@@ -49,7 +49,9 @@
     "coding.pftrace",
     "coding.system.pftrace"
   ],
-  "systemTraceSha256": "b86da02acb2315cbe43f7e4f7e62ac493423dabdd52d088b0e70c9e34b0e18c8",
-  "tarSha256": "95f014252bbb0071f8d0e6532b9d163f0d3370696b4fb64e7ebfa275c67bac8a",
-  "systemTrace": "Synthetic companion system trace (CPU scheduling, process tree, main-thread work slices, and host stats) aligned to this recording’s CLOCK_BOOTTIME timeline and tool spans; contains no host-recorded processes."
+  "systemTraceSha256": "21f1f41713d16ef15363be2a914ad3e45c55508e20304202383ce519d8feb4cc",
+  "systemTraceHasPerf": true,
+  "systemTraceChildProcesses": 61,
+  "tarSha256": "622898a3b0027561b524e05ef6835194ef5e27d43c798c321295a0815e5b9c61",
+  "systemTrace": "Real Perfetto tracebox companion system trace (CPU scheduling, process tree, RSS, host stats, and linux.perf CPU callstacks) recorded on an idle host and scrubbed to keep only the Claude Code process tree with sanitized home paths."
 }

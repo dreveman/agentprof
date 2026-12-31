@@ -1,52 +1,50 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-10-08",
-  "harnessVersion": "1.4.1-R4503.1",
+  "recordedAt": "2026-12-31",
+  "harnessVersion": "1.5.5-R11585.1",
   "recorder": "native-plugin",
   "description": "Fix interval union duration and peak concurrency, add four regression tests, and run all tests.",
   "bundledFile": "coding.pftrace",
-  "sha256": "0721f224288ceae9e2251cd02be3c28a02e82c66fc8b7f3c40870b6e941b7738",
-  "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
-  "redactions": [
-    "Scratch workspace paths replaced with /workspace/intervals and home paths with /user. Measured times and native session identities are unchanged."
+  "bundle": "tar",
+  "bundledFiles": [
+    "coding.pftrace",
+    "coding.system.pftrace"
   ],
+  "sha256": "5f09ada2bbf834e9c5057702921c66f2cf1f80615b8b99c3a763d73733eddf4f",
+  "systemTraceSha256": "420eff345a20e1e2afeb57483633be1090f8d2eabf600f55f494ce0be086cb2d",
+  "tarSha256": "f3f46b304d02b56f972ff7d201c3960dca01fedaf4f32737dbaccc418df25801",
+  "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
   "validation": {
     "testCount": 12,
     "oracleCases": 500
   },
   "recordings": [
     {
-      "id": "01a118ed-4323-7d22-99bb-a288070a1572",
+      "id": "01a2cdc7-e84d-7982-bbc7-e80d3b8b7017",
       "harness": "muse",
       "provider": "meta",
-      "model": "muse-spark-1.3-contributor",
+      "model": "muse-ember-1.1",
       "effort": "Not recorded,low",
-      "inputTokens": 229820,
-      "outputTokens": 1378,
-      "responses": 8,
+      "responses": 5,
+      "tools": 6,
       "turns": 1,
-      "tools": 8,
+      "inputTokens": 196973,
+      "outputTokens": 1590,
       "contextWindowTokens": 1007997,
-      "peakContext": 31733,
+      "peakContext": 41773,
       "incomplete": 0,
-      "startNs": "1791419572728000000",
-      "endNs": "1791419701718000000"
+      "startNs": "1798748766544000000",
+      "endNs": "1798748795297000000"
     }
   ],
-  "flows": 27,
-  "unavailableChildren": 10,
+  "unavailableChildren": 1,
+  "flows": 13,
   "resultSha256": {
-    "intervals.mjs": "ef8c4ec383012be68eb3a9b4d1130aff3a1785f461276250e5c5d26ff0834bd8",
+    "intervals.mjs": "7ccde79d392759f231846b28e9c5c525c278a61c5694f0f0992849cfa680a83a",
     "intervals.test.mjs": "49609387ab0d161abc34099c146db0bfed2bc3b4d131a5770ac3903498840b3f",
-    "additional.test.mjs": "04f27a1c7b0898491b4bb16491ef76dcbb8c7024b2adbe10bfb3a4425c0ba54f"
+    "additional.test.mjs": "851cf02245aa8b65288ce3752df736706deb708e9646db2ed75e2197d36e2ceb"
   },
-  "source": "Coding task recorded with the native recording plugin, with automatic start and save on exit.",
-  "contextData": "Native outgoing-request lane byte estimates and partial item attribution captured during this run. Reported timings and token usage are independent.",
-  "originalResultSha256": {
-    "intervals.mjs": "ef8c4ec383012be68eb3a9b4d1130aff3a1785f461276250e5c5d26ff0834bd8",
-    "intervals.test.mjs": "49609387ab0d161abc34099c146db0bfed2bc3b4d131a5770ac3903498840b3f",
-    "additional.test.mjs": "04f27a1c7b0898491b4bb16491ef76dcbb8c7024b2adbe10bfb3a4425c0ba54f"
-  },
-  "sourceLicenseNote": "Distributed result files have Apache-2.0 headers; original captured source hashes are retained in originalResultSha256.",
-  "originalCaptureSha256": "0721f224288ceae9e2251cd02be3c28a02e82c66fc8b7f3c40870b6e941b7738"
+  "source": "Muse Code task recorded with the native recording plugin and a real Perfetto tracebox companion system trace.",
+  "contextData": "Context composition captured from native request-lane byte counts with partial item attribution.",
+  "systemTrace": "Real Perfetto tracebox companion system trace (CPU scheduling, process tree, RSS, host stats, and linux.perf CPU callstacks) recorded on an idle host and scrubbed to keep only the agent process tree with sanitized home paths."
 }

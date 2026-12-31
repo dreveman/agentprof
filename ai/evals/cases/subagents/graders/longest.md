@@ -1,7 +1,7 @@
 ---
 type: regex
 flags: i
-pattern: '5[01]([.,]\d+)?\s*(s|sec)'
+pattern: '3[23]([.,]\d+)?\s*(s|sec)'
 ---
 Duration of the reviewer, the longest subagent.
 

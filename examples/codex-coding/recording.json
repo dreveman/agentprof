@@ -1,51 +1,57 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-10-08",
-  "harnessVersion": "0.161.0",
-  "recorder": "interactive-plugin",
+  "recordedAt": "2026-12-31",
+  "harnessVersion": "0.180.0",
+  "recorder": "exec-otel",
   "description": "Fix interval union duration and peak concurrency, add four regression tests, and run all tests.",
   "bundledFile": "coding.pftrace",
-  "sha256": "1496f1cd3d96feac2199c23568b4442b6d56307a3460c3478f48334df3d23cc9",
-  "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
-  "redactions": [
-    "Scratch workspace paths replaced with /workspace/intervals; measurements and session identity are unchanged."
+  "bundle": "tar",
+  "bundledFiles": [
+    "coding.pftrace",
+    "coding.system.pftrace"
   ],
+  "sha256": "ec8272e73644860eea1194ef3ee43d50ecb33dd4acf278c72d751300df9df3ef",
+  "systemTraceSha256": "09abf322431f83de9b289dd471660ac2b00adf0d685d33f5cf768186edb38ef2",
+  "systemTraceHasPerf": true,
+  "systemTraceChildProcesses": 20,
+  "tarSha256": "7e2ebc53d154a2d4d7fc68ae8db0f31c8c7083facec2a1c503f8255689514da2",
+  "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
   "validation": {
     "testCount": 12,
     "oracleCases": 500
   },
   "recording": {
-    "sessionId": "01a118ed-09d4-7302-acd6-31cb3dc967cd",
+    "sessionId": "01a2cdea-f615-71c2-8ede-f4f6d760d6e3",
     "harness": "codex",
     "provider": "openai",
-    "model": "gpt-6-luna",
+    "model": "gpt-6.1-sol",
     "effort": "low",
-    "inputTokens": 91168,
-    "outputTokens": 958,
-    "responses": 6,
+    "inputTokens": 45512,
+    "outputTokens": 1034,
+    "responses": 3,
     "turns": 1,
     "tools": 5,
-    "contextWindowTokens": 258400,
-    "peakContext": 16986,
+    "contextWindowTokens": 475000,
+    "peakContext": 17154,
     "incomplete": 0,
-    "startNs": "1791419551009000000",
-    "endNs": "1791419562485000000",
-    "scripts": 5,
+    "startNs": "499576500000000",
+    "endNs": "499595769000000",
+    "scripts": 2,
     "nestedTools": 5,
-    "flows": 27
+    "flows": 37
   },
   "resultSha256": {
-    "intervals.mjs": "9300fc1ab95bceac29549712b81326470c14b354e24a7ab0967202a21a888bbf",
+    "intervals.mjs": "355367a02ad3a9bc87f0a5e7abc742c42c5703e859fca4cdc2f9155ce5e204e4",
     "intervals.test.mjs": "49609387ab0d161abc34099c146db0bfed2bc3b4d131a5770ac3903498840b3f",
-    "additional.test.mjs": "747851b0a97a9981f2721367821cc1563ff4a14841b95b36149adbf6dee94f7f"
+    "additional.test.mjs": "ca9d5f1a95f6a0751a33ff585a2dba89651ad40438f76e13c861856f0239eff1"
   },
-  "source": "Coding task recorded with the native recording plugin, with automatic start and save on exit.",
-  "contextData": "Context composition recorded from this run\u2019s durable transcript, with partial item attribution. Category estimates remain independent of reported model usage.",
+  "source": "Coding task recorded with the Codex OTel exec recorder and a real Perfetto tracebox companion system trace.",
+  "contextData": "Context composition recorded from this run’s durable transcript, with partial item attribution. Category estimates remain independent of reported model usage.",
   "originalResultSha256": {
-    "intervals.mjs": "9300fc1ab95bceac29549712b81326470c14b354e24a7ab0967202a21a888bbf",
+    "intervals.mjs": "355367a02ad3a9bc87f0a5e7abc742c42c5703e859fca4cdc2f9155ce5e204e4",
     "intervals.test.mjs": "49609387ab0d161abc34099c146db0bfed2bc3b4d131a5770ac3903498840b3f",
-    "additional.test.mjs": "747851b0a97a9981f2721367821cc1563ff4a14841b95b36149adbf6dee94f7f"
+    "additional.test.mjs": "ca9d5f1a95f6a0751a33ff585a2dba89651ad40438f76e13c861856f0239eff1"
   },
   "sourceLicenseNote": "Distributed result files have Apache-2.0 headers; original captured source hashes are retained in originalResultSha256.",
-  "originalCaptureSha256": "99b99eeca02caa82b751abd24f09aee6ef6c1ea1fa7147932833a588c91d1ea3"
+  "systemTrace": "Real Perfetto tracebox companion system trace (CPU scheduling, process tree, RSS, host stats, and linux.perf CPU callstacks) recorded on an idle host and scrubbed to keep only the Codex process tree with sanitized home paths."
 }

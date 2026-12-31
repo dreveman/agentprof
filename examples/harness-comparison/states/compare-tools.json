@@ -2,13 +2,29 @@
   "format": "agentprof-ui-state",
   "version": 1,
   "trace": {
-    "id": "00000000-0000-0000-230b-002337f6a425",
+    "id": "c52826258b10cad42c18df4bae01fa34f74033d4",
     "title": "pi-vs-claude-code"
   },
   "page": "/viewer",
+  "scroll": {
+    "timeline": {
+      "row": "CPU Scheduling/CPU 0 Scheduling",
+      "nth": 0,
+      "top": 4
+    }
+  },
   "perfetto": {
     "version": 1,
     "expandedTrackGroups": [
+      [
+        "0:name:CPU Scheduling"
+      ],
+      [
+        "0:name:CPU Frequency"
+      ],
+      [
+        "0:uri:/process_13"
+      ],
       [
         "0:uri:/process_2"
       ],
@@ -18,18 +34,43 @@
     ],
     "pinnedTracks": [],
     "viewport": {
-      "start": "480674448139806",
-      "end": "480686836281052"
+      "start": "499615100420532",
+      "end": "499638175892168"
     },
     "notes": [],
-    "selection": [],
+    "selection": [
+      {
+        "kind": "AREA",
+        "trackUris": [
+          "/process_13/stack_samples_linux.perf"
+        ],
+        "start": "499615277198033",
+        "end": "499637949662053"
+      }
+    ],
     "store": [
       {
         "id": "dev.agentprof.Views",
         "state": {
           "agentprof.layout.route": "/agentprof/tools",
-          "agentprof.overview.baseline": 1,
-          "agentprof.overview.profile": 22
+          "agentprof.overview.baseline": 304,
+          "agentprof.overview.profile": 409
+        }
+      },
+      {
+        "id": "dev.perfetto.StackSamples",
+        "state": {
+          "areaSelectionFlamegraphStates": {
+            "linux.perf": {
+              "selectedMetricId": "cpu-clock",
+              "addedMetricIds": [],
+              "displayMode": "flamegraph",
+              "filters": [],
+              "view": {
+                "kind": "TOP_DOWN"
+              }
+            }
+          }
         }
       }
     ],

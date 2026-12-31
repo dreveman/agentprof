@@ -283,8 +283,8 @@ async function main() {
         assert.equal(await model.textContent(), 'claude-haiku-5-5 · anthropic');
         assert.equal(await model.getAttribute('title'), 'claude-haiku-5-5 · anthropic');
         const session = page.locator('.ap-turn-session').first();
-        assert.equal(await session.textContent(), 'Session 101dad8a');
-        assert.equal(await session.getAttribute('title'), 'Session 101dad8a-7b09-432f-ae82-cb86fdbfa8b5');
+        assert.equal(await session.textContent(), 'Session e1e28d40');
+        assert.equal(await session.getAttribute('title'), 'Session e1e28d40-6c10-4423-a54f-9638c95700c6');
       }
       await page.evaluate(() => {window.app.closeCurrentTrace(); window.app.navigate('#!/?local_cache_key=');});
       await page.locator('.ap-home').waitFor();

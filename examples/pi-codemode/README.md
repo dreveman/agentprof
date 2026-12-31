@@ -6,22 +6,26 @@ to list failures and retrieve their histories, then classifies failures by
 owner and reports the five slowest new failures. Both [answers](answers.json)
 match the independent [expected result](expected.json).
 
-Recorded on 2026-12-31 with Pi 1.12.0 and `anthropic/claude-opus-5-6` at high
-effort. This offline fixture preserves both sessions with native context
-composition and per-response 4-way USD cost breakdowns.
+Recorded sequentially on an idle host on 2026-12-31 with Pi 1.12.0 and
+`anthropic/claude-opus-5-6` at high effort under one shared Linux Perfetto
+`tracebox` system trace (`codemode.system.pftrace` with CPU scheduling, RSS
+counters, and `linux.perf` CPU callstacks). This offline fixture preserves both
+sessions with native context composition and per-response 4-way USD cost
+breakdowns.
 
 | Measurement | Direct tools | Codemode |
 | --- | ---: | ---: |
-| Wall time, including process startup/exit | 103.3 s | 11.0 s |
-| Recorded window | 102.6 s | 10.3 s |
-| Output tokens | 14,573 | 1,161 |
-| Prompt tokens | 687,603 | 11,471 |
-| Cost (USD) | $0.8422 | $0.0477 |
-| Peak request tokens | 86,065 | 4,623 |
-| Responses | 15 | 3 |
+| Wall time, including process startup/exit | 111.4 s | 10.3 s |
+| Recorded window | 109.9 s | 8.9 s |
+| Output tokens | 16,177 | 1,101 |
+| Prompt tokens | 691,707 | 7,242 |
+| Cost (USD) | $0.8811 | $0.0447 |
+| Peak request tokens | 87,309 | 4,414 |
+| Responses | 15 | 2 |
 | CI requests | 196 | 196 |
 | Bash calls | 1 | 0 |
-| Scripts | 0 | 2 |
+| Scripts | 0 | 1 |
+| CPU perf callstack samples | 193 | 100 |
 
 Both variants have the same CI tools and bash for local calculations, with up
 to 16 requests in flight. Codemode exposes those tools through JavaScript

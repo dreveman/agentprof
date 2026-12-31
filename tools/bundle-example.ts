@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Bundle reviewed real recordings; this command never invokes a model.
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {bundleExampleStates} from './example-states.ts';
 import {mergePiTraces} from '../packages/pi-tracing/extensions/pi-tracing/merge.ts';
@@ -30,9 +31,17 @@ for (const [directory, output, module, constant] of [
     ? packTar(await Promise.all(manifest.bundledFiles.map(async (file: string) =>
         ({name: file, bytes: new Uint8Array(await readFile(resolve(source, file)))}))))
     : manifest.bundledFile ? await readFile(resolve(source, manifest.bundledFile))
-    : mergePiTraces(await Promise.all(manifest.bundledFiles.map(async (file: string) =>
-      ({bytes: await readFile(resolve(source, file))})))).bytes;
-  if (manifest.bundle === 'tar') {
+    : (() => {
+        const merged = mergePiTraces(manifest.bundledFiles.map((file: string) =>
+          ({bytes: readFileSync(resolve(source, file))}))).bytes;
+        return manifest.systemTraceFile
+          ? packTar([
+              {name: `${output}.pftrace`, bytes: merged},
+              {name: manifest.systemTraceFile, bytes: new Uint8Array(readFileSync(resolve(source, manifest.systemTraceFile)))},
+            ])
+          : merged;
+      })();
+  if (manifest.bundle === 'tar' || manifest.systemTraceFile) {
     console.log(`TAR sha256: ${createHash('sha256').update(bytes).digest('hex')}`);
   }
   const artifact = `${output}.${manifest.bundledFile?.endsWith('.tar') ? 'tar' : 'pftrace'}`;
