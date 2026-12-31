@@ -35,11 +35,12 @@ test('classifier outcome summarizes answers, usage, and stop reason', () => {
       sentiment: {type: 'choice', choice: 'positive', probabilities: {positive: 0.99, neutral: 0.01}, confidence: 0.99},
       urgency: {type: 'score', score: 2, confidence: 0.8},
     },
-    usage: {input: 284, output: 0, totalTokens: 284, cost: {total: 0.0000284}},
+    usage: {input: 284, output: 0, totalTokens: 284, cost: {input: 0.0000284, output: 0, total: 0.0000284}},
   }};
   const outcome = modelCallOutcome(call, 'models.classify', 'ok');
   expect(outcome).toMatchObject({stop_reason: 'stop', response_id: 'resp-1',
-    input_tokens: 284, output_tokens: 0, total_tokens: 284, cost_usd: 0.0000284});
+    input_tokens: 284, output_tokens: 0, total_tokens: 284,
+    cost_usd: 0.0000284, cost_input_usd: 0.0000284, cost_output_usd: 0});
   expect(JSON.parse(String(outcome.classifier_answers))).toEqual({
     approved: {type: 'bool', probability: 1},
     sentiment: {type: 'choice', choice: 'positive', probabilities: {positive: 0.99, neutral: 0.01}, confidence: 0.99},

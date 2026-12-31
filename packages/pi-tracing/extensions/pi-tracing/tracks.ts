@@ -36,6 +36,7 @@ export interface CounterSpec {
   unit: number;
   unitName: string;
   yAxisShareKey?: string;
+  isDouble?: boolean;
   category?: "llm" | "runtime";
   group?: "Runtime" | "Tracing" | "Context";
   description?: string;
@@ -46,6 +47,7 @@ export const DEFAULT_COUNTERS: CounterSpec[] = [
     unit: COUNTER_UNIT_UNSPECIFIED, unitName: 'tokens', yAxisShareKey: 'llm.context.tokens', category: 'llm', group: 'Context'})),
   { key: "llm.tokens.input", trackName: "Input tokens", unit: COUNTER_UNIT_UNSPECIFIED, unitName: "tokens", category: "llm" },
   { key: "llm.tokens.output", trackName: "Output tokens", unit: COUNTER_UNIT_UNSPECIFIED, unitName: "tokens", category: "llm" },
+  { key: "llm.cost_usd", trackName: "Cost (USD)", unit: COUNTER_UNIT_UNSPECIFIED, unitName: "USD", isDouble: true, category: "llm" },
   { key: "llm.context.estimated_tokens", trackName: "Context size", unit: COUNTER_UNIT_UNSPECIFIED, unitName: "tokens", yAxisShareKey: "llm.context.tokens", category: "llm" },
   { key: "llm.context.window_tokens", trackName: "Context window", unit: COUNTER_UNIT_UNSPECIFIED, unitName: "tokens", yAxisShareKey: "llm.context.tokens", category: "llm" },
   { key: "runtime.rss", trackName: "Resident memory", group: "Runtime", unit: COUNTER_UNIT_BYTES, unitName: "bytes" },

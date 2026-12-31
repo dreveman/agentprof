@@ -304,7 +304,9 @@ export function agentTrace(scale: number): Uint8Array {
         args: {kind: 'prompt', text: TEXT, turn_id: `${id}-${turn}`}});
       if (turn % 10 === 9) {
         trace.slice(session!, {category: 'pi.session', name: 'compact', ts: turnStart + US, dur: MS,
-          args: {kind: 'compaction', reason: 'threshold', tokens_before: 150_000, tokens_after: 20_000, summary_chars: 900}});
+          args: {kind: 'compaction', reason: 'threshold', tokens_before: 150_000, tokens_after: 20_000,
+            summary_chars: 900, input_tokens: 150_000, output_tokens: 400, cost_usd: 0.015,
+            cost_input_usd: 0.012, cost_output_usd: 0.003}});
         // Ends after the turn, and belongs to no turn.
         trace.slice(lanes[0]!, {category: 'pi.tools', name: 'bash', ts: turnStart + turnDur, dur: 5 * US,
           args: {kind: 'tool-execution', call_id: `${id}-${turn}-late`, is_error: false}});
@@ -327,6 +329,8 @@ export function agentTrace(scale: number): Uint8Array {
         trace.slice(responses!, {category: 'pi.llm', name: 'response', ts: ts + US, dur: 44 * MS, args: {
           kind: 'assistant-message', provider: 'provider', model, first_content_ns: 9 * MS, duration_ns: 44 * MS,
           input_tokens: 200, output_tokens: 220, cache_read_tokens: tokens - 500, cache_write_tokens: 300,
+          cost_input_usd: 0.0006, cost_output_usd: 0.0033, cost_cache_read_usd: (tokens - 500) * 3e-7,
+          cost_cache_write_usd: 0.001125, cost_usd: 0.005025 + (tokens - 500) * 3e-7,
           stop_reason: step === responsesPerTurn - 1 ? 'stop' : 'toolUse', request_id: key, response_id: `r-${key}`, ...text}});
         if (index === 0 && calls.length < matched) calls.push({id: key, ts: ts + US});
         for (const [i, value] of [tokens, 220, tokens, 300, 90 * MS, 50 * MS, 2_000, 0, 3, 0].entries()) {

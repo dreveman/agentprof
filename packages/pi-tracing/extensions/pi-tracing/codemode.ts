@@ -163,8 +163,21 @@ export function modelCallOutcome(call: unknown, name: string, status: string, ca
       if (output !== undefined && out['output_tokens'] === undefined) out['output_tokens'] = output;
       if (total !== undefined && out['total_tokens'] === undefined) out['total_tokens'] = total;
       const cost = usage['cost'];
-      const totalCost = isRecord(cost) ? finiteNumber(cost['total']) : finiteNumber(cost);
-      if (totalCost !== undefined && out['cost_usd'] === undefined) out['cost_usd'] = totalCost;
+      if (isRecord(cost)) {
+        for (const [src, dst] of [
+          ['total', 'cost_usd'],
+          ['input', 'cost_input_usd'],
+          ['output', 'cost_output_usd'],
+          ['cacheRead', 'cost_cache_read_usd'],
+          ['cacheWrite', 'cost_cache_write_usd'],
+        ] as const) {
+          const val = finiteNumber(cost[src]);
+          if (val !== undefined && val >= 0 && out[dst] === undefined) out[dst] = val;
+        }
+      } else {
+        const totalCost = finiteNumber(cost);
+        if (totalCost !== undefined && totalCost >= 0 && out['cost_usd'] === undefined) out['cost_usd'] = totalCost;
+      }
     }
     if (name === 'models.classify' && captureContents) {
       const answers = source['answers'];
