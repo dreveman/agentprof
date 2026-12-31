@@ -1355,7 +1355,7 @@ function writeTrace(options) {
     } }) });
   }
   const events = [];
-  const event = (at, rank, trackUuid, type, name, attrs, flows, counterValue, terminatingFlows) => {
+  const event = (at, rank, trackUuid, type, name, attrs, flows, counterValue, terminatingFlows, doubleCounterValue) => {
     events.push({ at, rank, data: buildTrackEvent({
       trackUuid,
       type,
@@ -1364,7 +1364,8 @@ function writeTrace(options) {
       debugAnnotations: attrs,
       flowIds: flows,
       terminatingFlowIds: terminatingFlows,
-      counterValue
+      counterValue,
+      doubleCounterValue
     }) });
   };
   if (mainThreadUuid !== undefined) {
@@ -1440,11 +1441,19 @@ function writeTrace(options) {
         name: counter.name,
         counter: { unit: 0, unitName: counter.unit, ...counter.axis ? { yAxisShareKey: counter.axis } : {} }
       }) });
-      if (!counter.group)
-        event(session.start, -3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
-      for (const sample of counter.samples.sort((a, b) => compareTime(a.at, b.at)))
-        event(sample.at, 2, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, BigInt(sample.value));
-      event(session.end, 3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
+      if (counter.double) {
+        if (!counter.group)
+          event(session.start, -3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, undefined, undefined, 0);
+        for (const sample of counter.samples.sort((a, b) => compareTime(a.at, b.at)))
+          event(sample.at, 2, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, undefined, undefined, sample.value);
+        event(session.end, 3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, undefined, undefined, 0);
+      } else {
+        if (!counter.group)
+          event(session.start, -3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
+        for (const sample of counter.samples.sort((a, b) => compareTime(a.at, b.at)))
+          event(sample.at, 2, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, BigInt(sample.value));
+        event(session.end, 3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
+      }
     }
   }
   events.sort((a, b) => compareTime(a.at, b.at) || a.rank - b.rank);

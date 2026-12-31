@@ -22,7 +22,7 @@ export interface Slice {
   onMainThread?: boolean;
 }
 export interface Session {id: string; start: bigint; end: bigint; attrs: Attrs}
-export interface Counter {session: string; name: string; unit: string; axis?: string; group?: 'Context'; samples: {at: bigint; value: number}[]}
+export interface Counter {session: string; name: string; unit: string; axis?: string; group?: 'Context'; double?: boolean; samples: {at: bigint; value: number}[]}
 export interface ClockPair {realtimeNs: bigint; boottimeNs: bigint}
 export const compareTime = (a: bigint, b: bigint) => a < b ? -1 : a > b ? 1 : 0;
 
@@ -140,10 +140,11 @@ export function writeTrace(options: {
   }
   const events: {at: bigint; rank: number; data: Uint8Array}[] = [];
   const event = (at: bigint, rank: number, trackUuid: bigint, type: number, name?: string,
-                 attrs?: Attrs, flows?: bigint[], counterValue?: bigint, terminatingFlows?: bigint[]) => {
+                 attrs?: Attrs, flows?: bigint[], counterValue?: bigint, terminatingFlows?: bigint[],
+                 doubleCounterValue?: number) => {
     events.push({at, rank, data: buildTrackEvent({trackUuid, type, name,
       categories: type === TRACK_EVENT_END ? [] : [`${options.category}.${name?.startsWith('profile (') || name === 'run-configuration' ? 'metadata' : 'activity'}`],
-      debugAnnotations: attrs, flowIds: flows, terminatingFlowIds: terminatingFlows, counterValue})});
+      debugAnnotations: attrs, flowIds: flows, terminatingFlowIds: terminatingFlows, counterValue, doubleCounterValue})});
   };
   if (mainThreadUuid !== undefined) {
     // Keep synchronous main-thread spans strictly non-overlapping on the OS thread track.
@@ -222,10 +223,17 @@ export function writeTrace(options: {
       }
       packet({trackDescriptor: buildTrackDescriptor({uuid: id, parentUuid: parent, name: counter.name,
         counter: {unit: 0, unitName: counter.unit, ...(counter.axis ? {yAxisShareKey: counter.axis} : {})}})});
-      if (!counter.group) event(session.start, -3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
-      for (const sample of counter.samples.sort((a, b) => compareTime(a.at, b.at)))
-        event(sample.at, 2, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, BigInt(sample.value));
-      event(session.end, 3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
+      if (counter.double) {
+        if (!counter.group) event(session.start, -3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, undefined, undefined, 0);
+        for (const sample of counter.samples.sort((a, b) => compareTime(a.at, b.at)))
+          event(sample.at, 2, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, undefined, undefined, sample.value);
+        event(session.end, 3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, undefined, undefined, 0);
+      } else {
+        if (!counter.group) event(session.start, -3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
+        for (const sample of counter.samples.sort((a, b) => compareTime(a.at, b.at)))
+          event(sample.at, 2, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, BigInt(sample.value));
+        event(session.end, 3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
+      }
     }
   }
   events.sort((a, b) => compareTime(a.at, b.at) || a.rank - b.rank);
