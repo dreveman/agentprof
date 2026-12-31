@@ -144,7 +144,7 @@ class PackagedSkillTest(unittest.TestCase):
             skill_builder_spec.loader.exec_module(skill_builder)
             router = (skill / "SKILL.md").read_text()
             for domain, source, expected_pages in (
-                ("agentprof", ROOT / "ai/skills/dev.agentprof/workflows/agentprof", 11),
+                ("agentprof", ROOT / "ai/skills/dev.agentprof/workflows/agentprof", 12),
                 ("pytorch", ROOT / "ai/skills/org.pytorch/workflows/pytorch", 6),
             ):
                 for path in sorted(source.rglob("*")):
@@ -158,7 +158,7 @@ class PackagedSkillTest(unittest.TestCase):
                 self.assertEqual(expected_pages, len(pages))
                 for page in pages:
                     # Reached from other pages. Only our own skill routes to them.
-                    if page.name not in ("act_on_evidence_report.md", "set_up_google_drive.md"):
+                    if page.name not in ("act_on_evidence_report.md", "analyze_cost.md", "set_up_google_drive.md"):
                         self.assertIn(f"$SKILL_ROOT/workflows/{domain}/{page.name}", router)
                     packaged_page = skill / f"workflows/{domain}" / page.name
                     text = packaged_page.read_text()

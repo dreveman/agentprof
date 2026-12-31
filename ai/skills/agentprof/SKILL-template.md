@@ -17,6 +17,7 @@ traces. They are analysed with `trace_processor`, a SQL engine over the trace.
    - No recording yet, or install the recording plugins: [Capture a run]($SKILL_ROOT/workflows/agentprof/capture_an_agent_run.md)
    - Slow run or unfamiliar recording: [Investigate a run]($SKILL_ROOT/workflows/agentprof/investigate_agent_run.md)
    - Response latency and token throughput: [Model performance]($SKILL_ROOT/workflows/agentprof/analyze_model_performance.md)
+   - USD spend breakdown and iterative prompt/harness cost optimization: [Cost analysis and optimization]($SKILL_ROOT/workflows/agentprof/analyze_cost.md)
    - Inference steps and GPU work of the model server (SGLang) behind an agent: [Agent inference]($SKILL_ROOT/workflows/agentprof/analyze_agent_inference.md)
    - Slow tools, scripts or child agents: [Tools and delegation]($SKILL_ROOT/workflows/agentprof/analyze_tools_and_delegation.md)
    - Context growth or compaction: [Context pressure]($SKILL_ROOT/workflows/agentprof/analyze_context_pressure.md)

@@ -25,7 +25,6 @@ const INTERNAL: Readonly<Record<string, string>> = {
   dev_agentprof_profile_activity: 'intervals behind dev_agentprof_profile_activity_summary',
   dev_agentprof_capture_markers: 'finds the captures of dev_agentprof_captures',
   dev_agentprof_captures: 'IDs and labels of dev_agentprof_inventory',
-  dev_agentprof_configuration: 'configuration in dev_agentprof_inventory',
   dev_agentprof_session_labels: 'labels in dev_agentprof_capture_runs',
   dev_agentprof_counter_tracks: 'names the tracks of dev_agentprof_runtime_samples and dev_agentprof_context_history',
   dev_agentprof_slices: 'all events; the other modules sort them by kind',

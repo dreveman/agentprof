@@ -35,6 +35,7 @@ their own limits.
 | --- | --- |
 | What happened when | `<ap-turns>`; add `steps` for linked inference and kernels |
 | Speed, duration and tokens of a run | `<ap-summary>`, `<ap-models>` |
+| Recorded USD spend and 4-way breakdown | `<ap-cost>` |
 | Model time, tool time and overlap | `<ap-activity>`, `<ap-parallelism>` |
 | Slow, failed or unfinished tools | `<ap-tools>`, `<ap-tool-calls>`, `<ap-scripts>` |
 | Context growth | `<ap-context>` |
@@ -45,7 +46,7 @@ their own limits.
 | Missing or dropped data | `<ap-health>` |
 
 **To compare two runs**, add `profile="2" baseline="1"` to `<ap-summary>`,
-`<ap-activity>`, `<ap-models>`, `<ap-tools>` or `<ap-context>`. They show both runs
+`<ap-activity>`, `<ap-cost>`, `<ap-models>`, `<ap-tools>` or `<ap-context>`. They show both runs
 and the differences. Put two `<ap-turns>` below each other for the timelines.
 
 Only when none of these shows the claim, use your own query:

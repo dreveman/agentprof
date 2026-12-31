@@ -165,6 +165,7 @@ responses and tools instead.
 ## 3. Drill into the strongest evidence
 
 - Response latency/usage: [model performance]($SKILL_ROOT/workflows/agentprof/analyze_model_performance.md).
+- USD spend breakdown and cost optimization: [cost analysis]($SKILL_ROOT/workflows/agentprof/analyze_cost.md).
 - The model server's inference steps and GPU work, when it was recorded too: [agent inference]($SKILL_ROOT/workflows/agentprof/analyze_agent_inference.md).
 - Tool serialization, scripts or workers: [tools and delegation]($SKILL_ROOT/workflows/agentprof/analyze_tools_and_delegation.md).
 - Context growth or compaction: [context pressure]($SKILL_ROOT/workflows/agentprof/analyze_context_pressure.md).
