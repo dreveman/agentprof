@@ -10,6 +10,7 @@ import type {SqlValue} from "../../trace_processor/query_result";
 import type {QueryState} from "./overview_loader";
 import {toolDescription} from "./tool_description";
 import {modelDisplayName} from "./model_display";
+import {formatCostUsd, numericOrUndefined} from "./profile_format";
 import {intervalPosition, nanoseconds, turnDuration} from "./turns_timeline";
 import {InferenceView} from "./inference_view";
 import {TURN_PAGE_SIZE} from "./overview_queries";
@@ -141,7 +142,18 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       const responseId = number(event.id);
       const inference = model && event.inference_steps != null;
       const reply = typeof event.response_text === "string" ? event.response_text.trim() : "";
-      const expandable = inference || (model && reply.length > 0);
+      const costUsd = numericOrUndefined(event.cost_usd);
+      const costInputUsd = numericOrUndefined(event.cost_input_usd);
+      const costCacheWriteUsd = numericOrUndefined(event.cost_cache_write_usd);
+      const costCacheReadUsd = numericOrUndefined(event.cost_cache_read_usd);
+      const costOutputUsd = numericOrUndefined(event.cost_output_usd);
+      const hasCostSplit = model && (
+        costInputUsd !== undefined ||
+        costCacheWriteUsd !== undefined ||
+        costCacheReadUsd !== undefined ||
+        costOutputUsd !== undefined
+      );
+      const expandable = inference || (model && (reply.length > 0 || hasCostSplit));
       const steps = number(event.inference_steps);
       const badge = `SGLang · ${steps} ${steps === 1 ? "step" : "steps"} captured`;
       const hardware = inference ? spanAcceleratorPresentation({
@@ -190,6 +202,7 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       }
       if (model) {
         description = [
+          costUsd !== undefined ? formatCostUsd(costUsd) : "",
           event.first_content_ms !== null &&
           event.first_content_ms !== undefined
             ? `first content ${number(event.first_content_ms).toFixed(1)} ms`
@@ -200,6 +213,8 @@ export class TurnsView implements m.ClassComponent<Attrs> {
         ]
           .filter(Boolean)
           .join(" · ");
+      } else if (kind === "model-call" && costUsd !== undefined) {
+        description = formatCostUsd(costUsd);
       }
       const start = nanoseconds(event.start_ts) ?? origin;
       const end = nanoseconds(event.observed_end_ts) ?? start;
@@ -292,6 +307,28 @@ export class TurnsView implements m.ClassComponent<Attrs> {
       },
       eventRow,
       open && m(".ap-turn-response-body",
+        hasCostSplit && m(".ap-inference-metrics",
+          costUsd !== undefined && m(".ap-inference-metric",
+            m(".ap-label", "Total cost"),
+            m("strong", formatCostUsd(costUsd)),
+          ),
+          costInputUsd !== undefined && m(".ap-inference-metric",
+            m(".ap-label", "Uncached input"),
+            m("strong", formatCostUsd(costInputUsd)),
+          ),
+          costCacheWriteUsd !== undefined && m(".ap-inference-metric",
+            m(".ap-label", "Cache write"),
+            m("strong", formatCostUsd(costCacheWriteUsd)),
+          ),
+          costCacheReadUsd !== undefined && m(".ap-inference-metric",
+            m(".ap-label", "Cache read"),
+            m("strong", formatCostUsd(costCacheReadUsd)),
+          ),
+          costOutputUsd !== undefined && m(".ap-inference-metric",
+            m(".ap-label", "Output"),
+            m("strong", formatCostUsd(costOutputUsd)),
+          ),
+        ),
         reply && m(
           ".ap-turn-reply",
           m(".ap-label", "Reply"),
@@ -490,6 +527,12 @@ export class TurnsView implements m.ClassComponent<Attrs> {
                 "span",
                 `${number(row.model_calls)} responses · ${number(row.tools)} tools`,
               ),
+              numericOrUndefined(row.cost_usd) !== undefined &&
+                m(
+                  "span",
+                  {title: "Recorded USD cost for this turn"},
+                  formatCostUsd(row.cost_usd),
+                ),
               number(row.unmatched_requests) > 0 &&
                 m(
                   "span",

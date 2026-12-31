@@ -3,6 +3,7 @@
 import {expect, test, vi} from 'vitest';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import {drawView, liveHost, onlyIn, reportHost} from '../../core/embedder/agentprof_view_testing';
+import {formatCostUsd} from './profile_format';
 import {claudeSession, piSession, profileData, profileRows, PROMPT} from './profile_testing';
 import {ProfileViews, type ProfileActions, type ProfileScope} from './profile_views';
 
@@ -23,8 +24,9 @@ const SESSIONS = 'Sessions in this profile. Expand a session for its details and
 // What each side shows that the other doesn't, with all rows open. The type
 // requires every card.
 const CARDS: Readonly<Record<Card, {shows: string[]; ui?: string[]; report?: string[]}>> = {
-  overviewCard: {shows: ['10.00 s', 'model-a'], ui: ['[Explore sessions]', LINK.ui], report: [LINK.report]},
+  overviewCard: {shows: ['10.00 s', 'model-a', '$0.042'], ui: ['[Explore sessions]', LINK.ui], report: [LINK.report]},
   activityCard: {shows: ['Model responses only: 5.90 s']},
+  costCard: {shows: ['$0.042', 'Cache write: $0.020', 'compactions and helper model calls'], ui: ['[Explore sessions]']},
   contextSummaryCard: {shows: ['Conversation'], ui: ['[Explore context]']},
   modelsCard: {shows: ['150.5 ms'], ui: ['[Explore turns]']},
   topToolsCard: {shows: ['bash', '75.0%'], ui: ['[Explore tools]']},
@@ -68,7 +70,7 @@ test('comparing with another profile shows the same differences in both', () => 
     baselineCaptureId: 3,
     baselineData: profileData({activity: [{...profileRows.activity![0]!, models_only_ms: 8850}]}),
   };
-  for (const card of ['overviewCard', 'activityCard', 'contextSummaryCard', 'modelsCard', 'toolSummaryCard'] as const) {
+  for (const card of ['overviewCard', 'activityCard', 'costCard', 'contextSummaryCard', 'modelsCard', 'toolSummaryCard'] as const) {
     const without = draw(reportHost(), card).content();
     const live = draw(liveHost().host, card, baseline).content();
     const saved = draw(reportHost(), card, baseline).content();
@@ -230,4 +232,59 @@ test('context cache strip renders lost causes, model_change markers, comparison 
   card.root.querySelector<SVGElement>('.ap-context-chart g')!.dispatchEvent(new Event('click'));
   await card.redraw();
   expect(card.root.querySelector('.ap-context-linked-cache')).toBeNull();
+});
+
+test('formatCostUsd formats missing, zero, sub-cent, sub-dollar and dollar values', () => {
+  expect(formatCostUsd(null)).toBe('Not recorded');
+  expect(formatCostUsd(undefined)).toBe('Not recorded');
+  expect(formatCostUsd(0)).toBe('$0.00');
+  expect(formatCostUsd(0.00004)).toBe('<$0.0001');
+  expect(formatCostUsd(0.0042)).toBe('$0.0042');
+  expect(formatCostUsd(0.142)).toBe('$0.142');
+  expect(formatCostUsd(1.45)).toBe('$1.45');
+  expect(formatCostUsd(1234.5)).toBe('$1,234.50');
+  expect(formatCostUsd(-0.041)).toBe('−$0.041');
+});
+
+test('unpriced traces hide all cost UI elements', async () => {
+  const noCost = {
+    cost_usd: null, cost_input_usd: null, cost_output_usd: null,
+    cost_cache_read_usd: null, cost_cache_write_usd: null, auxiliary_cost_usd: null, cost_samples: 0n,
+  };
+  const unpricedPi = {...piSession, ...noCost};
+  const unpricedClaude = {...claudeSession, ...noCost};
+  const unpricedData = profileData({
+    runs: [unpricedPi],
+    sessions: [unpricedPi],
+    models: [{...profileRows.models![0]!, ...noCost}],
+    responses: [{...profileRows.responses![0]!, cost_usd: null}],
+    context_cache: profileRows.context_cache!.map((r) => ({...r, ...noCost})),
+  });
+  const scope: Partial<ProfileScope> = {data: unpricedData, profiles: [unpricedPi, unpricedClaude]};
+  expect(draw(reportHost(), 'costCard', scope).root.textContent).toBe('');
+  const overview = draw(reportHost(), 'overviewCard', scope).root.textContent!;
+  expect(overview).not.toContain('TOTAL COST');
+  expect(overview).not.toContain('Cost');
+  expect(draw(reportHost(), 'modelsCard', scope).root.textContent).not.toContain('Cost');
+  expect(draw(reportHost(), 'responsesCard', scope).root.textContent).not.toContain('Cost');
+  const sessions = draw(reportHost(), 'sessionsCard', scope);
+  await sessions.openAllRows();
+  expect(sessions.root.textContent).not.toContain('Cost');
+  expect(sessions.root.textContent).not.toContain('Recorded cost');
+});
+
+test('costCard handles partial coverage and unsplit cost-only recordings', () => {
+  const unsplit = {
+    ...piSession,
+    cost_usd: 0.125, cost_input_usd: null, cost_output_usd: null,
+    cost_cache_read_usd: null, cost_cache_write_usd: null, auxiliary_cost_usd: null,
+    cost_samples: 1n, responses: 2n,
+  };
+  const card = draw(reportHost(), 'costCard', {
+    data: profileData({runs: [unsplit]}),
+    profiles: [unsplit],
+  }).root.textContent!;
+  expect(card).toContain('$0.125');
+  expect(card).toContain('Per-category cost breakdown');
+  expect(card).toContain('1 of 2 assistant responses');
 });

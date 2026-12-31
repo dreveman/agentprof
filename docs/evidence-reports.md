@@ -66,6 +66,7 @@ Use `profile="2"` to select another agent profile and `baseline="1"` to show sid
 | --- | --- |
 | `<ap-summary>` | Speed, duration, and session rollup of an agent profile |
 | `<ap-activity>` | Measured time split across model responses, tools, scripts, and overlap |
+| `<ap-cost>` | Recorded USD spend breakdown across input, cache write, cache read, output, and helpers |
 | `<ap-turns>` | Expandable turns with model responses and tool calls on a relative timeline |
 | `<ap-models>` | Latency and token usage by model |
 | `<ap-tools>` | Calls, duration, and errors by tool |

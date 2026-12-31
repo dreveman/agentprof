@@ -27,7 +27,7 @@ import {
   turnInferenceQuery,
   turnsPageQuery,
 } from '../plugins/dev.agentprof.Agentprof/overview_queries';
-import {number, type Row} from '../plugins/dev.agentprof.Agentprof/profile_format';
+import {number, numericOrUndefined, type Row} from '../plugins/dev.agentprof.Agentprof/profile_format';
 import {ProfileViews, type ProfileData} from '../plugins/dev.agentprof.Agentprof/profile_views';
 import {addInference} from '../plugins/dev.agentprof.Agentprof/turn_inference';
 import {TurnsView} from '../plugins/dev.agentprof.Agentprof/turns_view';
@@ -497,7 +497,7 @@ function spanElement(
 // ---- Results of the agent's own queries ----
 
 const COLUMNS = 'name:Label:format, separated by commas. Formats: number, percent, duration_ns, ' +
-  'latency_ms, bytes, throughput_tok_s, throughput_req_s, share_bar, bar, string';
+  'latency_ms, bytes, cost_usd, throughput_tok_s, throughput_req_s, share_bar, bar, string';
 
 function columnSpecs(text: string | undefined): CustomColumnSpec[] | undefined {
   return text?.split(',').map((part) => {
@@ -659,6 +659,9 @@ export const ELEMENTS: Readonly<Record<string, ReportElement>> = {
     ['headline', 'runs', 'session_activity'], (views) => views.overviewCard()),
   'activity': profileElement('Time in model responses, tools and both',
     ['activity', 'system_summary'], (views) => views.activityCard()),
+  'cost': profileElement('USD spend breakdown across input, cache write, cache read, output and helpers',
+    ['runs'], (views) => views.costCard(),
+    (data) => numericOrUndefined(data.runs?.rows?.[0]?.cost_usd) !== undefined),
   'turns': TURNS,
   'models': profileElement('Latency and tokens by model', ['models'], (views) => views.modelsCard()),
   'tools': profileElement('Calls, time and errors by tool',

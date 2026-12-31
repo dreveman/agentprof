@@ -18,7 +18,7 @@ import {
   renderDelta, sessionFact, sessionName, shareBar, systemCoverageBadges, toolOutput,
 } from './profile_cells';
 import {
-  duration, formatBytes, formatPct, number, numericOrUndefined, sessionExcerpt, tokens, value, type Row,
+  duration, formatBytes, formatCostUsd, formatPct, number, numericOrUndefined, sessionExcerpt, tokens, value, type Row,
 } from './profile_format';
 import {toolDescription} from './tool_description';
 
@@ -95,9 +95,22 @@ function promptCoverage(row: Row): m.Children {
   return m('span.ap-muted', ` (${samples.toLocaleString('en-US')}/${total.toLocaleString('en-US')} responses)`);
 }
 
+function hasRecordedCost(row: Row | undefined): boolean {
+  return numericOrUndefined(row?.cost_usd) !== undefined;
+}
+
+function costCoverage(row: Row): m.Children {
+  const samples = numericOrUndefined(row.cost_samples);
+  const total = numericOrUndefined(row.responses);
+  if (samples === undefined || total === undefined || samples <= 0 || samples >= total) return undefined;
+  return m('span.ap-muted', ` (${samples.toLocaleString('en-US')}/${total.toLocaleString('en-US')} responses)`);
+}
+
 const DELTA_KINDS: Record<string, DeltaKind> = {
   input_tokens: 'tokens', prompt_tokens: 'tokens', cache_read_tokens: 'tokens',
   output_tokens: 'tokens', peak_context: 'tokens',
+  cost_usd: 'cost', cost_input_usd: 'cost', cost_output_usd: 'cost',
+  cost_cache_read_usd: 'cost', cost_cache_write_usd: 'cost', auxiliary_cost_usd: 'cost',
   tokens_per_s: 'rate', context_share: 'share', duration_ms: 'duration',
   model_busy_ms: 'duration', turns: 'count', responses: 'count', tools: 'count',
   subagents: 'count', peak_model_responses: 'count', incomplete: 'count',
@@ -116,6 +129,12 @@ const DELTA_POLARITIES: Record<string, MetricPolarity> = {
   prompt_tokens: 'lower_is_better',
   cache_read_tokens: 'neutral',
   output_tokens: 'lower_is_better',
+  cost_usd: 'lower_is_better',
+  cost_input_usd: 'lower_is_better',
+  cost_output_usd: 'lower_is_better',
+  cost_cache_read_usd: 'lower_is_better',
+  cost_cache_write_usd: 'lower_is_better',
+  auxiliary_cost_usd: 'lower_is_better',
   work_ms: 'lower_is_better',
   longest_ms: 'lower_is_better',
   errors: 'lower_is_better',
@@ -186,6 +205,13 @@ export class ProfileViews {
   /** Headline numbers and the session row. */
   overviewCard(inference?: m.Children): m.Children {
     const {summary, profile, baselineProfile, comparingProfile, aligned} = this.facts();
+    const run = this.scope.data.runs?.rows?.[0] ?? profile;
+    const curCost = numericOrUndefined(run?.cost_usd);
+    const baseCost = comparingProfile ? numericOrUndefined(baselineProfile?.cost_usd) : undefined;
+    const showCostHeadline = curCost !== undefined || baseCost !== undefined;
+    const costSamples = numericOrUndefined(run?.cost_samples);
+    const responseCount = numericOrUndefined(run?.responses);
+    const auxCost = numericOrUndefined(run?.auxiliary_cost_usd);
     return this.card('What happened in this profile?',
       number(summary?.subagents) > 0 ? 'Profile totals including subagent sessions.' : 'Profile totals and session summary.', [
       inference,
@@ -196,7 +222,7 @@ export class ProfileViews {
         const curWall = aligned ? numericOrUndefined(headline.wall_window_ms) : undefined;
         const baseWall = comparingProfile && aligned ? numericOrUndefined(baselineProfile?.duration_ms) : undefined;
         const baseBusyFrac = comparingProfile && aligned ? baselineBusyShare(baselineProfile) : undefined;
-        return m('.ap-headline-row',
+        return m(showCostHeadline ? '.ap-headline-row.ap-headline-row--5' : '.ap-headline-row',
         headlineMetric('TOKENS/S', headline.output_tokens_per_s === null ? 'Not recorded' :
           number(headline.output_tokens_per_s).toLocaleString('en-US', {maximumFractionDigits: 1}),
         'Reported output tokens divided by the summed durations of responses with output usage.',
@@ -220,24 +246,142 @@ export class ProfileViews {
             aligned && profile ? this.deltaSpan(profile, 'model_busy_ms', baselineProfile) : undefined]),
         headlineMetric('PEAK RESPONSES', aligned ? value(headline.peak_model_responses) : 'Unavailable',
           'Maximum simultaneous measured model-response spans in this profile.',
-          aligned && profile ? this.deltaSpan(profile, 'peak_model_responses', baselineProfile) : undefined));
+          aligned && profile ? this.deltaSpan(profile, 'peak_model_responses', baselineProfile) : undefined),
+        showCostHeadline && headlineMetric('TOTAL COST', formatCostUsd(curCost),
+          'Total recorded USD spend across responses, subagents, compactions, and nested model calls.',
+          [curCost !== undefined && baseCost !== undefined
+            ? parallelBarPair(curCost, baseCost, undefined,
+              `${formatCostUsd(curCost)} vs baseline ${formatCostUsd(baseCost)}`)
+            : undefined,
+          run ? this.deltaSpan(run, 'cost_usd', baselineProfile) : undefined,
+          costSamples !== undefined && responseCount !== undefined && costSamples > 0 && costSamples < responseCount
+            ? m('span.ap-muted', `${costSamples.toLocaleString('en-US')}/${responseCount.toLocaleString('en-US')} responses priced`)
+            : auxCost !== undefined && auxCost > 0
+              ? m('span.ap-muted', `Includes ${formatCostUsd(auxCost)} compaction/helper`)
+              : undefined]));
       }),
       m('h3.ap-subheading', 'Session'),
-      m('.ap-session-summary', this.section('runs', rows => this.section('session_activity', seriesRows => {
+      this.section('runs', rows => this.section('session_activity', seriesRows => {
         const seriesByCapture = activitySeries(seriesRows);
+        const showCost = rows.some(hasRecordedCost) || hasRecordedCost(baselineProfile);
         const columns: [string, string][] = [
           ['harness', 'Agent'], ['model', 'Model'], ['prompt_text', 'Session'],
           ['prompt_tokens', 'Prompt tokens'], ['cache_read_tokens', 'Cache read'],
           ['output_tokens', 'Output tokens'],
+          ...(showCost ? [['cost_usd', 'Cost'] as [string, string]] : []),
           ['tokens_per_s', 'Tokens/s'], ['context_share', 'Context usage'],
           ['duration_ms', 'Recorded window'], ['model_busy_ms', 'Model busy'],
         ];
-        return this.table(rows, columns, this.host, aligned, seriesByCapture, baselineProfile, 'summary-runs');
-      }))),
+        return m(showCost ? '.ap-session-summary.ap-session-summary--with-cost' : '.ap-session-summary',
+          this.table(rows, columns, this.host, aligned, seriesByCapture, baselineProfile, 'summary-runs'));
+      })),
       m('p.ap-muted', 'Session totals include subagents. Tokens/s uses measured responses with output tokens.'),
       comparingProfile && m('p.ap-muted',
-        'Green/red deltas indicate direction (higher tokens/s, or lower latency, tokens, context usage, and errors). Profiles may be different tasks, models, or harnesses; a difference is not evidence that one run was better.'),
+        `Green/red deltas indicate direction (higher tokens/s, or lower ${showCostHeadline ? 'cost, ' : ''}latency, tokens, context usage, and errors). Profiles may be different tasks, models, or harnesses; a difference is not evidence that one run was better.`),
     ], 'Sessions');
+  }
+
+  costCard(): m.Children {
+    const {profile, baselineProfile, baselineData, comparingProfile, scope} = this.facts();
+    const run = this.scope.data.runs?.rows?.[0] ?? profile;
+    const baseRun = comparingProfile ? (baselineData?.runs?.rows?.[0] ?? baselineProfile) : undefined;
+    if (!hasRecordedCost(run) && !hasRecordedCost(baseRun)) return null;
+    return this.card('Where did the money go?', `Recorded USD spend across ${scope}. Unrecorded events are excluded rather than treated as $0.`,
+      this.section('runs', ([row]) => {
+        if (!row) return null;
+        const curTotal = numericOrUndefined(row.cost_usd);
+        const baseTotal = numericOrUndefined(baseRun?.cost_usd);
+        if (curTotal === undefined && baseTotal === undefined) return null;
+        if (curTotal === undefined) {
+          return answer(`Cost was not recorded in this profile (baseline: ${formatCostUsd(baseTotal)}).`);
+        }
+        const curInput = numericOrUndefined(row.cost_input_usd);
+        const curWrite = numericOrUndefined(row.cost_cache_write_usd);
+        const curRead = numericOrUndefined(row.cost_cache_read_usd);
+        const curOutput = numericOrUndefined(row.cost_output_usd);
+        const curAux = numericOrUndefined(row.auxiliary_cost_usd);
+        const hasSplit = curInput !== undefined || curWrite !== undefined || curRead !== undefined || curOutput !== undefined;
+        const baseInput = numericOrUndefined(baseRun?.cost_input_usd);
+        const baseWrite = numericOrUndefined(baseRun?.cost_cache_write_usd);
+        const baseRead = numericOrUndefined(baseRun?.cost_cache_read_usd);
+        const baseOutput = numericOrUndefined(baseRun?.cost_output_usd);
+        const baseAux = numericOrUndefined(baseRun?.auxiliary_cost_usd);
+        const baseHasSplit = baseRun !== undefined &&
+          (baseInput !== undefined || baseWrite !== undefined || baseRead !== undefined || baseOutput !== undefined);
+        const segments: [string, number, string, number | undefined][] = [];
+        if (hasSplit || baseHasSplit) {
+          segments.push(
+            ['Uncached input', curInput ?? 0, 'cost-input', baseHasSplit ? (baseInput ?? 0) : undefined],
+            ['Cache write', curWrite ?? 0, 'cost-cache-write', baseHasSplit ? (baseWrite ?? 0) : undefined],
+            ['Cache read', curRead ?? 0, 'cost-cache-read', baseHasSplit ? (baseRead ?? 0) : undefined],
+            ['Output', curOutput ?? 0, 'cost-output', baseHasSplit ? (baseOutput ?? 0) : undefined],
+          );
+          const curSplitSum = (curInput ?? 0) + (curWrite ?? 0) + (curRead ?? 0) + (curOutput ?? 0);
+          const curOther = Math.max(0, curTotal - curSplitSum);
+          const baseOther = baseHasSplit && baseTotal !== undefined
+            ? Math.max(0, baseTotal - ((baseInput ?? 0) + (baseWrite ?? 0) + (baseRead ?? 0) + (baseOutput ?? 0)))
+            : undefined;
+          if (curOther > 0.00005 || (baseOther !== undefined && baseOther > 0.00005)) {
+            segments.push(['Other / unsplit', curOther, 'cost-other', baseOther]);
+          }
+        }
+        const hasBase = baseTotal !== undefined && (curTotal > 0 || baseTotal > 0);
+        const scale = hasBase ? Math.max(curTotal, baseTotal) : curTotal;
+        const totalDelta = baseTotal !== undefined
+          ? renderDelta(deltaInfo(curTotal, baseTotal, 'cost', this.scope.deltaMode, 'lower_is_better'),
+            `Baseline value: ${formatCostUsd(baseTotal)}`)
+          : undefined;
+        const meterBar = (items: [string, number, string][], barTotal: number, labelPrefix: string) =>
+          barTotal > 0 ? m('.ap-meter', {
+            role: 'img',
+            'aria-label': `${labelPrefix}${items.map(([name, usd]) => `${name}: ${formatCostUsd(usd)}`).join(', ')}`,
+            style: scale > 0 && barTotal < scale ? {width: `${Math.max(2, barTotal / scale * 100).toFixed(1)}%`} : undefined,
+          }, items.map(([name, usd, cls]) => m(`span.ap-${cls}`, {
+            style: {width: `${usd / barTotal * 100}%`},
+            title: `${name}: ${formatCostUsd(usd)} (${(usd / barTotal * 100).toFixed(1)}%)`,
+          }))) : m('.ap-meter.ap-meter--empty');
+        const topSeg = hasSplit && curTotal > 0
+          ? [...segments].sort((a, b) => b[1] - a[1])[0]
+          : undefined;
+        const summaryLine = topSeg && topSeg[1] > 0
+          ? `${topSeg[0]} accounts for ${(topSeg[1] / curTotal * 100).toFixed(1)}% (${formatCostUsd(topSeg[1])}) of ${formatCostUsd(curTotal)} recorded spend.`
+          : `${formatCostUsd(curTotal)} recorded spend across ${scope}.`;
+        const samples = numericOrUndefined(row.cost_samples);
+        const totalResponses = numericOrUndefined(row.responses);
+        return [
+          answer(summaryLine),
+          m(Card, {className: 'ap-meter-card'},
+            m('.ap-label', 'Recorded spend breakdown'),
+            m('.ap-compare-headline',
+              m('strong.ap-meter-value', formatCostUsd(curTotal)),
+              totalDelta),
+            segments.length > 0 && (hasBase && baseHasSplit ? m('.ap-compare-bars-stack',
+              m('.ap-compare-bar-row',
+                m('span.ap-compare-bar-row__label', 'Current'),
+                m('.ap-compare-bar-row__track', meterBar(segments.map(([name, usd, cls]) => [name, usd, cls]), curTotal, '')),
+                m('span.ap-compare-bar-row__value', formatCostUsd(curTotal))),
+              m('.ap-compare-bar-row.ap-compare-bar-row--baseline',
+                m('span.ap-compare-bar-row__label', m('span.ap-baseline-swatch', {'aria-hidden': 'true'}), 'Baseline'),
+                m('.ap-compare-bar-row__track', meterBar(segments.map(([name, , cls, busd]) => [name, busd ?? 0, cls]), baseTotal, 'Baseline: ')),
+                m('span.ap-compare-bar-row__value', formatCostUsd(baseTotal))))
+              : curTotal > 0 ? meterBar(segments.map(([name, usd, cls]) => [name, usd, cls]), curTotal, '') : null),
+            segments.length > 0 && m('.ap-legend', segments.map(([name, usd, cls, busd]) => m('span',
+              m(`i.ap-${cls}`),
+              `${name}: ${formatCostUsd(usd)}`,
+              busd !== undefined && renderDelta(
+                deltaInfo(usd, busd, 'cost', this.scope.deltaMode, 'lower_is_better'),
+                `Baseline ${name}: ${formatCostUsd(busd)}`,
+                '')))),
+            !hasSplit && m('p.ap-muted', 'Per-category cost breakdown (input, cache write, cache read, output) was not recorded in this trace.'),
+            ((curAux !== undefined && curAux > 0) || (baseAux !== undefined && baseAux > 0)) && m('p.ap-muted',
+              `Includes ${formatCostUsd(curAux ?? 0)} from compactions and helper model calls.`,
+              baseAux !== undefined && renderDelta(
+                deltaInfo(curAux ?? 0, baseAux, 'cost', this.scope.deltaMode, 'lower_is_better'),
+                `Baseline compaction/helper cost: ${formatCostUsd(baseAux)}`))),
+          samples !== undefined && totalResponses !== undefined && samples > 0 && samples < totalResponses && m('p.ap-muted',
+            `Cost was recorded for ${samples.toLocaleString('en-US')} of ${totalResponses.toLocaleString('en-US')} assistant responses.`),
+        ];
+      }), 'Sessions');
   }
 
   activityCard(): m.Children {
@@ -403,11 +547,17 @@ export class ProfileViews {
 
   responsesCard(): m.Children {
     return this.card('Recorded model responses', 'First 200 responses; no user-turn boundaries are available in this recording.',
-      m('.ap-recorded-responses', this.section('responses', rows => this.table(rows,
-        [['session', 'Session'], ['model', 'Model'], ['first_content_ms', 'First content'],
+      this.section('responses', rows => {
+        const showCost = rows.some(hasRecordedCost);
+        const columns: [string, string][] = [
+          ['session', 'Session'], ['model', 'Model'], ['first_content_ms', 'First content'],
           ['duration_ms', 'Message duration'], ['prompt_tokens', 'Prompt tokens'],
-          ['cache_read_tokens', 'Cache read'], ['output_tokens', 'Output tokens']],
-        this.host, true, undefined, undefined, 'responses'))));
+          ['cache_read_tokens', 'Cache read'], ['output_tokens', 'Output tokens'],
+          ...(showCost ? [['cost_usd', 'Cost'] as [string, string]] : []),
+        ];
+        return m(showCost ? '.ap-recorded-responses.ap-recorded-responses--with-cost' : '.ap-recorded-responses',
+          this.table(rows, columns, this.host, true, undefined, undefined, 'responses'));
+      }));
   }
 
   toolSummaryCard(): m.Children {
@@ -574,17 +724,24 @@ export class ProfileViews {
 
   private modelsTable(): m.Children {
     const {comparingProfile, baselineData} = this.facts();
-    const baselineModelsByKey = comparingProfile && baselineData?.models?.rows
-      ? {key: 'model', rows: new Map(baselineData.models.rows.map(row => [value(row.model), row]))}
+    const baselineModelsRows = comparingProfile ? baselineData?.models?.rows : undefined;
+    const baselineModelsByKey = baselineModelsRows
+      ? {key: 'model', rows: new Map(baselineModelsRows.map(row => [value(row.model), row]))}
       : undefined;
-    return this.section('models', rows => this.table(rows, [
-      ['model', 'Model'], ['responses', 'Responses'],
-      ['first_content_ms', 'Avg first content'], ['duration_ms', 'Avg message'],
-      ['latency_samples', 'With first content'],
-      ['prompt_tokens', 'Prompt tokens'], ['cache_read_tokens', 'Cache read'],
-      ['output_tokens', 'Output tokens'], ['prompt_samples', 'With prompt usage'],
-      ['output_samples', 'With output usage'],
-    ], undefined, true, undefined, undefined, 'models', undefined, 'rows', baselineModelsByKey));
+    return this.section('models', rows => {
+      const showCost = rows.some(hasRecordedCost) || (baselineModelsRows?.some(hasRecordedCost) ?? false);
+      const columns: [string, string][] = [
+        ['model', 'Model'], ['responses', 'Responses'],
+        ['first_content_ms', 'Avg first content'], ['duration_ms', 'Avg message'],
+        ['latency_samples', 'With first content'],
+        ['prompt_tokens', 'Prompt tokens'], ['cache_read_tokens', 'Cache read'],
+        ['output_tokens', 'Output tokens'],
+        ...(showCost ? [['cost_usd', 'Cost'] as [string, string]] : []),
+        ['prompt_samples', 'With prompt usage'],
+        ['output_samples', 'With output usage'],
+      ];
+      return this.table(rows, columns, undefined, true, undefined, undefined, 'models', undefined, 'rows', baselineModelsByKey);
+    });
   }
 
   private toolsTable(): m.Children {
@@ -660,6 +817,7 @@ export class ProfileViews {
     const polarity = DELTA_POLARITIES[key] ?? 'neutral';
     const info = deltaInfo(row[key], baselineRow[key], kind, this.scope.deltaMode, polarity);
     const baselineTitle = kind === 'duration' ? `Baseline value: ${duration(baselineRow[key])}`
+      : kind === 'cost' ? `Baseline value: ${formatCostUsd(baselineRow[key])}`
       : kind === 'share' ? `Baseline value: ${(number(baselineRow[key]) * 100).toFixed(1)}%`
       : kind === 'tokens' ? `Baseline value: ${tokens(baselineRow[key])}`
       : `Baseline value: ${value(baselineRow[key])}`;
@@ -870,7 +1028,8 @@ export class ProfileViews {
         'data-label': label,
         className: cellClass(key),
         title: key === 'prompt_text' ? row.prompt_id === null || row.prompt_id === undefined ? value(row.session) : undefined :
-          key === 'model' || key === 'harness' || key === 'description' || key === 'output' ? undefined : value(row[key])},
+          key === 'model' || key === 'harness' || key === 'description' || key === 'output' ? undefined :
+          key.endsWith('_usd') ? formatCostUsd(row[key]) : value(row[key])},
         [key === 'description' ? invocationDescription(row, this.scope.contentOmitted ? 'Not included' : undefined) : key === 'output' ? toolOutput(row) :
         key === 'prompt_text' ? host ? sessionName(row, host) :
           m('span.ap-prompt-fallback', sessionExcerpt(row.prompt_text, row.session)) :
@@ -920,6 +1079,10 @@ export class ProfileViews {
           key === 'prompt_tokens' ? m('span',
             tokens(row[key]),
             !columns.some(([c]) => c === 'prompt_samples') && promptCoverage(row)) :
+          key === 'cost_usd' ? m('span',
+            formatCostUsd(row[key]),
+            !columns.some(([c]) => c === 'cost_samples') && costCoverage(row)) :
+          key.endsWith('_usd') ? formatCostUsd(row[key]) :
           key.endsWith('_tokens') || key === 'peak_context' ? tokens(row[key]) :
           key === 'harness' ? harnessIcons(row[key]) :
           key === 'model' ? modelIdentity(row) :
@@ -951,6 +1114,18 @@ export class ProfileViews {
       sessionFact('Prompt tokens', [tokens(row.prompt_tokens), promptCoverage(row), fact('prompt_tokens')]),
       sessionFact('Cache read', [tokens(row.cache_read_tokens), fact('cache_read_tokens')]),
       sessionFact('Output tokens', [tokens(row.output_tokens), fact('output_tokens')]),
+      (hasRecordedCost(row) || hasRecordedCost(baselineRow)) &&
+        sessionFact('Recorded cost', [formatCostUsd(row.cost_usd), costCoverage(row), fact('cost_usd')]),
+      (hasRecordedCost(row) && (row.cost_input_usd != null || row.cost_cache_write_usd != null ||
+        row.cost_cache_read_usd != null || row.cost_output_usd != null)) &&
+        sessionFact('Cost breakdown', [
+          row.cost_input_usd != null && `Input ${formatCostUsd(row.cost_input_usd)}`,
+          row.cost_cache_write_usd != null && `Cache write ${formatCostUsd(row.cost_cache_write_usd)}`,
+          row.cost_cache_read_usd != null && `Cache read ${formatCostUsd(row.cost_cache_read_usd)}`,
+          row.cost_output_usd != null && `Output ${formatCostUsd(row.cost_output_usd)}`,
+        ].filter(Boolean).join(' · ')),
+      numericOrUndefined(row.auxiliary_cost_usd) !== undefined && number(row.auxiliary_cost_usd) > 0 &&
+        sessionFact('Compaction / helper cost', [formatCostUsd(row.auxiliary_cost_usd), fact('auxiliary_cost_usd')]),
       nested && sessionFact('Tokens/s', rateMarker(row.tokens_per_s, fastestRate)),
       nested && sessionFact('Context usage', shareBar(row.context_share,
         'Highest recorded context share in this capture', true)),
@@ -984,17 +1159,27 @@ export class ProfileViews {
     const rates = rateSource.map(row => row.tokens_per_s).filter(rate => rate !== null && rate !== undefined)
       .map(rate => Number(rate)).filter(rate => Number.isFinite(rate) && rate >= 0);
     const fastestRate = rates.length > 1 && Math.max(...rates) > 0 ? Math.max(...rates) : undefined;
+    const showCost = rows.some(hasRecordedCost) || hasRecordedCost(baselineRow);
     const columns: [string, string][] = nested ? [
       ['harness', 'Agent'], ['model', 'Model'], ['prompt_text', 'Session'],
-      ['role', 'Role'], ['duration_ms', 'Recorded window'], ['turns', 'Turns'],
+      ['role', 'Role'], ['duration_ms', 'Recorded window'],
+      ...(showCost ? [['cost_usd', 'Cost'] as [string, string]] : []),
+      ['turns', 'Turns'],
     ] : [
       ['harness', 'Agent'], ['model', 'Model'], ['prompt_text', 'Session'],
       ['tokens_per_s', 'Tokens/s'], ['context_share', 'Context usage'],
-      ['duration_ms', 'Recorded window'], ['turns', 'Turns'],
+      ['duration_ms', 'Recorded window'],
+      ...(showCost ? [['cost_usd', 'Cost'] as [string, string]] : []),
+      ['turns', 'Turns'],
       ['subagents', 'Subagents'], ...(this.actions.setBaseline ? [['baseline', ''] as [string, string]] : []),
     ];
     const ordered = this.sortedTableRows(rows, nested ? 'sessions-subagents' : 'sessions');
-    return m('table.ap-session-table', {className: nested ? 'ap-session-table--subagents' : undefined},
+    return m('table.ap-session-table', {
+      className: [
+        nested ? 'ap-session-table--subagents' : undefined,
+        showCost ? 'ap-session-table--with-cost' : undefined,
+      ].filter(Boolean).join(' ') || undefined,
+    },
       m('thead', m('tr', columns.map(([key, label]) =>
         key === 'baseline' ? m('th', {'aria-label': 'Baseline'}, label) :
           this.sortableHeader(nested ? 'sessions-subagents' : 'sessions', key, label, ordered)))),
@@ -1042,6 +1227,7 @@ export class ProfileViews {
             !isBaseline ? baselineContextShare(row, baselineRow) : undefined) :
           key === 'duration_ms' ? recordedWindow(row.duration_ms,
             seriesByCapture.get(id), clockAligned) :
+          key === 'cost_usd' ? m('span', formatCostUsd(row.cost_usd), costCoverage(row)) :
           key === 'subagents' ? String(children.length) :
           value(row[key]),
           key === 'baseline' ? undefined : this.deltaSpan(row, key, baselineRow)]));

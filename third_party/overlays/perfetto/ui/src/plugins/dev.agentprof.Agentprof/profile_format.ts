@@ -42,6 +42,19 @@ export function tokens(v: SqlValue | undefined): string {
   return v === null || v === undefined ? 'Not recorded' : Number(v).toLocaleString('en-US');
 }
 
+export function formatCostUsd(v: SqlValue | undefined): string {
+  if (v === null || v === undefined) return 'Not recorded';
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 'Not recorded';
+  const abs = Math.abs(n);
+  if (abs === 0) return '$0.00';
+  const sign = n < 0 ? '−' : '';
+  if (abs < 0.0001) return `${sign}<$0.0001`;
+  if (abs < 0.01) return `${sign}$${abs.toFixed(4)}`;
+  if (abs < 1) return `${sign}$${abs.toFixed(3)}`;
+  return `${sign}$${abs.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+}
+
 export function sessionExcerpt(prompt: SqlValue | undefined, session: SqlValue | undefined): string {
   if (typeof prompt !== 'string' || !prompt.trim()) {
     const id = value(session);

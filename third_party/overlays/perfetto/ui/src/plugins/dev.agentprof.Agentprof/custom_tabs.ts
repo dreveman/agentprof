@@ -24,6 +24,7 @@ export type CustomColumnFormat =
   | 'duration_ns'
   | 'latency_ms'
   | 'bytes'
+  | 'cost_usd'
   | 'percent'
   | 'throughput_tok_s'
   | 'throughput_req_s'
@@ -375,6 +376,11 @@ export function normalizeColumnFormat(raw?: string): CustomColumnFormat {
     case 'memory':
     case 'size':
       return 'bytes';
+    case 'cost_usd':
+    case 'cost':
+    case 'usd':
+    case 'currency':
+      return 'cost_usd';
     case 'percent':
     case 'pct':
     case 'percentage':
@@ -515,6 +521,7 @@ export function defaultPolarityForFormat(format?: CustomColumnFormat): MetricPol
   switch (format) {
     case 'duration_ns':
     case 'latency_ms':
+    case 'cost_usd':
       return 'lower_is_better';
     case 'throughput_tok_s':
     case 'throughput_req_s':
@@ -522,6 +529,14 @@ export function defaultPolarityForFormat(format?: CustomColumnFormat): MetricPol
     default:
       return 'neutral';
   }
+}
+
+function formatUsdMagnitude(abs: number): string {
+  if (abs === 0) return '$0.00';
+  if (abs < 0.0001) return '<$0.0001';
+  if (abs < 0.01) return `$${abs.toFixed(4)}`;
+  if (abs < 1) return `$${abs.toFixed(3)}`;
+  return `$${abs.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
 }
 
 export function formatCustomCellValue(
@@ -541,6 +556,8 @@ export function formatCustomCellValue(
         return formatLatencyMs(value);
       case 'bytes':
         return formatBytesValue(value);
+      case 'cost_usd':
+        return `${value < 0 ? '-' : ''}${formatUsdMagnitude(Math.abs(value))}`;
       case 'percent':
         return `${value.toFixed(1)}%`;
       case 'throughput_tok_s':
@@ -603,6 +620,9 @@ export function computeCustomDelta(
       break;
     case 'bytes':
       diffStr = diff === 0 ? '+0 B' : `${diff > 0 ? '+' : '-'}${formatBytesValue(Math.abs(diff))}`;
+      break;
+    case 'cost_usd':
+      diffStr = diff === 0 ? '+$0.00' : `${diff > 0 ? '+' : '-'}${formatUsdMagnitude(Math.abs(diff))}`;
       break;
     case 'percent':
       diffStr = `${sign}${diff.toFixed(1)}%`;

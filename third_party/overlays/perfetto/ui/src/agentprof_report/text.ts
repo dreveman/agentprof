@@ -106,18 +106,31 @@ const oneLine = (sql: string) => sql.replace(/\s+/g, ' ').trim();
 
 const choose = (row: Row, names: readonly string[]): Cells => Object.fromEntries(names.map((name) => [name, row[name]]));
 
+const OPTIONAL_COST_COLUMNS = new Set([
+  'cost_usd', 'cost_input_usd', 'cost_output_usd', 'cost_cache_read_usd',
+  'cost_cache_write_usd', 'auxiliary_cost_usd', 'cost_samples',
+]);
+
+function chooseRows(rows: readonly Row[], names: readonly string[]): Cells[] {
+  const hasCost = rows.some((row) => row.cost_usd !== null && row.cost_usd !== undefined);
+  const selected = hasCost ? names : names.filter((name) => !OPTIONAL_COST_COLUMNS.has(name));
+  return rows.map((row) => choose(row, selected));
+}
+
 // ---- Agent profiles ----
 
 /** The columns to print. Sections that only draw a chart are not here. */
 export const SECTION_COLUMNS: Partial<Record<OverviewSection, readonly string[]>> = {
   runs: ['capture_id', 'session', 'harness', 'provider', 'model', 'effort', 'session_labels', 'duration_ms', 'model_busy_ms',
     'tokens_per_s', 'turns', 'responses', 'tools', 'incomplete', 'subagents', 'prompt_tokens', 'prompt_samples',
-    'cache_read_tokens', 'output_tokens', 'peak_context',
+    'cache_read_tokens', 'output_tokens', 'cost_usd', 'cost_input_usd', 'cost_output_usd',
+    'cost_cache_read_usd', 'cost_cache_write_usd', 'auxiliary_cost_usd', 'cost_samples', 'peak_context',
     'context_window_tokens', 'context_share', 'peak_model_responses'],
   summary: ['sessions', 'turns', 'incomplete', 'unavailable_children', 'clock_errors'],
   activity: ['models_only_ms', 'tools_only_ms', 'overlap_ms', 'scripts_only_ms', 'tool_active_ms', 'parallel_ms', 'peak_tools'],
   models: ['provider', 'model', 'responses', 'first_content_ms', 'latency_samples', 'duration_ms', 'prompt_tokens', 'prompt_samples',
-    'cache_read_tokens', 'output_tokens', 'output_samples'],
+    'cache_read_tokens', 'output_tokens', 'output_samples', 'cost_usd', 'cost_input_usd', 'cost_output_usd',
+    'cost_cache_read_usd', 'cost_cache_write_usd', 'cost_samples'],
   tools: ['tool', 'calls', 'work_ms', 'longest_ms', 'errors', 'outcomes', 'incomplete'],
   system_tool_summary: ['tool', 'calls', 'concurrent_calls', 'cpu_ms', 'uninterruptible_ms', 'spawned_children'],
   slow: ['id', 'tool', 'duration_ms', 'incomplete', 'is_error', 'intent', 'arguments', 'output'],
@@ -129,12 +142,14 @@ export const SECTION_COLUMNS: Partial<Record<OverviewSection, readonly string[]>
     'compact_threshold_tokens', 'omitted_changes', 'categories'],
   context_snapshots: ['event_id', 'capture_id', 'stage', 'estimated_tokens', 'reported_tokens'],
   context_changes: ['snapshot_id', 'category', 'change', 'delta_tokens', 'tokens', 'source_kind', 'event_id', 'tool', 'label'],
-  context_compactions: ['event_id', 'capture_id', 'dur', 'before_tokens', 'after_tokens'],
+  context_compactions: ['event_id', 'capture_id', 'dur', 'before_tokens', 'after_tokens', 'cost_usd'],
   context_cache: ['event_id', 'capture_id', 'model', 'query_source', 'prompt_tokens', 'cache_read_tokens',
-    'reusable_tokens', 'lost_tokens', 'new_tokens', 'idle_gap_ms', 'cache_loss_cause'],
+    'reusable_tokens', 'lost_tokens', 'new_tokens', 'idle_gap_ms', 'cache_loss_cause',
+    'cost_usd', 'cost_input_usd', 'cost_output_usd', 'cost_cache_read_usd', 'cost_cache_write_usd'],
   sessions: ['capture_id', 'parent_capture_id', 'role', 'harness', 'model', 'session', 'duration_ms', 'model_busy_ms', 'tokens_per_s',
     'turns', 'responses', 'tools', 'incomplete', 'prompt_tokens', 'prompt_samples', 'cache_read_tokens', 'output_tokens',
-    'peak_context', 'context_window_tokens', 'prompt_text'],
+    'cost_usd', 'cost_input_usd', 'cost_output_usd', 'cost_cache_read_usd', 'cost_cache_write_usd', 'auxiliary_cost_usd',
+    'cost_samples', 'peak_context', 'context_window_tokens', 'prompt_text'],
   system_sessions: ['capture_id', 'harness_cpu_ms', 'child_cpu_ms', 'runnable_delay_ms', 'uninterruptible_ms', 'peak_tree_rss_bytes',
     'child_processes'],
   health: ['metric', 'value'],
@@ -165,7 +180,7 @@ export function sectionTables(keys: readonly OverviewSection[], data: ProfileDat
     return [{
       queries: [oneLine(overviewQueryFor(key, profileId))],
       title: sectionTable(key, profileId) + suffix,
-      rows: sampled.map((row) => choose(row, names)),
+      rows: chooseRows(sampled, names),
       total: rows.length,
       atLeast: limit !== undefined && rows.length >= Number(limit),
       picked: sampled === rows ? undefined : 'evenly spaced',
@@ -174,9 +189,9 @@ export function sectionTables(keys: readonly OverviewSection[], data: ProfileDat
 }
 
 const TURN_COLUMNS = ['prompt_id', 'turn_number', 'capture_id', 'incomplete', 'model_calls', 'tools', 'models_only_ns', 'tools_only_ns',
-  'overlap_ns', 'unattributed_ns', 'prompt_text'];
+  'overlap_ns', 'unattributed_ns', 'cost_usd', 'cost_samples', 'prompt_text'];
 const EVENT_COLUMNS = ['id', 'kind', 'name', 'measured_ns', 'first_content_ms', 'output_tokens', 'incomplete', 'is_error', 'child_session',
-  'child_prompt_id'];
+  'child_prompt_id', 'cost_usd'];
 const EVENT_TEXT = ['intent', 'arguments', 'response_text'];
 const STEP_COLUMNS = ['message_id', 'forward_id', 'step_id', 'stage', 'batch_size', 'query_tokens', 'kv_tokens',
   'prior_kv_tokens', 'batch_query_tokens', 'batch_kv_tokens'];
@@ -197,11 +212,15 @@ export function turnTables(
   const chosen = largest(all, ({event}) => number(event.measured_ns));
   const linked = all.filter(({event}) => event.inference_steps !== undefined);
   const systemRows = turns.map((turn) => system?.get(number(turn.prompt_id))).filter((row) => row !== undefined);
+  const hasEventCost = chosen.some(({event}) => event.cost_usd !== null && event.cost_usd !== undefined);
+  const eventColumns = hasEventCost
+    ? [...EVENT_COLUMNS, ...EVENT_TEXT]
+    : [...EVENT_COLUMNS.filter((name) => !OPTIONAL_COST_COLUMNS.has(name)), ...EVENT_TEXT];
   return [
     {
       title: 'dev_agentprof_turns_with_prompts',
       queries: [`INCLUDE PERFETTO MODULE dev.agentprof.sessions; INCLUDE PERFETTO MODULE dev.agentprof.turns; SELECT * FROM dev_agentprof_turns_with_prompts WHERE capture_id IN (SELECT capture_id FROM dev_agentprof_capture_hierarchy WHERE root_capture_id = ${profileId})${number(turns[0]?.total_turns) > turns.length ? '' : ` AND ${inTurns(turns)}`} ORDER BY start_ts`],
-      rows: turns.map((turn) => choose(turn, TURN_COLUMNS)),
+      rows: chooseRows(turns, TURN_COLUMNS),
       total: number(turns[0]?.total_turns),
     },
     {
@@ -216,7 +235,7 @@ export function turnTables(
         // From the start of the turn, as the timeline draws it.
         offset_ms: event.start_ts === null ? null : Number(BigInt(event.start_ts as bigint) - BigInt(turn.start_ts as bigint)) / 1e6,
         prompt_id: turn.prompt_id,
-        ...choose(event, [...EVENT_COLUMNS, ...EVENT_TEXT]),
+        ...choose(event, eventColumns),
       })),
       // Only the events that were loaded can be compared.
       total: all.length,

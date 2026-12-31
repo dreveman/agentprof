@@ -109,6 +109,7 @@ const PYTORCH = 'artifacts/examples/pytorch-synthetic.pftrace';
 const FOUR_RANKS = 'artifacts/examples/four-ranks.pftrace';
 const MANY_TURNS = 'artifacts/examples/many-turns.pftrace';
 const SYNTHETIC = 'artifacts/examples/synthetic.pftrace';
+const PRICED = 'artifacts/examples/priced.pftrace';
 
 const browser = await chromium.launch();
 try {
@@ -227,7 +228,7 @@ try {
   let checked = 0;
   let linksChecked = 0;
   const options = {turns: ' open steps', kernels: ' calls', functions: ' calls', operators: ' calls'};
-  for (const trace of [GLIMMER, SYSTEM, SCRIPTS, PYTORCH, FOUR_RANKS]) {
+  for (const trace of [GLIMMER, SYSTEM, SCRIPTS, PYTORCH, FOUR_RANKS, PRICED]) {
     const pageOf = chosen => '<h1>All</h1>\n' + chosen.map(name => `<ap-${name}${options[name] ?? ''}></ap-${name}>`).join('\n');
     let chosen = names.filter(name => !ownSql.has(name));
     let result = run(pageOf(chosen), trace);

@@ -191,3 +191,24 @@ test('step rows format stage-aware tokens, shared batches, prior KV, and batch G
   expect(turns.root.querySelectorAll('.ap-step-stages-bar').length).toBe(1);
   expect(turns.root.textContent).not.toContain('Matched by');
 });
+
+test('priced turns show turn cost, response cost and expandable 4-way breakdown; unpriced turns stay clean', async () => {
+  const priced = drawTurns(reportHost(), {open: [100]});
+  expect(priced.root.textContent).toContain('$0.037');
+  expect(priced.root.textContent).toContain('$0.025 · first content 150.0 ms · 200 output tokens');
+  await priced.openAllRows();
+  expect(priced.root.textContent).toContain('Total cost$0.025');
+  expect(priced.root.textContent).toContain('Cache write$0.015');
+
+  const unpricedEvents = turnEvents.map((e) => ({
+    ...e, response_text: null, has_inference: 0n,
+    cost_usd: null, cost_input_usd: null, cost_output_usd: null, cost_cache_read_usd: null, cost_cache_write_usd: null,
+  }));
+  const unpricedTurn = {...turnRow, cost_usd: null, cost_samples: 0n};
+  const loader = {turnDetails: new Map([[100, {rows: unpricedEvents}]]), openTurn: vi.fn(), retryTurn: vi.fn(), moreTurns: vi.fn()};
+  const unpriced = drawView(reportHost(), () => m(TurnsView, {
+    host: reportHost(), loader, clockAligned: true, rows: [unpricedTurn], open: [100],
+  }));
+  expect(unpriced.root.textContent).not.toContain('$');
+  expect(unpriced.root.querySelector('.ap-turn-response')).toBeNull();
+});

@@ -56,9 +56,12 @@ test('custom tab helpers normalize, format, filter, and compare', () => {
   expect(normalizeCustomSlug('', 'fallback')).toBe('fallback');
   expect(normalizeColumnFormat('duration')).toBe('duration_ns');
   expect(normalizeColumnFormat('tok/s')).toBe('throughput_tok_s');
+  expect(normalizeColumnFormat('percent')).toBe('percent');
+  expect(normalizeColumnFormat('cost')).toBe('cost_usd');
   expect(normalizeColumnFormat('unknown-format')).toBe('auto');
   expect(formatCustomCellValue(1_500_000_000, 'duration_ns')).toBe('1.5s');
   expect(formatCustomCellValue(1500, 'bytes')).toBe('1.50 KB');
+  expect(formatCustomCellValue(0.042, 'cost_usd')).toBe('$0.042');
   expect(formatCustomCellValue(0.5, 'percent')).toBe('0.5%');
   expect(formatCustomCellValue(null)).toBe('—');
   expect(matchesColumnFilter('read', 'read', 'rea')).toBe(true);
@@ -67,6 +70,7 @@ test('custom tab helpers normalize, format, filter, and compare', () => {
   expect(matchesColumnFilter(50, '50', '<=50')).toBe(true);
   expect(computeCustomDelta(90, 100, 'latency_ms', 'lower_is_better')).toMatchObject({tone: 'better'});
   expect(computeCustomDelta(110, 100, 'latency_ms', 'lower_is_better')).toMatchObject({tone: 'worse'});
+  expect(computeCustomDelta(0.042, 0.068, 'cost_usd')).toMatchObject({tone: 'better'});
 });
 
 test('custom tab store upserts, updates, and removes tabs and cards', async () => {
