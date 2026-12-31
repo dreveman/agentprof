@@ -1,9 +1,9 @@
 ---
 type: regex
 flags: i
-pattern: '\b30\b'
+pattern: '\b15\b'
 ---
-Model responses of the slower run. The faster one has 4.
+Model responses of the slower run. The faster one has 3.
 
 ```sql
 INCLUDE PERFETTO MODULE dev.agentprof.sessions;

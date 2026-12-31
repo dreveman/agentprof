@@ -140,7 +140,7 @@ def record(round_number, mode):
     if mode == 'codemode' and not scripts:
         problem = problem or 'Codemode was not exercised'
     agent_dir = Path(env.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent')))
-    traces = list((agent_dir / 'pi-tracing').glob(f'{session[:8]}-*.pftrace'))
+    traces = list((agent_dir / 'pi-tracing').glob(f'*{session[:8]}*.pftrace'))
     trace_hash = None
     if len(traces) == 1:
         shutil.copyfile(traces[0], work / 'trace.pftrace')

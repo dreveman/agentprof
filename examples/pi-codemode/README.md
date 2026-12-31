@@ -6,23 +6,22 @@ to list failures and retrieve their histories, then classifies failures by
 owner and reports the five slowest new failures. Both [answers](answers.json)
 match the independent [expected result](expected.json).
 
-Recorded on 2026-10-02 with Pi 1.0.0 and `anthropic/claude-opus-5` at high
-effort. This offline fixture preserves both sessions.
-
-Context categories were reconstructed at each request from the original saved
-messages, system sections and tool definitions. They are marked as partial
-transcript observations. Original timing, usage, tool calls and answers are unchanged.
+Recorded on 2026-12-31 with Pi 1.12.0 and `anthropic/claude-opus-5-6` at high
+effort. This offline fixture preserves both sessions with native context
+composition and per-response 4-way USD cost breakdowns.
 
 | Measurement | Direct tools | Codemode |
 | --- | ---: | ---: |
-| Wall time, including process startup/exit | 216.4 s | 19.2 s |
-| Recorded window | 215.8 s | 17.8 s |
-| Output tokens | 23,140 | 1,229 |
-| Peak context estimated in trace | 95,395 | 4,284 |
-| Turns | 30 | 4 |
+| Wall time, including process startup/exit | 103.3 s | 11.0 s |
+| Recorded window | 102.6 s | 10.3 s |
+| Output tokens | 14,573 | 1,161 |
+| Prompt tokens | 687,603 | 11,471 |
+| Cost (USD) | $0.8422 | $0.0477 |
+| Peak request tokens | 86,065 | 4,623 |
+| Responses | 15 | 3 |
 | CI requests | 196 | 196 |
-| Bash calls | 13 | 0 |
-| Scripts | 0 | 3 |
+| Bash calls | 1 | 0 |
+| Scripts | 0 | 2 |
 
 Both variants have the same CI tools and bash for local calculations, with up
 to 16 requests in flight. Codemode exposes those tools through JavaScript
@@ -42,10 +41,9 @@ retains the actual call inputs for offline checks; it does not infer intent or
 modify the recordings. [snapshot.json](snapshot.json) contains the replay data.
 Raw conversations and scratch files are excluded from the repository.
 
-Input counters preserve the provider's uncached input usage: 62 tokens for the
-direct session and 10 for codemode. Cache-read/write usage is retained separately
-on response annotations; those input counters do not describe total prompt
-volume.
+Input counters preserve the provider's uncached input usage: 32 tokens for the
+direct session and 8 for codemode. Total prompt tokens, cache-read/write usage,
+and 4-way USD costs are retained directly on response annotations.
 
 `npm run trace:example` merges these sessions into the offline fixture
 `artifacts/examples/agentprof-codemode-example.pftrace`. The UI now features

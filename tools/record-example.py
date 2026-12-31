@@ -37,7 +37,7 @@ with (work / 'events.jsonl').open('w') as output, (work / 'stderr.log').open('w'
 if result.returncode:
     raise SystemExit(f'Pi exited {result.returncode}; inspect {work / "stderr.log"}')
 agent_dir = Path(env.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent')))
-traces = sorted((agent_dir / 'pi-tracing').glob(f'{session_id[:8]}-*.pftrace'))
+traces = sorted((agent_dir / 'pi-tracing').glob(f'*{session_id[:8]}*.pftrace'))
 if len(traces) != 1:
     raise SystemExit(f'Expected one finalized trace for {session_id}, found {len(traces)}')
 shutil.copyfile(traces[0], work / 'trace.pftrace')

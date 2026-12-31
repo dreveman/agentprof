@@ -87,7 +87,7 @@ try {
         has_thread_state: 1,
         has_process_stats: 1,
         has_sys_stats: 1,
-        child_processes: 8,
+        child_processes: 7,
       });
     }
   }

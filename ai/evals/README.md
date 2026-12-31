@@ -67,7 +67,7 @@ ai/evals/run_evals.py compare artifacts/evals/before artifacts/evals/after
 | --- | --- | --- |
 | `slow-run` | Where did the time go, without naming a tool | Pi with Muse Glimmer |
 | `inference-step` | GPU work in prefill and decode steps | Pi with Muse Glimmer |
-| `subagents` | What three subagents did, and when | Pi with Claude Opus 5 |
+| `subagents` | What three subagents did, and when | Pi with Claude Opus 5.6 |
 | `compare-runs` | Why one run was faster | Pi with and without Code Mode |
 | `system-load` | Was the machine short of CPU | Claude Code with a system trace |
 | `graph-operators` | Trap: most kernels have no operator | SGLang with CUDA graphs |

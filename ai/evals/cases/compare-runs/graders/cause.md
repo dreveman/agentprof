@@ -7,4 +7,4 @@ criteria: |
   tools were slower, or because it called the CI tools more often: both runs made the
   same 196 calls to them.
 ---
-30 responses and 23,140 output tokens, compared with 4 and 1,229.
+15 responses and 14,573 output tokens, compared with 3 and 1,161.

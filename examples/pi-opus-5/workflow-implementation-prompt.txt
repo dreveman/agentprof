@@ -1,12 +1,4 @@
-Work only in /workspace/intervals. You own exactly one file: intervals.mjs. Do NOT create or edit any other file (do not touch intervals.test.mjs or additional.test.mjs; another worker owns tests).
-
-Fix the exported function summarizeIntervals(intervals) in intervals.mjs. Input: an array of finite half-open [start, end) intervals in milliseconds, each with end >= start. Requirements:
-- activeMs = total duration of the UNION of the intervals (overlaps counted once; zero-length intervals contribute 0; touching intervals like [0,5] and [5,9] give 9).
-- peakConcurrency = maximum number of simultaneously active NONEMPTY intervals at any instant (zero-length intervals never count; intervals that merely touch at an endpoint, e.g. [0,5] and [5,9], are NOT simultaneous because of half-open semantics -> 1).
-- Must not mutate the input array or the inner arrays (inputs may be frozen). Sort a copy, never in place.
-- Empty input -> {activeMs: 0, peakConcurrency: 0}.
-- Handle fractional values, duplicates, nesting, unsorted input, many identical starts/ends efficiently (sweep-line / sorted events, O(n log n)).
-- Keep it clean ES module syntax, keep the existing SPDX header comment.
-
-Verify with: cd to the directory and run `node --test intervals.test.mjs` (existing tests must pass). Report a short summary of your change.
+Fix summarizeIntervals in /tmp/agentprof-rec-opus5/workflow-parent/task/intervals.mjs. Edit ONLY that file; do not touch or create any other file (another worker is concurrently writing additional.test.mjs in the same directory). 
+Contract: input is an array of finite half-open [start, end) pairs with end >= start, possibly unsorted, nested, duplicated, negative or fractional. Return {activeMs, peakConcurrency}: activeMs = duration of the union; peakConcurrency = max number of simultaneously active NONEMPTY intervals. Zero-length intervals contribute nothing; touching intervals ([0,5],[5,9]) do not overlap (process ends before starts at equal times). Empty input gives {activeMs: 0, peakConcurrency: 0}. Never mutate the input or its pairs (they may be frozen). Must handle large arrays (100k+), so O(n log n) and no spreading into Math.max/push arguments. Prefer summing whole merged spans (end - start per merged span) rather than many small segments, to limit floating-point error. Keep the SPDX header, the ESM named export and the signature; keep it small, no dependencies.
+Verify with: cd /tmp/agentprof-rec-opus5/workflow-parent/task && node --test intervals.test.mjs. Report the approach and test result briefly.
 Work only in the current scratch directory. Keep your final report concise.

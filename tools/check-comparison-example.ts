@@ -124,7 +124,7 @@ SELECT JSON_OBJECT('captures', COUNT(*), 'session', session, 'harness', harness)
     assert.ok(Math.abs(run.duration_ms / 1000 - expected.wallSeconds) < 1e-6);
     assert.equal(run.incomplete, 0);
     assert.equal(run.subagents, 0);
-    assert.equal(run.prompt, prompt);
+    assert.equal(run.prompt.trim(), prompt.trim());
     assert.deepEqual(JSON.parse(run.labels ?? '[]'), expected.variant === 'pi-codemode' ? ['codemode'] : []);
     const usage = data.usage.find((r: any) => r.session === expected.sessionId);
     assert.equal(usage.cache_read_tokens, expected.usage.cache_read_tokens);
