@@ -206,7 +206,9 @@ async function checkTurnStress(page) {
         CREATE INDEX stress_flow_out ON stress_flow(slice_out);
         CREATE INDEX stress_flow_in ON stress_flow(slice_in);
         CREATE TABLE stress_agentprof_messages(id INTEGER PRIMARY KEY, message_start_ts INTEGER,
-          message_ns INTEGER,provider TEXT,model TEXT,first_ns INTEGER,input_tokens INTEGER,output_tokens INTEGER);
+          message_ns INTEGER,provider TEXT,model TEXT,first_ns INTEGER,input_tokens INTEGER,output_tokens INTEGER,
+          cost_usd REAL DEFAULT NULL,cost_input_usd REAL DEFAULT NULL,cost_output_usd REAL DEFAULT NULL,
+          cost_cache_read_usd REAL DEFAULT NULL,cost_cache_write_usd REAL DEFAULT NULL);
         CREATE TABLE stress_agentprof_tool_calls AS SELECT id, 'Recorded tool' AS intent,
           printf('%0512d', id) AS arguments, 0 AS args_truncated, NULL AS language, NULL AS line_count,
           NULL AS call_id,NULL AS parent_call_id,0 AS is_error FROM stress_agentprof_slices WHERE kind='tool-execution';
