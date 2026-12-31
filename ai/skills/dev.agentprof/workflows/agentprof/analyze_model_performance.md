@@ -48,8 +48,32 @@ first visible text token. Provider raw `input_tokens` accounting differs across
 harnesses (Pi and Claude Code exclude cached tokens; Codex and Muse include them).
 Use `prompt_tokens` (and `prompt_tokens_basis` / `prompt_samples`) for total prompt
 size including cached tokens; unknown harness conventions remain NULL rather than
-guessing, and raw `input_tokens` is preserved alongside it. Pricing requires a
-separately verified rate table.
+guessing, and raw `input_tokens` is preserved alongside it. When the harness
+reports USD spend (for example Pi or Claude OTel), `cost_usd` and its 4-way split
+(`cost_input_usd`, `cost_output_usd`, `cost_cache_read_usd`, `cost_cache_write_usd`)
+plus `cost_samples` are exposed directly; unpriced recordings keep cost `NULL`.
+
+To inspect individual recorded LLM cost events — including assistant responses,
+compactions, and nested `model-call` invocations — query `dev_agentprof_cost_events`:
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.models;
+SELECT
+  id,
+  capture_id,
+  kind,
+  provider,
+  model,
+  ts,
+  cost_usd,
+  cost_input_usd,
+  cost_output_usd,
+  cost_cache_read_usd,
+  cost_cache_write_usd
+FROM dev_agentprof_cost_events
+ORDER BY cost_usd DESC, id
+LIMIT 50;
+```
 
 ## 2. Inspect the slow responses and request phase
 
@@ -72,6 +96,7 @@ SELECT
   input_tokens,
   output_tokens,
   cache_read_tokens,
+  cost_usd,
   incomplete
 FROM dev_agentprof_responses
 ORDER BY incomplete, duration_ms DESC, id

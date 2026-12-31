@@ -149,6 +149,15 @@ SELECT
   m.model,
   m.input_tokens,
   m.output_tokens,
+  COALESCE(
+    m.cost_usd,
+    CASE
+      WHEN s.kind = 'model-call' THEN EXTRACT_ARG(
+        s.arg_set_id,
+        'debug.cost_usd'
+      )
+    END
+  ) AS cost_usd,
   EXTRACT_ARG(s.arg_set_id, 'debug.turn_id') AS native_turn_id,
   EXTRACT_ARG(s.arg_set_id, 'debug.request_id') AS request_id,
   COALESCE(
@@ -484,6 +493,8 @@ SELECT
   SUM(e.kind = 'tool-execution' AND (e.measured_ns IS NULL OR e.incomplete)) AS unknown_tools,
   SUM(e.input_tokens) AS input_tokens,
   SUM(e.output_tokens) AS output_tokens,
+  SUM(e.cost_usd) AS cost_usd,
+  COUNT(CASE WHEN e.kind = 'assistant-message' THEN e.cost_usd END) AS cost_samples,
   JSON_GROUP_ARRAY(DISTINCT
     JSON_OBJECT(
       'provider',
@@ -664,6 +675,11 @@ RETURNS TABLE(
   model STRING,
   input_tokens LONG,
   output_tokens LONG,
+  cost_usd DOUBLE,
+  cost_input_usd DOUBLE,
+  cost_output_usd DOUBLE,
+  cost_cache_read_usd DOUBLE,
+  cost_cache_write_usd DOUBLE,
   native_turn_id STRING,
   request_id STRING,
   child_session STRING,
@@ -698,6 +714,43 @@ SELECT
   e.model,
   e.input_tokens,
   e.output_tokens,
+  e.cost_usd,
+  COALESCE(
+    m.cost_input_usd,
+    CASE
+      WHEN e.kind = 'model-call' THEN EXTRACT_ARG(
+        s.arg_set_id,
+        'debug.cost_input_usd'
+      )
+    END
+  ) AS cost_input_usd,
+  COALESCE(
+    m.cost_output_usd,
+    CASE
+      WHEN e.kind = 'model-call' THEN EXTRACT_ARG(
+        s.arg_set_id,
+        'debug.cost_output_usd'
+      )
+    END
+  ) AS cost_output_usd,
+  COALESCE(
+    m.cost_cache_read_usd,
+    CASE
+      WHEN e.kind = 'model-call' THEN EXTRACT_ARG(
+        s.arg_set_id,
+        'debug.cost_cache_read_usd'
+      )
+    END
+  ) AS cost_cache_read_usd,
+  COALESCE(
+    m.cost_cache_write_usd,
+    CASE
+      WHEN e.kind = 'model-call' THEN EXTRACT_ARG(
+        s.arg_set_id,
+        'debug.cost_cache_write_usd'
+      )
+    END
+  ) AS cost_cache_write_usd,
   e.native_turn_id,
   e.request_id,
   e.child_session,

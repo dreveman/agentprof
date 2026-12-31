@@ -304,7 +304,8 @@ WITH
           LIMIT 1
         )
       ) AS after_tokens,
-      EXTRACT_ARG(s.arg_set_id, 'debug.summary_chars') AS summary_chars
+      EXTRACT_ARG(s.arg_set_id, 'debug.summary_chars') AS summary_chars,
+      EXTRACT_ARG(s.arg_set_id, 'debug.cost_usd') AS cost_usd
     FROM dev_agentprof_slices AS s
     WHERE
       s.kind = 'compaction'
@@ -326,7 +327,8 @@ SELECT
     WHEN before_tokens IS NOT NULL
     AND after_tokens IS NOT NULL THEN before_tokens - after_tokens
   END AS reclaimed_tokens,
-  summary_chars
+  summary_chars,
+  cost_usd
 FROM base;
 
 -- Per-response prompt cache reuse, lost reusable tokens, and likely loss cause.
@@ -389,7 +391,12 @@ WITH
       m.prompt_tokens,
       m.prompt_tokens_basis,
       m.cache_read_tokens,
-      m.cache_write_tokens
+      m.cache_write_tokens,
+      m.cost_usd,
+      m.cost_input_usd,
+      m.cost_output_usd,
+      m.cost_cache_read_usd,
+      m.cost_cache_write_usd
     FROM dev_agentprof_messages AS m
     JOIN dev_agentprof_capture_hierarchy AS h USING (capture_id)
     WHERE
@@ -509,6 +516,11 @@ SELECT
   g.prompt_tokens_basis,
   g.cache_read_tokens,
   g.cache_write_tokens,
+  g.cost_usd,
+  g.cost_input_usd,
+  g.cost_output_usd,
+  g.cost_cache_read_usd,
+  g.cost_cache_write_usd,
   g.prev_prompt_tokens,
   g.reusable_tokens,
   g.raw_cache_gap,

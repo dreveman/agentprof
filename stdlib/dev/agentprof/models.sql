@@ -83,6 +83,8 @@ SELECT
   u.output_tokens,
   u.cache_read_tokens,
   u.cache_write_tokens,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cache_write_1h_tokens') AS cache_write_1h_tokens,
+  EXTRACT_ARG(s.arg_set_id, 'debug.reasoning_tokens') AS reasoning_tokens,
   CASE
     WHEN u.recorded_prompt_tokens IS NOT NULL THEN u.recorded_prompt_tokens
     WHEN u.input_tokens IS NULL THEN NULL
@@ -103,6 +105,11 @@ SELECT
     WHEN u.cache_read_tokens IS NOT NULL
     AND u.cache_read_tokens > u.input_tokens THEN 'inferred_exclusive'
   END AS prompt_tokens_basis,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cost_usd') AS cost_usd,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cost_input_usd') AS cost_input_usd,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cost_output_usd') AS cost_output_usd,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cost_cache_read_usd') AS cost_cache_read_usd,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cost_cache_write_usd') AS cost_cache_write_usd,
   COALESCE(
     EXTRACT_ARG(s.arg_set_id, 'debug.stop_reason'),
     EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_llm_stopReason')
@@ -113,6 +120,32 @@ SELECT
   EXTRACT_ARG(s.arg_set_id, 'debug.trace_id') AS trace_id
 FROM dev_agentprof_slices AS s
 JOIN usage AS u USING (id);
+
+-- Unified per-event LLM spend across assistant messages, nested model calls,
+-- and compactions that recorded cost_usd.
+CREATE PERFETTO TABLE dev_agentprof_cost_events AS
+SELECT
+  s.id,
+  s.capture_id,
+  s.ts,
+  s.kind,
+  COALESCE(
+    EXTRACT_ARG(s.arg_set_id, 'debug.provider'),
+    EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_llm_provider')
+  ) AS provider,
+  COALESCE(
+    EXTRACT_ARG(s.arg_set_id, 'debug.model'),
+    EXTRACT_ARG(s.arg_set_id, 'debug.agentprof_llm_model')
+  ) AS model,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cost_usd') AS cost_usd,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cost_input_usd') AS cost_input_usd,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cost_output_usd') AS cost_output_usd,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cost_cache_read_usd') AS cost_cache_read_usd,
+  EXTRACT_ARG(s.arg_set_id, 'debug.cost_cache_write_usd') AS cost_cache_write_usd
+FROM dev_agentprof_slices AS s
+WHERE
+  s.kind IN ('assistant-message', 'model-call', 'compaction')
+  AND EXTRACT_ARG(s.arg_set_id, 'debug.cost_usd') IS NOT NULL;
 
 -- Response latency in milliseconds with reported usage, one row per response.
 CREATE PERFETTO VIEW dev_agentprof_responses AS
@@ -129,8 +162,15 @@ SELECT
   output_tokens,
   cache_read_tokens,
   cache_write_tokens,
+  cache_write_1h_tokens,
+  reasoning_tokens,
   prompt_tokens,
   prompt_tokens_basis,
+  cost_usd,
+  cost_input_usd,
+  cost_output_usd,
+  cost_cache_read_usd,
+  cost_cache_write_usd,
   stop_reason,
   query_source,
   message_start_ts AS start_ts,
@@ -197,9 +237,16 @@ SELECT
   SUM(prompt_tokens) AS prompt_tokens,
   SUM(output_tokens) AS output_tokens,
   SUM(cache_read_tokens) AS cache_read_tokens,
+  SUM(cache_write_tokens) AS cache_write_tokens,
+  SUM(cost_usd) AS cost_usd,
+  SUM(cost_input_usd) AS cost_input_usd,
+  SUM(cost_output_usd) AS cost_output_usd,
+  SUM(cost_cache_read_usd) AS cost_cache_read_usd,
+  SUM(cost_cache_write_usd) AS cost_cache_write_usd,
   COUNT(input_tokens) AS input_samples,
   COUNT(prompt_tokens) AS prompt_samples,
-  COUNT(output_tokens) AS output_samples
+  COUNT(output_tokens) AS output_samples,
+  COUNT(cost_usd) AS cost_samples
 FROM dev_agentprof_messages
 GROUP BY
   provider,
@@ -270,6 +317,12 @@ SELECT
   COUNT(r.output_tokens) AS output_samples,
   SUM(r.cache_read_tokens) AS reported_cache_read_tokens,
   COUNT(r.cache_read_tokens) AS cache_read_samples,
+  SUM(r.cost_usd) AS reported_cost_usd,
+  SUM(r.cost_input_usd) AS reported_cost_input_usd,
+  SUM(r.cost_output_usd) AS reported_cost_output_usd,
+  SUM(r.cost_cache_read_usd) AS reported_cost_cache_read_usd,
+  SUM(r.cost_cache_write_usd) AS reported_cost_cache_write_usd,
+  COUNT(r.cost_usd) AS cost_samples,
   SUM(
     CASE
       WHEN NOT r.incomplete
