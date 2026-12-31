@@ -58,7 +58,9 @@ function fixture() {
     CREATE TABLE dev_agentprof_capture_markers(slice_id INTEGER, capture_id INTEGER);
     CREATE TABLE dev_agentprof_capture_runs(capture_id INTEGER PRIMARY KEY, start_ts INTEGER, end_ts INTEGER, session TEXT);
     CREATE TABLE dev_agentprof_messages(id INTEGER PRIMARY KEY, message_start_ts INTEGER, message_ns INTEGER,
-      provider TEXT, model TEXT, first_ns INTEGER, input_tokens INTEGER, output_tokens INTEGER);
+      provider TEXT, model TEXT, first_ns INTEGER, input_tokens INTEGER, output_tokens INTEGER,
+      cost_usd REAL DEFAULT NULL, cost_input_usd REAL DEFAULT NULL, cost_output_usd REAL DEFAULT NULL,
+      cost_cache_read_usd REAL DEFAULT NULL, cost_cache_write_usd REAL DEFAULT NULL);
     CREATE TABLE dev_agentprof_tool_call_details(id INTEGER PRIMARY KEY, intent TEXT, arguments TEXT, args_truncated INTEGER,
       language TEXT, line_count INTEGER, call_id TEXT, parent_call_id TEXT, is_error INTEGER);
     CREATE TABLE dev_agentprof_script_children(script_id INTEGER, id INTEGER, depth INTEGER);
@@ -73,8 +75,9 @@ function fixture() {
     db.prepare('INSERT INTO dev_agentprof_slices VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
       id, options.parent ?? null, capture, `session-${capture}`, `capture-${capture}`, start * MS,
       duration < 0 ? duration : duration * MS, options.incomplete ? 1 : 0, kind, kind, id, argsJson, capture);
-    if (kind === 'assistant-message') db.prepare('INSERT INTO dev_agentprof_messages VALUES (?,?,?,?,?,?,?,?)')
-      .run(id, start * MS, duration < 0 ? null : duration * MS, 'provider', 'model', 2 * MS, 10, 5);
+    if (kind === 'assistant-message') db.prepare(
+      'INSERT INTO dev_agentprof_messages(id, message_start_ts, message_ns, provider, model, first_ns, input_tokens, output_tokens) VALUES (?,?,?,?,?,?,?,?)',
+    ).run(id, start * MS, duration < 0 ? null : duration * MS, 'provider', 'model', 2 * MS, 10, 5);
     if (kind === 'tool-execution') db.prepare('INSERT INTO dev_agentprof_tool_call_details(id,intent) VALUES (?,?)').run(id, 'Recorded tool');
   }
   // SQLite fixtures substitute JSON extraction for Perfetto's args lookup and
@@ -88,7 +91,7 @@ function fixture() {
       .replaceAll('CREATE PERFETTO TABLE', 'CREATE TABLE')
       .replaceAll('CREATE PERFETTO VIEW', 'DROP VIEW IF EXISTS _unused;\nCREATE VIEW IF NOT EXISTS')
       .replace(/DROP VIEW IF EXISTS _unused;\nCREATE VIEW IF NOT EXISTS (\w+)/g, 'DROP VIEW IF EXISTS $1;\nCREATE VIEW $1')
-      .replace(/EXTRACT_ARG\(s\.arg_set_id, '([^']+)'\)/g, (_, key) => `json_extract(s.args_json, '$."${key}"')`);
+      .replace(/EXTRACT_ARG\(\s*s\.arg_set_id,\s*'([^']+)'\s*\)/g, (_, key) => `json_extract(s.args_json, '$."${key}"')`);
     db.exec(sql);
   };
   return {db, add, setup};
