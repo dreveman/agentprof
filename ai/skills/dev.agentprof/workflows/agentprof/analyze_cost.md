@@ -212,9 +212,8 @@ Map the evidence to specific levers:
 
 ## 4. Iterate and verify in Pi (or another harness)
 
-Before launching any model run, follow
-[capture an agent run]($SKILL_ROOT/workflows/agentprof/capture_an_agent_run.md)
-and confirm task scope, model, and spend with the user. Then iterate
+Before launching any model run, confirm task scope, model, and spend with the
+user (and follow the capture workflow if no recording exists yet). Then iterate
 methodically:
 
 1. **Record a labeled baseline:** Capture the prompt in Pi with
@@ -232,9 +231,8 @@ methodically:
    files into one archive (or load both in Agent Profiler), pin `baseline` via
    **Set as baseline** in the UI, and verify the delta in **Summary**,
    **Where did the money go?**, **Context**, and **Turns**.
-5. **Package the evidence:** Follow
-   [create an evidence report]($SKILL_ROOT/workflows/agentprof/create_evidence_report.md)
-   using `<ap-summary profile="2" baseline="1">`,
+5. **Package the evidence:** When creating a shareable evidence report, include
+   `<ap-summary profile="2" baseline="1">`,
    `<ap-cost profile="2" baseline="1">`, `<ap-context profile="2" baseline="1">`,
    and `<ap-value format="cost_usd">` so both humans and agents can verify the
    exact savings and trade-offs.
