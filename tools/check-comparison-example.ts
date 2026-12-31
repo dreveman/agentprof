@@ -18,7 +18,10 @@ const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).
 // artifact must be exactly those members packed deterministically, and
 // each member must be the reviewed recording file on disk.
 assert.equal(manifest.bundle, 'tar');
-assert.deepEqual(manifest.bundledFiles, ['pi-codemode.pftrace', 'claude-code.pftrace']);
+const expectedMembers = manifest.systemTraceFile
+  ? ['pi-codemode.pftrace', 'claude-code.pftrace', manifest.systemTraceFile]
+  : ['pi-codemode.pftrace', 'claude-code.pftrace'];
+assert.deepEqual(manifest.bundledFiles, expectedMembers);
 const members = [];
 for (const file of manifest.bundledFiles) {
   members.push({name: file, bytes: new Uint8Array(await readFile(resolve(source, file)))});
@@ -28,6 +31,10 @@ const bundled = resolve('artifacts/examples/agentprof-comparison-example.pftrace
 assert.equal(sha256(bytes), manifest.tarSha256);
 assert.deepEqual(new Uint8Array(await readFile(bundled)), bytes, 'Preserve the reviewed TAR bundle');
 for (const member of unpackTar(bytes)) {
+  if (manifest.systemTraceFile && member.name === manifest.systemTraceFile) {
+    assert.equal(sha256(member.bytes), manifest.systemTraceSha256, `Member ${member.name} is not the reviewed system trace`);
+    continue;
+  }
   const expected = manifest.recordings.find((r: any) => r.file === member.name);
   assert.ok(expected, `Unexpected TAR member ${member.name}`);
   assert.equal(sha256(member.bytes), expected.sha256, `Member ${member.name} is not the reviewed recording`);

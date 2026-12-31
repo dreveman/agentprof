@@ -727,6 +727,7 @@ function buildSystemTraceConfig(options = {}) {
     ...durationMs !== undefined ? [`duration_ms: ${durationMs}`] : [],
     "write_into_file: true",
     `file_write_period_ms: ${fileWritePeriodMs}`,
+    `flush_period_ms: ${Math.max(500, fileWritePeriodMs * 2)}`,
     `max_file_size_bytes: ${maxFileBytes}`,
     "builtin_data_sources: {",
     "  primary_trace_clock: BUILTIN_CLOCK_BOOTTIME",

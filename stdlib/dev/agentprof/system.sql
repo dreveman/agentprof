@@ -31,6 +31,38 @@ WITH RECURSIVE
     WHERE
       upid IS NOT NULL
   ),
+  -- When a companion system trace starts before a harness (or subagent) is
+  -- forked, Perfetto's ProcessTracker can hold an untimestamped upid from the
+  -- harness TrackDescriptor alongside a forked upid (with start_ts set) from
+  -- sched_process_fork for the same (pid, machine_id). Resolve to the
+  -- overlapping forked upid when present so scheduling, perf, and children join.
+  resolved_capture_upids AS (
+    SELECT
+      r.capture_id,
+      COALESCE(
+        (
+          SELECT p1.upid
+          FROM process AS p1
+          WHERE
+            p0.start_ts IS NULL
+            AND p1.upid != p0.upid
+            AND p1.pid = p0.pid
+            AND p1.machine_id IS p0.machine_id
+            AND p1.start_ts IS NOT NULL
+            AND (r.end_ts IS NULL OR p1.start_ts <= r.end_ts)
+            AND (p1.end_ts IS NULL
+            OR r.start_ts IS NULL
+            OR p1.end_ts >= r.start_ts)
+          ORDER BY
+            p1.start_ts DESC
+          LIMIT 1
+        ),
+        p0.upid
+      ) AS upid
+    FROM dev_agentprof_capture_runs AS r
+    JOIN capture_upids AS cu ON cu.capture_id = r.capture_id
+    JOIN process AS p0 ON p0.upid = cu.upid
+  ),
   capture_roots AS (
     SELECT DISTINCT
       r.capture_id,
@@ -48,7 +80,7 @@ WITH RECURSIVE
       0 AS depth
     FROM dev_agentprof_capture_runs AS r
     JOIN dev_agentprof_capture_hierarchy AS h ON h.capture_id = r.capture_id
-    JOIN capture_upids AS cu ON cu.capture_id = r.capture_id
+    JOIN resolved_capture_upids AS cu ON cu.capture_id = r.capture_id
     JOIN process AS p ON p.upid = cu.upid
   ),
   tree(

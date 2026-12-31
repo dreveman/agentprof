@@ -723,6 +723,7 @@ function buildSystemTraceConfig(options = {}) {
     ...durationMs !== undefined ? [`duration_ms: ${durationMs}`] : [],
     "write_into_file: true",
     `file_write_period_ms: ${fileWritePeriodMs}`,
+    `flush_period_ms: ${Math.max(500, fileWritePeriodMs * 2)}`,
     `max_file_size_bytes: ${maxFileBytes}`,
     "builtin_data_sources: {",
     "  primary_trace_clock: BUILTIN_CLOCK_BOOTTIME",
@@ -2161,6 +2162,7 @@ function convertObservations(rows) {
     add(id, request.key, warm ? "Tracing" : "Requests", warm ? "prewarm" : "request", request.start, request.end, reqAttrs);
   }
   const scripts = new Map;
+  const scriptsByCall = new Map;
   const toolSlices = [];
   for (const log of logs.filter((l) => l.attrs["event.name"] === "codex.tool_result")) {
     const id = string(log.attrs["conversation.id"]), duration = number(log.attrs.duration_ms);
@@ -2213,6 +2215,8 @@ function convertObservations(rows) {
     }
     if (native) {
       scripts.set(`${id}:${native.attrs["cell.id"]}`, slice);
+      if (call)
+        scriptsByCall.set(`${id}:${call}`, slice);
       getSession(id).attrs.session_labels = ["scripted tools"];
     }
     toolSlices.push({ slice, log });
@@ -2221,13 +2225,24 @@ function convertObservations(rows) {
   for (const { slice, log } of toolSlices) {
     if (slice.attrs.kind === "script")
       continue;
-    const brokers = ordered.filter((s) => s.trace === log.trace && s.name === "code_mode.broker.invoke_tool" && spanSession(s) === slice.session);
-    if (brokers.length === 1) {
-      const script = scripts.get(`${slice.session}:${brokers[0].attrs["cell.id"]}`);
-      if (script) {
-        slice.attrs.parent_call_id = script.attrs.call_id;
-        edge(script, slice);
+    const call = string(slice.attrs.call_id);
+    let script;
+    const callSpan = call ? ordered.find((s) => s.attrs.call_id === call && s.attrs.tool_source === "code_mode" && spanSession(s) === slice.session) : undefined;
+    if (callSpan) {
+      const handler = ancestors(callSpan).find((a) => a.name === "code_mode.handler.execute");
+      if (handler) {
+        script = scriptsByCall.get(`${slice.session}:${string(handler.attrs.call_id)}`) ?? scripts.get(`${slice.session}:${handler.attrs["cell.id"]}`);
       }
+    }
+    if (!script) {
+      const brokers = ordered.filter((s) => s.trace === log.trace && s.name === "code_mode.broker.invoke_tool" && spanSession(s) === slice.session);
+      if (brokers.length === 1) {
+        script = scripts.get(`${slice.session}:${brokers[0].attrs["cell.id"]}`);
+      }
+    }
+    if (script) {
+      slice.attrs.parent_call_id = script.attrs.call_id;
+      edge(script, slice);
     }
     const response = responses.filter((s) => s.session === slice.session && s.start <= slice.start).sort((a, b) => compareTime(b.start, a.start))[0];
     edge(response, slice);

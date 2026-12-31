@@ -228,7 +228,7 @@ try {
   let checked = 0;
   let linksChecked = 0;
   const options = {turns: ' open steps', kernels: ' calls', functions: ' calls', operators: ' calls'};
-  for (const trace of [GLIMMER, SYSTEM, SCRIPTS, PYTORCH, FOUR_RANKS, PRICED]) {
+  for (const trace of [GLIMMER, SYSTEM, COMPARISON, SCRIPTS, PYTORCH, FOUR_RANKS, PRICED]) {
     const pageOf = chosen => '<h1>All</h1>\n' + chosen.map(name => `<ap-${name}${options[name] ?? ''}></ap-${name}>`).join('\n');
     let chosen = names.filter(name => !ownSql.has(name));
     let result = run(pageOf(chosen), trace);

@@ -5,24 +5,27 @@
   "thinking": "off",
   "piVersion": "1.12.0",
   "claudeVersion": "2.1.358 (Claude Code)",
-  "description": "Two sessions performing the same coding task with the same model: Pi codemode and Claude Code.",
+  "description": "Two sessions performing the same coding task with the same model: Pi codemode and Claude Code, recorded sequentially under one shared Linux CPU/perf system trace.",
   "bundle": "tar",
   "bundledFiles": [
     "pi-codemode.pftrace",
-    "claude-code.pftrace"
+    "claude-code.pftrace",
+    "comparison.system.pftrace"
   ],
-  "tarSha256": "9041670c518679f8567dfb0cfa3dc07ca4f8ef2b62701a4aac7b3bd21822df99",
+  "systemTraceFile": "comparison.system.pftrace",
+  "systemTraceSha256": "09083eda8b2fd2119f391662d908e35cc2b82edf8b4daf82bdfab84039448bd3",
+  "tarSha256": "d8613c2beb253a92e3fd2175f6dd8f061925dd1593729b6ae41dd23c512da41c",
   "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
   "oracleCases": 500,
   "recordings": [
     {
       "file": "pi-codemode.pftrace",
-      "sha256": "a8b0993b0b55a89d4cc62e4a25abd9439c5fd888f49fc118323ba5279c487d84",
+      "sha256": "518d03960fe6ffc2d5094d2a392777253d701963175617804755401332df649d",
       "harness": "pi",
       "variant": "pi-codemode",
-      "sessionId": "23e721bf-9659-476c-a2e0-8682b406233a",
+      "sessionId": "bfc03a64-c5d2-480d-9d03-9d6db77f1a33",
       "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
-      "traceSha256": "a8b0993b0b55a89d4cc62e4a25abd9439c5fd888f49fc118323ba5279c487d84",
+      "traceSha256": "518d03960fe6ffc2d5094d2a392777253d701963175617804755401332df649d",
       "correct": true,
       "protocolIssues": [],
       "primaryResponses": 3,
@@ -30,37 +33,37 @@
       "scriptCalls": 2,
       "nestedToolCalls": 6,
       "testCount": 12,
-      "wallSeconds": 6.930903944,
-      "costUsd": 0.00159655,
+      "wallSeconds": 6.422912279999999,
+      "costUsd": 0.00120771,
       "usage": {
         "input_tokens": 8,
-        "output_tokens": 1463,
-        "cache_read_tokens": 8200,
-        "cache_write_tokens": 6258
+        "output_tokens": 1516,
+        "cache_read_tokens": 11016,
+        "cache_write_tokens": 2710
       }
     },
     {
       "file": "claude-code.pftrace",
-      "sha256": "077a1a3a7786c593a77b6a6b1e1bb42e01b0b653b04227784d1211600a1a5b43",
+      "sha256": "1eef8a3e85652fed745eaa689ce514a2f9090c40b52b9050cd1294cbd82345dc",
       "harness": "claude-code",
       "variant": "claude-code",
-      "sessionId": "101dad8a-7b09-432f-ae82-cb86fdbfa8b5",
+      "sessionId": "e1e28d40-6c10-4423-a54f-9638c95700c6",
       "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
-      "traceSha256": "077a1a3a7786c593a77b6a6b1e1bb42e01b0b653b04227784d1211600a1a5b43",
+      "traceSha256": "1eef8a3e85652fed745eaa689ce514a2f9090c40b52b9050cd1294cbd82345dc",
       "correct": true,
       "protocolIssues": [],
       "primaryResponses": 4,
-      "primaryExecutedCalls": 7,
+      "primaryExecutedCalls": 8,
       "scriptCalls": 0,
       "nestedToolCalls": 0,
       "testCount": 12,
-      "wallSeconds": 12.06240414,
-      "costUsd": 0.00331646,
+      "wallSeconds": 13.890404433,
+      "costUsd": 0.003268675,
       "usage": {
         "input_tokens": 8,
-        "output_tokens": 2466,
-        "cache_read_tokens": 30341,
-        "cache_write_tokens": 14234
+        "output_tokens": 3087,
+        "cache_read_tokens": 38925,
+        "cache_write_tokens": 10681
       }
     }
   ]

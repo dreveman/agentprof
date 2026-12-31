@@ -1,9 +1,9 @@
 ---
 type: regex
 flags: i
-pattern: '62[23]([.,]\d+)?\s*(ms|milli)|0[.,]62[23]?\d*\s*(CPU[- ])?(s|sec)|377([.,]\d+)?\s*(ms|milli)'
+pattern: '1[,.]?74[56]([.,]\d+)?\s*(ms|milli)|1[.,]7[45]\d*\s*(CPU[- ])?(s|sec)|63[67]([.,]\d+)?\s*(ms|milli)'
 ---
-CPU time of the agent and the programs it started, or 377 ms for the programs alone.
+CPU time of the agent and the programs it started, or 637 ms for the programs alone.
 
 ```sql
 INCLUDE PERFETTO MODULE dev.agentprof.system;

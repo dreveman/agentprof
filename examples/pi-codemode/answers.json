@@ -1,6 +1,8 @@
 [
   {
-    "sessionId": "2ad8f760-831f-42f8-afc6-b7fbe511b74c",
+    "round": 1,
+    "mode": "classic",
+    "sessionId": "cd3031fd-26d7-4472-803e-a3bc44dc2bb0",
     "answer": {
       "total": 192,
       "owners": [
@@ -54,7 +56,9 @@
     }
   },
   {
-    "sessionId": "3ecc163b-54c4-4e7f-ba03-f9a36391838d",
+    "round": 1,
+    "mode": "codemode",
+    "sessionId": "e17cd0b8-acde-416b-b86a-048d08283587",
     "answer": {
       "total": 192,
       "owners": [
