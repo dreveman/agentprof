@@ -19,7 +19,7 @@ import {
   type TracingConfig,
 } from "./config.ts";
 import { formatProbe, runProbe } from "./probe.ts";
-import { assistantAnnotations, correlationId, headerValue, promptAnnotations, reportedTokenUsage, responseTextAnnotations, responseTextLimit, scriptAnnotations, tokenCount, toolArgumentAnnotations, toolOutputAnnotations, toolOutputLimit, TRACE_VERSION, traceIdFromTraceparent } from "./annotations.ts";
+import { assistantAnnotations, correlationId, headerValue, promptAnnotations, reportedTokenUsage, responseTextAnnotations, responseTextLimit, scriptAnnotations, tokenCount, toolArgumentAnnotations, toolOutputAnnotations, toolOutputLimit, TRACE_VERSION, traceIdFromTraceparent, usageCostAnnotations } from "./annotations.ts";
 import {captureContentsEnabled} from '../../../agent-tracing/content.ts';
 import {
   autoUploadTrace,
@@ -175,13 +175,22 @@ export default function (pi: ExtensionAPI) {
   let session: SessionState | null = null;
   const codemodeCalls = new CodemodeCalls();
 
-  const runConfiguration = (ctx: ExtensionContext) => ({
-    model: ctx.model?.id,
-    provider: ctx.model?.provider,
-    effort: ctx.thinkingLevel ?? pi.getThinkingLevel(),
-    contextWindowTokens: ctx.model?.contextWindow,
-    sessionLabels: pi.getActiveTools().includes("codemode") ? ["codemode"] : [],
-  });
+  const runConfiguration = (ctx: ExtensionContext, label?: string) => {
+    const activeTools = pi.getActiveTools();
+    const labels: string[] = [];
+    if (activeTools.includes("codemode")) labels.push("codemode");
+    const effectiveLabel = label ?? session?.recorder.getConfig().label;
+    if (effectiveLabel !== undefined) labels.push(effectiveLabel);
+    return {
+      model: ctx.model?.id,
+      provider: ctx.model?.provider,
+      effort: ctx.thinkingLevel ?? pi.getThinkingLevel(),
+      contextWindowTokens: ctx.model?.contextWindow,
+      activeToolCount: activeTools.length,
+      costRates: ctx.model?.cost,
+      sessionLabels: labels,
+    };
+  };
 
 
   try {
@@ -189,6 +198,10 @@ export default function (pi: ExtensionAPI) {
       description: "Start pi-tracing recording on startup (same as PI_TRACING=1)",
       type: "boolean",
       default: false,
+    });
+    pi.registerFlag("tracing-label", {
+      description: "Optional run label added to pi-tracing session labels (same as PI_TRACING_LABEL)",
+      type: "string",
     });
   } catch {
     // Older runtimes without registerFlag: flags simply unavailable.
@@ -201,6 +214,19 @@ export default function (pi: ExtensionAPI) {
       return getFlag.call(pi, "tracing") === true;
     } catch {
       return false;
+    }
+  };
+
+  const getFlagTracingLabel = (): string | undefined => {
+    try {
+      const getFlag = (pi as unknown as { getFlag?: (name: string) => unknown }).getFlag;
+      if (typeof getFlag !== "function") return undefined;
+      const value = getFlag.call(pi, "tracing-label");
+      if (typeof value !== "string") return undefined;
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed.slice(0, 100) : undefined;
+    } catch {
+      return undefined;
     }
   };
 
@@ -241,6 +267,8 @@ export default function (pi: ExtensionAPI) {
     config = envParsed.config;
     warnings.push(...envParsed.warnings);
     if (getFlagTracing()) config.startupMode = "recording";
+    const flagLabel = getFlagTracingLabel();
+    if (flagLabel !== undefined) config.label = flagLabel;
     if (config.startupMode === "armed") {
       warnings.push("startupMode=armed: flight recording is unsupported; starting OFF instead");
       config.startupMode = "off";
@@ -947,7 +975,8 @@ export default function (pi: ExtensionAPI) {
         ...(finalBefore === undefined || finalBefore === state.compaction?.beforeTokens
           ? {} : {"tokens_before_final": finalBefore}),
         ...(reported.input === undefined ? {} : {"input_tokens": reported.input}),
-        ...(reported.output === undefined ? {} : {"output_tokens": reported.output})}, tNs);
+        ...(reported.output === undefined ? {} : {"output_tokens": reported.output}),
+        ...usageCostAnnotations(usage)}, tNs);
     });
   });
 
@@ -1208,7 +1237,8 @@ export default function (pi: ExtensionAPI) {
       const parentToolCallId = (event as {parentToolCallId?: unknown}).parentToolCallId;
       const annotations = {"middleware_is_error": event.isError,
         ...(usage.input === undefined ? {} : {input_tokens: usage.input}),
-        ...(usage.output === undefined ? {} : {output_tokens: usage.output})};
+        ...(usage.output === undefined ? {} : {output_tokens: usage.output}),
+        ...usageCostAnnotations((event as {usage?: unknown}).usage)};
       if (span !== undefined && state.recorder.annotateSpan(span, annotations)) return;
       const track = mainThreadTrack();
       if (track === null || !state.recorder.categoryOn("tools")) return;

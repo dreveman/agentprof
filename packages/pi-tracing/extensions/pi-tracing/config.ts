@@ -50,6 +50,9 @@ export interface TracingConfig {
   /** `AGENTPROF_TRACING_DIR`: default output folder for all recordings
    * without an explicit path. Undefined keeps the built-in default. */
   traceDir?: string;
+  /** `PI_TRACING_LABEL` / `--tracing-label`: optional run label added to
+   * `session_labels` to distinguish configuration/extension variants. */
+  label?: string;
   categories: Record<CategoryId, boolean>;
   sampleHz: number;
   maxFileMB: number;
@@ -269,6 +272,8 @@ export function parseEnv(env: NodeJS.ProcessEnv): EnvOverrides {
   else if (autoTrace !== undefined && autoTrace !== "") warnings.push(`AGENTPROF_AUTO_TRACE=${autoTrace}: expected 0|1`);
   const traceDir = env["AGENTPROF_TRACING_DIR"];
   if (traceDir !== undefined && traceDir.trim() !== "") config.traceDir = traceDir.trim();
+  const label = env["PI_TRACING_LABEL"];
+  if (label !== undefined && label.trim() !== "") config.label = label.trim().slice(0, 100);
   const capture = env["PI_TRACING_CAPTURE_CONTENTS"];
   if (capture === "1" || capture === "true") config.captureContents = true;
   else if (capture === "0" || capture === "false") config.captureContents = false;
@@ -299,6 +304,7 @@ export function applyEnvOverrides(base: TracingConfig, env: NodeJS.ProcessEnv): 
     config.startupMode = parsed.config.autoTrace ? "recording" : "off";
   }
   if (parsed.config.traceDir !== undefined) config.traceDir = parsed.config.traceDir;
+  if (parsed.config.label !== undefined) config.label = parsed.config.label;
   if (parsed.config.categories !== undefined) {
     for (const [key, value] of Object.entries(parsed.config.categories)) {
       if (value !== undefined) config.categories[key as CategoryId] = value;

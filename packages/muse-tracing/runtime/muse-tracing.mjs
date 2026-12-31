@@ -140,8 +140,8 @@ function buildDebugAnnotation(name, value) {
 function buildTrackEvent(args) {
   if (args.trackUuid === 0n)
     throw new Error("pi-tracing encoder: track_uuid 0 is the implicit global track; pass an explicit track");
-  if (args.type === TRACK_EVENT_COUNTER && args.counterValue === undefined) {
-    throw new Error("pi-tracing encoder: TYPE_COUNTER requires counterValue");
+  if (args.type === TRACK_EVENT_COUNTER && args.counterValue === undefined && args.doubleCounterValue === undefined) {
+    throw new Error("pi-tracing encoder: TYPE_COUNTER requires counterValue or doubleCounterValue");
   }
   const parts = [
     encodeUint32Field(9, args.type),
@@ -154,6 +154,8 @@ function buildTrackEvent(args) {
     parts.push(encodeStringField(23, args.name));
   if (args.counterValue !== undefined) {
     parts.push([...encodeTag(30, WIRE_VARINT), ...encodeVarint(args.counterValue)]);
+  } else if (args.doubleCounterValue !== undefined) {
+    parts.push(encodeDoubleField(44, args.doubleCounterValue));
   }
   if (args.flowIds !== undefined) {
     for (const flowId of args.flowIds) {
@@ -1156,6 +1158,7 @@ var DEFAULT_COUNTERS = [
   })),
   { key: "llm.tokens.input", trackName: "Input tokens", unit: COUNTER_UNIT_UNSPECIFIED, unitName: "tokens", category: "llm" },
   { key: "llm.tokens.output", trackName: "Output tokens", unit: COUNTER_UNIT_UNSPECIFIED, unitName: "tokens", category: "llm" },
+  { key: "llm.cost_usd", trackName: "Cost (USD)", unit: COUNTER_UNIT_UNSPECIFIED, unitName: "USD", isDouble: true, category: "llm" },
   { key: "llm.context.estimated_tokens", trackName: "Context size", unit: COUNTER_UNIT_UNSPECIFIED, unitName: "tokens", yAxisShareKey: "llm.context.tokens", category: "llm" },
   { key: "llm.context.window_tokens", trackName: "Context window", unit: COUNTER_UNIT_UNSPECIFIED, unitName: "tokens", yAxisShareKey: "llm.context.tokens", category: "llm" },
   { key: "runtime.rss", trackName: "Resident memory", group: "Runtime", unit: COUNTER_UNIT_BYTES, unitName: "bytes" },

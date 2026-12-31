@@ -169,6 +169,8 @@ export function convertObservations(rows: Observation[]): {trace: Uint8Array; su
       for (const key of ['model', 'effort', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'stop_reason', 'attempt', 'error', 'status_code', 'query_source']) {
         if (s.attrs[key] !== undefined) attrs[key] = s.attrs[key]!;
       }
+      const costUsd = measurement(s.attrs.cost_usd);
+      if (costUsd !== undefined) attrs.cost_usd = costUsd;
       const responseId = string(s.attrs.response_id ?? s.attrs['gen_ai.response.id'] ?? s.attrs.message_id).trim();
       if (responseId && responseId.length <= 200) attrs.response_id = responseId;
       const requestId = string(s.attrs.request_id ?? s.attrs['http.request.header.x_request_id']).trim();

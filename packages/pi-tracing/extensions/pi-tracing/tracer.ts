@@ -138,6 +138,7 @@ interface EventRecordArgs {
   name?: string;
   type: number;
   counterValue?: bigint;
+  doubleCounterValue?: number;
   debugAnnotations?: Record<string, DebugAnnotationValue>;
   flowIds?: bigint[];
   terminatingFlowIds?: bigint[];
@@ -407,6 +408,7 @@ export class Recorder {
   private readonly inheritedRecording?: string;
   private inputTokens = 0n;
   private outputTokens = 0n;
+  private costUsd = 0;
   private peakContextTokens: number | null = null;
   private readonly sampledCounters = new Set<string>();
   private runAttributes = runConfigurationAnnotations({});
@@ -716,6 +718,7 @@ export class Recorder {
       }
       this.inputTokens = 0n;
       this.outputTokens = 0n;
+      this.costUsd = 0;
       this.peakContextTokens = null;
       this.emitCounter("llm.tokens.input", 0n, this.tStartNs);
       this.emitCounter("llm.tokens.output", 0n, this.tStartNs);
@@ -1244,6 +1247,10 @@ export class Recorder {
       this.outputTokens += BigInt(usage.output);
       this.emitCounter("llm.tokens.output", this.outputTokens, timestamp);
     }
+    if (usage.costUsd !== undefined) {
+      this.costUsd += usage.costUsd;
+      this.emitCounter("llm.cost_usd", this.costUsd, timestamp);
+    }
   }
 
   /** A gauge: unknown estimates produce no sample; compaction may reduce it. */
@@ -1286,7 +1293,9 @@ export class Recorder {
         trackUuid: counterTrackUuid(this.tracks, spec),
         categories: [],
         type: TRACK_EVENT_COUNTER,
-        counterValue: typeof value === "number" ? BigInt(Math.max(0, Math.floor(value))) : value,
+        ...(spec.isDouble
+          ? { doubleCounterValue: Math.max(0, Number(value)) }
+          : { counterValue: typeof value === "number" ? BigInt(Math.max(0, Math.floor(value))) : value }),
         tNs: tNs ?? this.captureTimestamp(),
       },
       options.final === true,
@@ -1523,6 +1532,7 @@ export class Recorder {
       name: args.name,
       type: args.type,
       counterValue: args.counterValue,
+      doubleCounterValue: args.doubleCounterValue,
       debugAnnotations: args.debugAnnotations,
       flowIds: args.flowIds,
       terminatingFlowIds: args.terminatingFlowIds,

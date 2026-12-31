@@ -143,6 +143,17 @@ export interface RunConfiguration {
   provider?: unknown;
   effort?: unknown;
   contextWindowTokens?: unknown;
+  activeToolCount?: unknown;
+  costRates?: {
+    input?: unknown;
+    output?: unknown;
+    cacheRead?: unknown;
+    cacheWrite?: unknown;
+  };
+}
+
+export function nonNegativeNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
 export function runConfigurationAnnotations(config: RunConfiguration): Attrs {
@@ -163,6 +174,26 @@ export function runConfigurationAnnotations(config: RunConfiguration): Attrs {
   if (contextWindowTokens !== undefined && contextWindowTokens > 0) {
     attrs["context_window_tokens"] = contextWindowTokens;
   }
+  const activeToolCount = tokenCount(config.activeToolCount);
+  if (activeToolCount !== undefined) {
+    attrs["active_tool_count"] = activeToolCount;
+  }
+  if (config.costRates !== undefined) {
+    const rateFields = [
+      ["input", "rate_input_per_mtok"],
+      ["output", "rate_output_per_mtok"],
+      ["cacheRead", "rate_cache_read_per_mtok"],
+      ["cacheWrite", "rate_cache_write_per_mtok"],
+    ] as const;
+    const parsedRates: Array<[string, number]> = [];
+    for (const [src, dst] of rateFields) {
+      const rate = nonNegativeNumber(config.costRates[src]);
+      if (rate !== undefined) parsedRates.push([dst, rate]);
+    }
+    if (parsedRates.some(([, rate]) => rate > 0)) {
+      for (const [dst, rate] of parsedRates) attrs[dst] = rate;
+    }
+  }
   return attrs;
 }
 
@@ -170,9 +201,39 @@ export function tokenCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
-export function reportedTokenUsage(message: unknown): { input?: number; output?: number } {
+/** Extract USD cost fields from a Pi `usage` object (`usage.cost`). */
+export function usageCostAnnotations(usage: unknown): Attrs {
+  const attrs: Attrs = {};
+  const u = record(usage);
+  const rawCost = u.cost;
+  if (typeof rawCost === "number") {
+    const total = nonNegativeNumber(rawCost);
+    if (total !== undefined) attrs["cost_usd"] = total;
+    return attrs;
+  }
+  const cost = record(rawCost);
+  const fields = [
+    ["total", "cost_usd"],
+    ["input", "cost_input_usd"],
+    ["output", "cost_output_usd"],
+    ["cacheRead", "cost_cache_read_usd"],
+    ["cacheWrite", "cost_cache_write_usd"],
+  ] as const;
+  for (const [src, dst] of fields) {
+    const value = nonNegativeNumber(cost[src]);
+    if (value !== undefined) attrs[dst] = value;
+  }
+  return attrs;
+}
+
+export function reportedTokenUsage(message: unknown): { input?: number; output?: number; costUsd?: number } {
   const usage = record(record(message).usage);
-  return { input: tokenCount(usage.input), output: tokenCount(usage.output) };
+  const costAttrs = usageCostAnnotations(usage);
+  return {
+    input: tokenCount(usage.input),
+    output: tokenCount(usage.output),
+    costUsd: typeof costAttrs["cost_usd"] === "number" ? costAttrs["cost_usd"] : undefined,
+  };
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -240,8 +301,9 @@ export function assistantAnnotations(message: unknown, stream: {
   if (traceId !== undefined) attrs["trace_id"] = traceId;
   const usage = record(msg.usage);
   const tokenFields = {input: "input_tokens", output: "output_tokens", cacheRead: "cache_read_tokens",
-    cacheWrite: "cache_write_tokens", totalTokens: "total_tokens"} as const;
-  for (const key of ["input", "output", "cacheRead", "cacheWrite", "totalTokens"] as const) {
+    cacheWrite: "cache_write_tokens", cacheWrite1h: "cache_write_1h_tokens",
+    reasoning: "reasoning_tokens", totalTokens: "total_tokens"} as const;
+  for (const key of ["input", "output", "cacheRead", "cacheWrite", "cacheWrite1h", "reasoning", "totalTokens"] as const) {
     const value = usage[key];
     if (tokenCount(value) !== undefined) {
       attrs[tokenFields[key]] = value as number;
@@ -252,5 +314,6 @@ export function assistantAnnotations(message: unknown, stream: {
       + (typeof attrs["cache_read_tokens"] === "number" ? attrs["cache_read_tokens"] : 0)
       + (typeof attrs["cache_write_tokens"] === "number" ? attrs["cache_write_tokens"] : 0);
   }
+  Object.assign(attrs, usageCostAnnotations(usage));
   return attrs;
 }

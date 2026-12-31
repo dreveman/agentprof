@@ -153,4 +153,41 @@ test('run configuration whitelists bounded metadata and preserves effort off', a
   expect(runConfigurationAnnotations({sessionLabels: 'codemode'})).toEqual({harness: 'pi'});
   expect(runConfigurationAnnotations({sessionLabels: Array.from({length: 40}, (_, i) => `label-${i}`)})
     .session_labels).toHaveLength(32);
+  expect(runConfigurationAnnotations({
+    activeToolCount: 7,
+    costRates: {input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75},
+  })).toEqual({
+    harness: 'pi',
+    active_tool_count: 7,
+    rate_input_per_mtok: 3,
+    rate_output_per_mtok: 15,
+    rate_cache_read_per_mtok: 0.3,
+    rate_cache_write_per_mtok: 3.75,
+  });
+  expect(runConfigurationAnnotations({costRates: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}}))
+    .toEqual({harness: 'pi'});
+});
+
+test('assistant metadata records USD cost components, reasoning, and 1h cache writes', () => {
+  const attrs = assistantAnnotations({
+    usage: {
+      input: 100, output: 50, cacheRead: 1000, cacheWrite: 200,
+      cacheWrite1h: 50, reasoning: 20, totalTokens: 1350,
+      cost: {input: 0.0003, output: 0.00075, cacheRead: 0.0003, cacheWrite: 0.00075, total: 0.0021},
+    },
+  }, stream, 200n);
+  expect(attrs).toMatchObject({
+    cost_usd: 0.0021,
+    cost_input_usd: 0.0003,
+    cost_output_usd: 0.00075,
+    cost_cache_read_usd: 0.0003,
+    cost_cache_write_usd: 0.00075,
+    cache_write_1h_tokens: 50,
+    reasoning_tokens: 20,
+  });
+  const unpriced = assistantAnnotations({
+    usage: {input: 10, output: 5, cost: {total: -1, input: NaN}},
+  }, stream, 200n);
+  expect(unpriced.cost_usd).toBeUndefined();
+  expect(unpriced.cost_input_usd).toBeUndefined();
 });

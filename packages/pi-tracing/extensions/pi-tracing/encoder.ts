@@ -122,6 +122,7 @@ export interface TrackEventArgs {
   name?: string;
   type: number;
   counterValue?: bigint;
+  doubleCounterValue?: number;
   debugAnnotations?: Record<string, DebugAnnotationValue>;
   /** Causal-link arrows in the Perfetto UI. Direction is inferred from
    * timestamps (earliest = source). Zero-cost beyond ~10 bytes per packet. */
@@ -159,8 +160,8 @@ function buildDebugAnnotation(name: string | undefined, value: DebugAnnotationVa
 
 export function buildTrackEvent(args: TrackEventArgs): Uint8Array {
   if (args.trackUuid === 0n) throw new Error("pi-tracing encoder: track_uuid 0 is the implicit global track; pass an explicit track");
-  if (args.type === TRACK_EVENT_COUNTER && args.counterValue === undefined) {
-    throw new Error("pi-tracing encoder: TYPE_COUNTER requires counterValue");
+  if (args.type === TRACK_EVENT_COUNTER && args.counterValue === undefined && args.doubleCounterValue === undefined) {
+    throw new Error("pi-tracing encoder: TYPE_COUNTER requires counterValue or doubleCounterValue");
   }
   const parts: number[][] = [
     encodeUint32Field(9, args.type),
@@ -172,6 +173,8 @@ export function buildTrackEvent(args: TrackEventArgs): Uint8Array {
   if (args.name !== undefined) parts.push(encodeStringField(23, args.name));
   if (args.counterValue !== undefined) {
     parts.push([...encodeTag(30, WIRE_VARINT), ...encodeVarint(args.counterValue)]);
+  } else if (args.doubleCounterValue !== undefined) {
+    parts.push(encodeDoubleField(44, args.doubleCounterValue));
   }
   if (args.flowIds !== undefined) {
     for (const flowId of args.flowIds) {

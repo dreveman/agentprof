@@ -128,3 +128,13 @@ test('capture requires real process and session identity', () => {
   expect(() => convertObservations(fixture().slice(0, 1))).toThrow('clock snapshot');
   expect(() => convertObservations(fixture().slice(0, 2))).toThrow('session identity');
 });
+
+test('Claude OTel llm_request preserves cost_usd when present', () => {
+  const rows = fixture();
+  const traceRow = rows.find(r => r.source === '/v1/traces')!;
+  const spans = (traceRow.data as any).resourceSpans[0].scopeSpans[0].spans;
+  const llm = spans.find((s: any) => s.spanId === 'model');
+  llm.attributes.push({key: 'cost_usd', value: {doubleValue: 0.0125}});
+  const output = query(rows, `SELECT ABS(MAX(EXTRACT_ARG(arg_set_id, 'debug.cost_usd')) - 0.0125) < 1e-9 FROM agentprof_slices WHERE kind = 'assistant-message';`);
+  expect(output.trim().split('\n').at(-1)).toBe('1');
+}, 30000);

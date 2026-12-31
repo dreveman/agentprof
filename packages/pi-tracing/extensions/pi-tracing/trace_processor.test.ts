@@ -195,6 +195,8 @@ goldenTest("generated trace imports with tracks, closed slices, and no clock pac
   expect(track).toBeDefined();
   const span = recorder.beginSlice({ cat: "agent", trackUuid: track!, name: "golden-slice" });
   expect(span).not.toBeNull();
+  recorder.recordTokenUsage({usage: {input: 100, output: 20, cost: {total: 0.00125}}});
+  recorder.recordTokenUsage({usage: {input: 50, output: 10, cost: {total: 0.00075}}});
   recorder.emitEnd(span!);
   const manifest = await recorder.stop("golden");
   expect(manifest?.shutdownTruncated).toBe(false);
@@ -204,6 +206,7 @@ goldenTest("generated trace imports with tracks, closed slices, and no clock pac
     SELECT CASE WHEN
       (SELECT COUNT(*) FROM track) > 0 AND
       (SELECT COUNT(*) FROM slice WHERE name = 'golden-slice' AND dur >= 0) = 1 AND
+      ABS((SELECT MAX(c.value) FROM counter c JOIN counter_track t ON c.track_id = t.id WHERE t.name = 'Cost (USD)') - 0.002) < 1e-9 AND
       (SELECT COUNT(*) FROM machine WHERE raw_id = 101) = 1 AND
       EXISTS (
         SELECT 1
