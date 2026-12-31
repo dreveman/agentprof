@@ -81,8 +81,14 @@ DROP TABLE dev_agentprof_messages;
 CREATE TABLE dev_agentprof_messages(id INTEGER, capture_id INTEGER, arg_set_id INTEGER,
   provider TEXT, model TEXT, timing TEXT, message_start_ts INTEGER, message_ns INTEGER,
   first_ns INTEGER, input_tokens INTEGER, prompt_tokens INTEGER, output_tokens INTEGER,
-  cache_read_tokens INTEGER, incomplete INTEGER);
-INSERT INTO dev_agentprof_messages VALUES
+  cache_read_tokens INTEGER, incomplete INTEGER,
+  cache_write_tokens INTEGER DEFAULT NULL,
+  cost_usd DOUBLE DEFAULT NULL, cost_input_usd DOUBLE DEFAULT NULL,
+  cost_output_usd DOUBLE DEFAULT NULL, cost_cache_read_usd DOUBLE DEFAULT NULL,
+  cost_cache_write_usd DOUBLE DEFAULT NULL);
+INSERT INTO dev_agentprof_messages(id, capture_id, arg_set_id, provider, model, timing,
+  message_start_ts, message_ns, first_ns, input_tokens, prompt_tokens, output_tokens,
+  cache_read_tokens, incomplete) VALUES
   (2,1,NULL,'provider','model','recorded-span',1000000,5000000,1000000,10,10,5,0,0),
   (5,1,NULL,'provider','model','recorded-span',9000000,3000000,NULL,10,10,0,NULL,0),
   (6,1,NULL,'provider','model','recorded-span',18000000,2000000,1000000,10,10,4,NULL,1),
@@ -643,6 +649,96 @@ class SqlViewSemanticsTest(unittest.TestCase):
             m2 = dict(db.execute("SELECT * FROM dev_agentprof_models WHERE model = 'm2'").fetchone())
             self.assertEqual((960, 1, 2), (m2["prompt_tokens"], m2["prompt_samples"], m2["responses"]))
 
+    def test_cost_events_and_session_rollups(self):
+        models_sql = (STDLIB_PKG_DIR / "models.sql").read_text()
+        sessions_sql = (STDLIB_PKG_DIR / "sessions.sql").read_text()
+        body = "\n".join(
+            line for src in (models_sql, sessions_sql) for line in src.splitlines()
+            if not line.strip().startswith("INCLUDE PERFETTO MODULE")
+        )
+        body = body.replace("CREATE PERFETTO TABLE", "CREATE TABLE")
+        body = body.replace("CREATE PERFETTO VIEW", "CREATE VIEW")
+        arg_sets = {
+            # Root capture (1): priced response + unpriced response + compaction + model-call.
+            1: {"debug.provider": "anthropic", "debug.model": "claude-haiku", "debug.input_tokens": 100,
+                "debug.output_tokens": 50, "debug.cache_read_tokens": 1000, "debug.cache_write_tokens": 200,
+                "debug.cost_usd": 0.010, "debug.cost_input_usd": 0.001, "debug.cost_output_usd": 0.004,
+                "debug.cost_cache_read_usd": 0.002, "debug.cost_cache_write_usd": 0.003},
+            2: {"debug.provider": "anthropic", "debug.model": "claude-haiku", "debug.input_tokens": 50,
+                "debug.output_tokens": 20},  # unpriced response: cost stays NULL, cost_samples = 1
+            3: {"debug.provider": "anthropic", "debug.model": "claude-haiku",
+                "debug.cost_usd": 0.005, "debug.cost_input_usd": 0.004, "debug.cost_output_usd": 0.001},
+            4: {"debug.provider": "openai", "debug.model": "classifier",
+                "debug.cost_usd": 0.002, "debug.cost_input_usd": 0.002, "debug.cost_output_usd": 0.0},
+            # Subagent capture (2) of root 1: priced assistant response.
+            5: {"debug.provider": "anthropic", "debug.model": "claude-haiku", "debug.parent_session": "s1",
+                "debug.input_tokens": 200, "debug.output_tokens": 80,
+                "debug.cost_usd": 0.020, "debug.cost_input_usd": 0.005, "debug.cost_output_usd": 0.015},
+            # Independent unpriced root capture (3): all cost columns must stay NULL.
+            6: {"debug.provider": "local", "debug.model": "glimmer", "debug.input_tokens": 500,
+                "debug.output_tokens": 100},
+        }
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("EXTRACT_ARG", 2, lambda arg_set_id, key: arg_sets.get(arg_set_id, {}).get(key))
+            db.executescript("""
+              CREATE TABLE flow(id INTEGER, slice_out INTEGER, slice_in INTEGER);
+              CREATE TABLE dev_agentprof_configuration(capture_id INTEGER, harness TEXT, provider TEXT,
+                model TEXT, effort TEXT, context_window_tokens INTEGER);
+              CREATE TABLE dev_agentprof_captures(capture_id INTEGER, label TEXT, session_id TEXT);
+              CREATE TABLE dev_agentprof_capture_health(capture_id INTEGER, metric_key TEXT, metric TEXT, value DOUBLE);
+              CREATE TABLE dev_agentprof_capture_runs(capture_id INTEGER, session TEXT, capture TEXT,
+                recorded_id TEXT, harness TEXT, provider TEXT, model TEXT, effort TEXT, session_labels TEXT,
+                start_ts INTEGER, end_ts INTEGER, duration_ms DOUBLE, turns INTEGER, responses INTEGER,
+                tools INTEGER, incomplete INTEGER, input_tokens INTEGER, output_tokens INTEGER,
+                peak_context INTEGER, context_window_tokens INTEGER, context_share DOUBLE);
+              CREATE TABLE dev_agentprof_slices(id INTEGER, capture_id INTEGER, track_id INTEGER, upid INTEGER,
+                utid INTEGER, session TEXT, capture TEXT, track_name TEXT, category TEXT, ts INTEGER,
+                dur INTEGER, name TEXT, kind TEXT, incomplete INTEGER, arg_set_id INTEGER);
+              INSERT INTO dev_agentprof_configuration VALUES
+                (1, 'pi', 'anthropic', 'claude-haiku', 'high', 200000),
+                (2, 'pi', 'anthropic', 'claude-haiku', 'high', 200000),
+                (3, 'pi', 'local', 'glimmer', 'high', 128000);
+              INSERT INTO dev_agentprof_captures VALUES (1, 'root', 's1'), (2, 'child', 's2'), (3, 'unpriced', 's3');
+              INSERT INTO dev_agentprof_capture_runs VALUES
+                (1, 's1', 'c1', 'r1', 'pi', 'anthropic', 'claude-haiku', 'high', '[]', 0, 1000, 1.0, 1, 2, 1, 0, 150, 70, 1300, 200000, 0.01),
+                (2, 's2', 'c2', 'r2', 'pi', 'anthropic', 'claude-haiku', 'high', '[]', 200, 800, 0.6, 1, 1, 0, 0, 200, 80, 200, 200000, 0.001),
+                (3, 's3', 'c3', 'r3', 'pi', 'local', 'glimmer', 'high', '[]', 2000, 3000, 1.0, 1, 1, 0, 0, 500, 100, 500, 128000, 0.004);
+              INSERT INTO dev_agentprof_slices VALUES
+                (1, 1, 10, 1, 1, 's1', 'c1', 'Responses', 'pi.llm', 100, 100, 'response', 'assistant-message', 0, 1),
+                (2, 1, 10, 1, 1, 's1', 'c1', 'Responses', 'pi.llm', 300, 100, 'response', 'assistant-message', 0, 2),
+                (3, 1, 11, 1, 1, 's1', 'c1', 'Compaction', 'pi.session', 500, 50, 'compact', 'compaction', 0, 3),
+                (4, 1, 12, 1, 1, 's1', 'c1', 'Tools', 'pi.tools', 600, 20, 'models.classify', 'model-call', 0, 4),
+                (5, 2, 20, 2, 2, 's2', 'c2', 'Responses', 'pi.llm', 250, 100, 'response', 'assistant-message', 0, 5),
+                (6, 3, 30, 3, 3, 's3', 'c3', 'Responses', 'pi.llm', 2100, 100, 'response', 'assistant-message', 0, 6);
+            """)
+            db.executescript(body)
+            db.row_factory = sqlite3.Row
+            events = {r["id"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_cost_events")}
+            self.assertEqual({1, 3, 4, 5}, set(events.keys()))
+            roots = {r["capture_id"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_root_sessions")}
+            # Root 1 rolls up primary (0.010) + compaction (0.005) + model-call (0.002) + subagent (0.020) = 0.037.
+            self.assertAlmostEqual(0.037, roots[1]["cost_usd"], places=9)
+            self.assertAlmostEqual(0.007, roots[1]["auxiliary_cost_usd"], places=9)
+            self.assertEqual(2, roots[1]["cost_samples"])  # 2 priced assistant responses (id 1 & 5) out of 3 total
+            self.assertEqual(4, roots[1]["cost_event_count"])
+            self.assertAlmostEqual(0.012, roots[1]["cost_input_usd"], places=9)
+            self.assertAlmostEqual(0.020, roots[1]["cost_output_usd"], places=9)
+            self.assertAlmostEqual(0.002, roots[1]["cost_cache_read_usd"], places=9)
+            self.assertAlmostEqual(0.003, roots[1]["cost_cache_write_usd"], places=9)
+            # Unpriced root 3 keeps cost NULL (never 0).
+            self.assertIsNone(roots[3]["cost_usd"])
+            self.assertIsNone(roots[3]["auxiliary_cost_usd"])
+            self.assertEqual(0, roots[3]["cost_samples"])
+            details = {r["capture_id"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_session_details")}
+            self.assertAlmostEqual(0.017, details[1]["cost_usd"], places=9)
+            self.assertAlmostEqual(0.020, details[2]["cost_usd"], places=9)
+            self.assertIsNone(details[3]["cost_usd"])
+            pmodels = {(r["root_capture_id"], r["model"]): dict(r)
+                       for r in db.execute("SELECT * FROM dev_agentprof_profile_models")}
+            self.assertAlmostEqual(0.030, pmodels[(1, "claude-haiku")]["cost_usd"], places=9)
+            self.assertEqual(2, pmodels[(1, "claude-haiku")]["cost_samples"])
+            self.assertIsNone(pmodels[(3, "glimmer")]["cost_usd"])
+
     def test_context_cache_causes_and_edge_cases(self):
         context_sql = (STDLIB_PKG_DIR / "context.sql").read_text()
         body = "\n".join(
@@ -673,7 +769,10 @@ class SqlViewSemanticsTest(unittest.TestCase):
                   CREATE TABLE dev_agentprof_messages(id INTEGER, capture_id INTEGER, session TEXT, ts INTEGER,
                     dur INTEGER, message_start_ts INTEGER, provider TEXT, model TEXT, query_source TEXT,
                     request_id TEXT, prompt_tokens INTEGER, prompt_tokens_basis TEXT,
-                    cache_read_tokens INTEGER, cache_write_tokens INTEGER);
+                    cache_read_tokens INTEGER, cache_write_tokens INTEGER,
+                    cost_usd DOUBLE DEFAULT NULL, cost_input_usd DOUBLE DEFAULT NULL,
+                    cost_output_usd DOUBLE DEFAULT NULL, cost_cache_read_usd DOUBLE DEFAULT NULL,
+                    cost_cache_write_usd DOUBLE DEFAULT NULL);
                 """)
                 if has_sglang:
                     db.execute("INSERT INTO metadata VALUES ('trace_attribute.sglang_requests', '{}', NULL)")
@@ -683,7 +782,9 @@ class SqlViewSemanticsTest(unittest.TestCase):
                     db.execute("INSERT INTO dev_agentprof_capture_runs VALUES (?, 'pi', ?, NULL, NULL, NULL, 0, 1000000000000)",
                                (cid, f"s{cid}"))
                 db.executemany(
-                    "INSERT INTO dev_agentprof_messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO dev_agentprof_messages(id, capture_id, session, ts, dur, message_start_ts, "
+                    "provider, model, query_source, request_id, prompt_tokens, prompt_tokens_basis, "
+                    "cache_read_tokens, cache_write_tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     messages,
                 )
                 db.executemany(

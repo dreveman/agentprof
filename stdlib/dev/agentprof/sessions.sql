@@ -133,9 +133,16 @@ SELECT
   SUM(m.prompt_tokens) AS prompt_tokens,
   SUM(m.output_tokens) AS output_tokens,
   SUM(m.cache_read_tokens) AS cache_read_tokens,
+  SUM(m.cache_write_tokens) AS cache_write_tokens,
+  SUM(m.cost_usd) AS cost_usd,
+  SUM(m.cost_input_usd) AS cost_input_usd,
+  SUM(m.cost_output_usd) AS cost_output_usd,
+  SUM(m.cost_cache_read_usd) AS cost_cache_read_usd,
+  SUM(m.cost_cache_write_usd) AS cost_cache_write_usd,
   COUNT(m.input_tokens) AS input_samples,
   COUNT(m.prompt_tokens) AS prompt_samples,
-  COUNT(m.output_tokens) AS output_samples
+  COUNT(m.output_tokens) AS output_samples,
+  COUNT(m.cost_usd) AS cost_samples
 FROM dev_agentprof_messages AS m
 JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
 GROUP BY
@@ -506,6 +513,22 @@ WITH
     GROUP BY
       p.root_capture_id
   ),
+  profile_costs AS (
+    SELECT
+      p.root_capture_id AS capture_id,
+      SUM(e.cost_usd) AS cost_usd,
+      SUM(e.cost_input_usd) AS cost_input_usd,
+      SUM(e.cost_output_usd) AS cost_output_usd,
+      SUM(e.cost_cache_read_usd) AS cost_cache_read_usd,
+      SUM(e.cost_cache_write_usd) AS cost_cache_write_usd,
+      SUM(CASE WHEN e.kind != 'assistant-message' THEN e.cost_usd END) AS auxiliary_cost_usd,
+      COUNT(CASE WHEN e.kind = 'assistant-message' THEN e.cost_usd END) AS cost_samples,
+      COUNT(e.cost_usd) AS cost_event_count
+    FROM dev_agentprof_cost_events AS e
+    JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
+    GROUP BY
+      p.root_capture_id
+  ),
   model_intervals AS (
     SELECT
       h.root_capture_id AS capture_id,
@@ -579,6 +602,14 @@ SELECT
   message_tokens.prompt_tokens,
   COALESCE(message_tokens.prompt_samples, 0) AS prompt_samples,
   message_tokens.cache_read_tokens,
+  profile_costs.cost_usd,
+  profile_costs.cost_input_usd,
+  profile_costs.cost_output_usd,
+  profile_costs.cost_cache_read_usd,
+  profile_costs.cost_cache_write_usd,
+  profile_costs.auxiliary_cost_usd,
+  COALESCE(profile_costs.cost_samples, 0) AS cost_samples,
+  COALESCE(profile_costs.cost_event_count, 0) AS cost_event_count,
   r.session,
   r.capture,
   r.recorded_id,
@@ -599,6 +630,7 @@ JOIN configuration AS c USING (capture_id)
 LEFT JOIN prompts AS p ON p.capture_id = t.capture_id AND p.prompt_number = 1
 LEFT JOIN token_rates USING (capture_id)
 LEFT JOIN message_tokens USING (capture_id)
+LEFT JOIN profile_costs USING (capture_id)
 LEFT JOIN model_busy USING (capture_id)
 ORDER BY
   t.start_ts,
@@ -669,6 +701,21 @@ WITH
     GROUP BY
       capture_id
   ),
+  capture_costs AS (
+    SELECT
+      capture_id,
+      SUM(cost_usd) AS cost_usd,
+      SUM(cost_input_usd) AS cost_input_usd,
+      SUM(cost_output_usd) AS cost_output_usd,
+      SUM(cost_cache_read_usd) AS cost_cache_read_usd,
+      SUM(cost_cache_write_usd) AS cost_cache_write_usd,
+      SUM(CASE WHEN kind != 'assistant-message' THEN cost_usd END) AS auxiliary_cost_usd,
+      COUNT(CASE WHEN kind = 'assistant-message' THEN cost_usd END) AS cost_samples,
+      COUNT(cost_usd) AS cost_event_count
+    FROM dev_agentprof_cost_events
+    GROUP BY
+      capture_id
+  ),
   model_intervals AS (
     SELECT
       capture_id,
@@ -733,6 +780,14 @@ SELECT
   message_tokens.prompt_tokens,
   COALESCE(message_tokens.prompt_samples, 0) AS prompt_samples,
   message_tokens.cache_read_tokens,
+  capture_costs.cost_usd,
+  capture_costs.cost_input_usd,
+  capture_costs.cost_output_usd,
+  capture_costs.cost_cache_read_usd,
+  capture_costs.cost_cache_write_usd,
+  capture_costs.auxiliary_cost_usd,
+  COALESCE(capture_costs.cost_samples, 0) AS cost_samples,
+  COALESCE(capture_costs.cost_event_count, 0) AS cost_event_count,
   s.output_tokens,
   s.peak_context,
   s.context_window_tokens,
@@ -752,6 +807,7 @@ LEFT JOIN roles AS r USING (capture_id)
 LEFT JOIN prompts AS p ON p.capture_id = s.capture_id AND p.prompt_number = 1
 LEFT JOIN token_rates USING (capture_id)
 LEFT JOIN message_tokens USING (capture_id)
+LEFT JOIN capture_costs USING (capture_id)
 LEFT JOIN model_busy USING (capture_id)
 ORDER BY
   s.start_ts,

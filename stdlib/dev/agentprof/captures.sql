@@ -66,6 +66,7 @@ WITH
       ('context.unattributed', 'Unattributed', 'Context'),
       ('llm.tokens.input', 'Input tokens', NULL),
       ('llm.tokens.output', 'Output tokens', NULL),
+      ('llm.cost_usd', 'Cost (USD)', NULL),
       ('llm.context.estimated_tokens', 'Context size', NULL),
       ('llm.context.window_tokens', 'Context window', NULL),
       ('runtime.rss', 'Resident memory', 'Runtime'),
@@ -89,7 +90,7 @@ SELECT
   t.id,
   t.display_name AS name,
   CASE
-    WHEN t.name IN ('llm.tokens.input', 'llm.tokens.output') THEN 'Token usage'
+    WHEN t.name IN ('llm.tokens.input', 'llm.tokens.output', 'llm.cost_usd') THEN 'Token usage'
     ELSE t.group_name
   END AS group_name,
   t.capture_id
@@ -322,7 +323,12 @@ SELECT
     ),
     'Not recorded'
   ) AS effort,
-  EXTRACT_ARG(arg_set_id, 'debug.context_window_tokens') AS context_window_tokens
+  EXTRACT_ARG(arg_set_id, 'debug.context_window_tokens') AS context_window_tokens,
+  EXTRACT_ARG(arg_set_id, 'debug.active_tool_count') AS active_tool_count,
+  EXTRACT_ARG(arg_set_id, 'debug.rate_input_per_mtok') AS rate_input_per_mtok,
+  EXTRACT_ARG(arg_set_id, 'debug.rate_output_per_mtok') AS rate_output_per_mtok,
+  EXTRACT_ARG(arg_set_id, 'debug.rate_cache_read_per_mtok') AS rate_cache_read_per_mtok,
+  EXTRACT_ARG(arg_set_id, 'debug.rate_cache_write_per_mtok') AS rate_cache_write_per_mtok
 FROM dev_agentprof_slices
 WHERE
   category IN (
