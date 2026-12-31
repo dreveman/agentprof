@@ -122,11 +122,11 @@ class SkillsSqlTest(unittest.TestCase):
           INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
           SELECT CASE WHEN (SELECT count(*) FROM dev_agentprof_inference_calls
                             WHERE match_status != 'request_id') = 0
-            AND (SELECT count(stage) FROM dev_agentprof_stage_kernels) > 15900
+            AND (SELECT count(stage) FROM dev_agentprof_stage_kernels) > 15800
             AND count(DISTINCT message_id) = 5
             AND count(DISTINCT CASE WHEN stage = 'EXTEND' THEN step_id END) = 5
             AND count(DISTINCT CASE WHEN stage = 'DECODE' THEN step_id END) = 10
-            AND count(*) = 16211
+            AND count(*) = 16055
             AND count(DISTINCT kernel_id) = count(*) AND count(DISTINCT launch_id) = count(*)
             AND sum(k.ts > s.ts + s.dur) > 0 THEN 'SKILLS_OK' ELSE 'FAILED' END
           FROM dev_agentprof_inference_calls AS c
@@ -404,8 +404,8 @@ class SkillsSqlTest(unittest.TestCase):
                    AND span_ids IS NOT NULL) = 5
             AND (SELECT count(*) FROM dev_agentprof_message_steps WHERE step_id IS NOT NULL) = 15
             AND (SELECT count(DISTINCT step_id) FROM dev_agentprof_profile_steps) = 15
-            AND (SELECT sum(kernels) FROM dev_agentprof_step_evidence) = 16211
-            AND (SELECT count(DISTINCT kernel_id) FROM dev_agentprof_step_evidence) = 16211
+            AND (SELECT sum(kernels) FROM dev_agentprof_step_evidence) = 16055
+            AND (SELECT count(DISTINCT kernel_id) FROM dev_agentprof_step_evidence) = 16055
             AND (SELECT sum(summed_gpu_ns) FROM dev_agentprof_profile_steps)
               = (SELECT sum(gpu_ns) FROM dev_agentprof_step_evidence)
           THEN 'LINKS_OK' ELSE 'FAILED' END AS result;
@@ -431,7 +431,7 @@ class SkillsSqlTest(unittest.TestCase):
     def test_prompt_tokens_on_real_harness_recordings(self):
         cases = [
             ("examples/claude-coding/coding.pftrace", 44583, 4, 30341, "recorded"),
-            ("examples/glimmer/glimmer-all-traces.tar", 16739, 5, 13780, "harness_exclusive"),
+            ("examples/glimmer/glimmer-all-traces.tar", 15363, 5, 12400, "recorded"),
             ("examples/pi-opus-5/workflow-parent.pftrace", 59169, 8, 49693, "recorded"),
             ("examples/codex-coding/coding.pftrace", 91168, 6, 74167, "harness_inclusive"),
             ("examples/muse-coding/coding.pftrace", 229820, 8, 197655, "harness_inclusive"),
@@ -525,17 +525,17 @@ class SkillsSqlTest(unittest.TestCase):
           INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;
           SELECT CASE WHEN
             (SELECT COUNT(*) FROM dev_agentprof_message_inference) = 5
-            AND (SELECT COUNT(*) FROM dev_agentprof_message_inference WHERE kv_cache_source = 'response_usage') = 5
-            AND (SELECT SUM(kv_cached_tokens) FROM dev_agentprof_message_inference) = 13780
+            AND (SELECT COUNT(*) FROM dev_agentprof_message_inference WHERE kv_cache_source = 'sglang_request') = 5
+            AND (SELECT SUM(kv_cached_tokens) FROM dev_agentprof_message_inference) = 12400
             AND (SELECT MIN(kv_cached_tokens) FROM dev_agentprof_message_inference) = 0
             AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE stage = 'EXTEND' AND prior_kv_tokens IS NOT NULL) = 5
             AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE stage = 'DECODE' AND prior_kv_tokens IS NULL) = 10
-            AND (SELECT SUM(prior_kv_tokens) FROM dev_agentprof_profile_step_totals WHERE stage = 'EXTEND') = 13780
+            AND (SELECT SUM(prior_kv_tokens) FROM dev_agentprof_profile_step_totals WHERE stage = 'EXTEND') = 12400
             AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE batch_reqs = 1 AND batch_query_tokens = query_tokens AND batch_kv_tokens = kv_tokens) = 15
             AND (
               SELECT group_concat(component, ',') FROM (
                 SELECT component FROM dev_agentprof_profile_steps
-                WHERE forward_id = 1817 AND component != 'Unattributed'
+                WHERE forward_id = 8898 AND component != 'Unattributed'
                 ORDER BY first_ts
               )
             ) = 'embedding,attention,dense_ffn,lm_head'

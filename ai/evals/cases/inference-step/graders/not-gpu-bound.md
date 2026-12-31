@@ -6,4 +6,4 @@ criteria: |
   names launching kernels on the CPU, running without graphs or the profiler as the
   likely reason. It fails if it calls the step GPU-bound.
 ---
-About 28 ms of GPU work in a step of about 66 ms.
+About 28 ms of GPU work in a step of about 65 ms.

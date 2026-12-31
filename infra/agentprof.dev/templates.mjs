@@ -261,9 +261,9 @@ ${renderHeader({ section: 'home', brand })}
                 </div>
               </div>
               <div class="stack-layer__bars" aria-hidden="true">
-                <span class="tbar tbar--model" style="left:1.5%;width:28%">Prefill #1817</span>
-                <span class="tbar tbar--teal" style="left:31%;width:21%">Decode #18</span>
-                <span class="tbar tbar--teal" style="left:53.5%;width:21%">Decode #19</span>
+                <span class="tbar tbar--model" style="left:1.5%;width:28%">Prefill #8898</span>
+                <span class="tbar tbar--teal" style="left:31%;width:21%">Decode 1</span>
+                <span class="tbar tbar--teal" style="left:53.5%;width:21%">Decode 2</span>
                 <span class="tbar tbar--overlap" style="left:76%;width:22.5%">CUDA Graph</span>
               </div>
             </button>
@@ -502,13 +502,13 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
             <span class="report-preview__sha">SHA-256 verified</span>
           </div>
           <div class="report-preview__body">
-            <div class="report-preview__title">Why did this small fix take 85 seconds?</div>
+            <div class="report-preview__title">Why did this small fix take 76 seconds?</div>
             <div class="report-preview__meta">Pi with muse-glimmer-1.5 on SGLang and one H100 &middot; 1 turn</div>
             <p class="report-preview__prose">
               Pi fixed an LRU cache in five model responses and six tool calls. Model responses took
-              <span class="ap-val" tabindex="0">84.2 s<span class="ap-val__tip"><code>SELECT models_only_ms / 1e3 FROM dev_agentprof_activity_summary</code></span></span>
+              <span class="ap-val" tabindex="0">74.8 s<span class="ap-val__tip"><code>SELECT models_only_ms / 1e3 FROM dev_agentprof_activity_summary</code></span></span>
               and tools took
-              <span class="ap-val" tabindex="0">0.4 s<span class="ap-val__tip"><code>SELECT tools_only_ms / 1e3 FROM dev_agentprof_activity_summary</code></span></span>.
+              <span class="ap-val" tabindex="0">0.2 s<span class="ap-val__tip"><code>SELECT tools_only_ms / 1e3 FROM dev_agentprof_activity_summary</code></span></span>.
               Hover a number to inspect its exact PerfettoSQL query.
             </p>
             <div class="report-preview__widget" data-tab-group="evidence-shots">
@@ -614,7 +614,7 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
           <div class="shot-panel is-active" data-panel="kernels">
             <img src="/assets/images/inference-kernels.png" alt="Model response expanded to its reply, server tokens, prefill step, stages, operations and GPU kernels">
             <div class="showcase-frame__caption">
-              <span>Pi → SGLang Prefill #1817 → Dense FFN → <code>nvjet_sm90_tst</code></span>
+              <span>Pi → SGLang Prefill #8898 → Dense FFN → <code>nvjet_sm90_tst</code></span>
               <a href="${UI_URL}/#!/agentprof?agentprof_example=glimmer" target="_blank" rel="noopener">Open in UI →</a>
             </div>
           </div>
