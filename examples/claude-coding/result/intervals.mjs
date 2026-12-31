@@ -1,41 +1,38 @@
 // SPDX-License-Identifier: Apache-2.0
 // Summarize half-open [start, end) intervals in milliseconds.
 export function summarizeIntervals(intervals) {
-  if (intervals.length === 0) {
-    return { activeMs: 0, peakConcurrency: 0 };
-  }
+  // Zero-length intervals are empty and never count toward union or concurrency.
+  const nonempty = intervals.filter(([start, end]) => end > start);
 
-  const sorted = [...intervals].sort((a, b) => a[0] - b[0]);
-
+  // Union duration: merge a sorted copy (input is not mutated).
+  const sorted = [...nonempty].sort((a, b) => a[0] - b[0]);
   let activeMs = 0;
-  let peakConcurrency = 0;
-  let mergeStart = sorted[0][0];
-  let mergeEnd = sorted[0][1];
-
-  for (let i = 1; i < sorted.length; i++) {
-    const [start, end] = sorted[i];
-    if (start <= mergeEnd) {
-      mergeEnd = Math.max(mergeEnd, end);
-    } else {
-      activeMs += mergeEnd - mergeStart;
-      mergeStart = start;
-      mergeEnd = end;
+  let curStart = null;
+  let curEnd = null;
+  for (const [start, end] of sorted) {
+    if (curStart === null || start > curEnd) {
+      if (curStart !== null) activeMs += curEnd - curStart;
+      curStart = start;
+      curEnd = end;
+    } else if (end > curEnd) {
+      curEnd = end;
     }
   }
-  activeMs += mergeEnd - mergeStart;
+  if (curStart !== null) activeMs += curEnd - curStart;
 
+  // Peak concurrency: sweep events; at equal times process ends (-1) before starts (+1)
+  // so that touching intervals [a, b) and [b, c) do not overlap.
   const events = [];
-  for (const [start, end] of intervals) {
-    events.push([start, 1]);
-    events.push([end, -1]);
+  for (const [start, end] of nonempty) {
+    events.push([start, 1], [end, -1]);
   }
   events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-
-  let current = 0;
+  let active = 0;
+  let peakConcurrency = 0;
   for (const [, delta] of events) {
-    current += delta;
-    peakConcurrency = Math.max(peakConcurrency, current);
+    active += delta;
+    if (active > peakConcurrency) peakConcurrency = active;
   }
 
-  return { activeMs, peakConcurrency };
+  return {activeMs, peakConcurrency};
 }

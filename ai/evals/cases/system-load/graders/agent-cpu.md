@@ -1,9 +1,9 @@
 ---
 type: regex
 flags: i
-pattern: '55[67]([.,]\d+)?\s*(ms|milli|\|)|0[.,]5[56]\d*\s*(s|sec)|49[23]([.,]\d+)?\s*(ms|milli)'
+pattern: '24[56]([.,]\d+)?\s*(ms|milli|\|)|0[.,]24[56]\d*\s*(s|sec)|21[01]([.,]\d+)?\s*(ms|milli)'
 ---
-CPU time of the agent process. 493 ms of it are in the main thread, so an answer that
+CPU time of the agent process. 210.8 ms of it are in the main thread, so an answer that
 lists the threads is fine too. In a table, the unit can be in the header.
 
 ```sql

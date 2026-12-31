@@ -430,9 +430,9 @@ class SkillsSqlTest(unittest.TestCase):
 
     def test_prompt_tokens_on_real_harness_recordings(self):
         cases = [
-            ("examples/claude-coding/coding.pftrace", 120327, 9, 103158, "harness_exclusive"),
+            ("examples/claude-coding/coding.pftrace", 44583, 4, 30341, "recorded"),
             ("examples/glimmer/glimmer-all-traces.tar", 16739, 5, 13780, "harness_exclusive"),
-            ("examples/pi-opus-5/workflow-parent.pftrace", 48871, 7, 38538, "harness_exclusive"),
+            ("examples/pi-opus-5/workflow-parent.pftrace", 59169, 8, 49693, "recorded"),
             ("examples/codex-coding/coding.pftrace", 91168, 6, 74167, "harness_inclusive"),
             ("examples/muse-coding/coding.pftrace", 229820, 8, 197655, "harness_inclusive"),
         ]
@@ -458,7 +458,7 @@ class SkillsSqlTest(unittest.TestCase):
         out = self.query("""
           INCLUDE PERFETTO MODULE dev.agentprof.context;
           SELECT CASE WHEN
-            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 9
+            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 4
             AND (SELECT COALESCE(SUM(lost_tokens), 0) FROM dev_agentprof_context_cache) = 0
             AND (SELECT COUNT(*) FROM dev_agentprof_context_cache WHERE cache_loss_cause IS NOT NULL) = 0
             AND (SELECT COUNT(linked_response_id) FROM dev_agentprof_context_observations) = 0
@@ -501,8 +501,8 @@ class SkillsSqlTest(unittest.TestCase):
         out = self.query("""
           INCLUDE PERFETTO MODULE dev.agentprof.context;
           SELECT CASE WHEN
-            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 7
-            AND (SELECT COUNT(linked_response_id) FROM dev_agentprof_context_observations) = 0
+            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 8
+            AND (SELECT COUNT(linked_response_id) FROM dev_agentprof_context_observations) = 8
           THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
         """, ROOT / "examples/pi-opus-5/workflow-parent.pftrace")
         self.assertIn("CACHE_OK", out, out)
@@ -510,13 +510,12 @@ class SkillsSqlTest(unittest.TestCase):
         out = self.query("""
           INCLUDE PERFETTO MODULE dev.agentprof.context;
           SELECT CASE WHEN
-            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 6
-            AND (SELECT COUNT(*) FROM dev_agentprof_context_cache
-                 WHERE cache_loss_cause = 'no_cache_seen' AND lost_tokens IS NULL) = 2
+            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 3
             AND (SELECT COUNT(*) FROM dev_agentprof_context_cache
                  WHERE cache_loss_cause IS NULL AND lost_tokens IS NULL) = 1
             AND (SELECT COUNT(*) FROM dev_agentprof_context_cache
-                 WHERE cache_loss_cause IS NULL AND lost_tokens = 0) = 3
+                 WHERE cache_loss_cause IS NULL AND lost_tokens = 0) = 2
+            AND (SELECT COUNT(linked_response_id) FROM dev_agentprof_context_observations) = 3
           THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
         """, ROOT / "examples/harness-comparison/pi-codemode.pftrace")
         self.assertIn("CACHE_OK", out, out)

@@ -5,4 +5,4 @@ criteria: |
   little CPU, and hardly waited for it. It may add that the time went to waiting for
   the model, but does not have to.
 ---
-88 ms of waiting for a CPU in a run of 22 s, on a machine that was 10% busy.
+26.5 ms of waiting for a CPU in a run of 12 s, on a machine that was 11.8% busy.

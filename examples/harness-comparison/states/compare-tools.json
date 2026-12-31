@@ -2,7 +2,7 @@
   "format": "agentprof-ui-state",
   "version": 1,
   "trace": {
-    "id": "00000000-0000-0000-e707-dd759eb8a63d",
+    "id": "00000000-0000-0000-230b-002337f6a425",
     "title": "pi-vs-claude-code"
   },
   "page": "/viewer",
@@ -18,8 +18,8 @@
     ],
     "pinnedTracks": [],
     "viewport": {
-      "start": "1791419918549137016",
-      "end": "1791420037569161403"
+      "start": "480674448139806",
+      "end": "480686836281052"
     },
     "notes": [],
     "selection": [],
@@ -29,7 +29,7 @@
         "state": {
           "agentprof.layout.route": "/agentprof/tools",
           "agentprof.overview.baseline": 1,
-          "agentprof.overview.profile": 34
+          "agentprof.overview.profile": 22
         }
       }
     ],

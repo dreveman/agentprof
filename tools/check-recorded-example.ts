@@ -58,7 +58,7 @@ function validate(path: string, recordings: Recording[]) {
       AND name = 'request' AND track_name = 'Requests' AND dur > 0) = ${r.responses}
     AND (SELECT COUNT(*) FROM agentprof_slices WHERE session = ${quote(r.sessionId)}
       AND name = 'prompt' AND category = 'pi.agent,pi.prompt-data'
-      AND EXTRACT_ARG(arg_set_id, 'debug.text') = ${quote(prompts.get(r.sessionId)!)}
+      AND RTRIM(EXTRACT_ARG(arg_set_id, 'debug.text'), CHAR(10)) = ${quote(prompts.get(r.sessionId)!.trimEnd())}
       AND EXTRACT_ARG(arg_set_id, 'debug.length') = ${r.promptLength ?? prompts.get(r.sessionId)!.length}) = 1
     AND (SELECT COUNT(*) FROM agentprof_slices WHERE session = ${quote(r.sessionId)}
       AND name = 'tool-preflight'
@@ -74,7 +74,7 @@ function validate(path: string, recordings: Recording[]) {
       WHERE session = ${quote(r.sessionId)} AND role = ${quote(role)})`);
     if (r.parentSessionId && includedSessions.has(r.parentSessionId)) continue;
     conditions.push(`EXISTS (SELECT 1 FROM overview_runs WHERE session = ${quote(r.sessionId)}
-      AND prompt_text = ${quote(prompts.get(r.sessionId)!.slice(0, 2048))}
+      AND RTRIM(prompt_text, CHAR(10)) = ${quote(prompts.get(r.sessionId)!.slice(0, 2048).trimEnd())}
       AND tokens_per_s > 0 AND model_busy_ms > 0 AND model_busy_ms <= duration_ms
       AND peak_model_responses > 0
       AND prompt_id IN (SELECT id FROM agentprof_slices WHERE session = ${quote(r.sessionId)}

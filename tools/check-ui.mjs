@@ -236,7 +236,7 @@ try {
   await page.getByText('pi --tracing', {exact: true}).waitFor();
   await page.setViewportSize({width: 1440, height: 1000});
   for (const [agent, route, traceName, harness, model] of [
-    ['Claude Code', 'claude', 'claude-code-coding', 'claude-code', 'claude-haiku-4-5'],
+    ['Claude Code', 'claude', 'claude-code-coding', 'claude-code', 'claude-haiku-5-5'],
     ['Codex', 'codex', 'codex-coding', 'codex', 'gpt-6-luna'],
     ['Muse Code', 'muse', 'muse-code-coding', 'muse', 'muse-spark-1.3-contributor'],
   ]) {
@@ -331,8 +331,8 @@ try {
   await page.waitForURL(/agentprof_example=1/);
   const exampleCard = page.locator('.ap-card').filter({has: page.getByRole('heading',
     {name: 'What happened in this profile?', exact: true})});
-  await exampleCard.locator('.ap-model-name').filter({hasText: 'claude-opus-5'}).waitFor();
-  assert.deepEqual(await exampleCard.locator('.ap-model-name').allTextContents(), ['claude-opus-5']);
+  await exampleCard.locator('.ap-model-name').filter({hasText: 'claude-opus-5-6'}).waitFor();
+  assert.deepEqual(await exampleCard.locator('.ap-model-name').allTextContents(), ['claude-opus-5-6']);
   assert.equal(await exampleCard.locator('tbody tr').count(), 1);
   const descriptionLines = await exampleCard.locator('p.ap-muted').first().evaluate(el =>
     el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight));
@@ -381,7 +381,7 @@ try {
   await page.screenshot({path: 'artifacts/screenshots/agentprof-example-overview.png'});
   await page.reload();
   await assertFavicon();
-  await exampleCard.locator('.ap-model-name').filter({hasText: 'claude-opus-5'}).waitFor({timeout: 60000});
+  await exampleCard.locator('.ap-model-name').filter({hasText: 'claude-opus-5-6'}).waitFor({timeout: 60000});
   assert.equal(await exampleCard.locator('tbody tr').count(), 1);
   await page.getByRole('navigation', {name: 'Main navigation'})
     .getByRole('link', {name: 'Agent Profiler home', exact: true}).click();

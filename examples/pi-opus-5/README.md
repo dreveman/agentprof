@@ -1,20 +1,20 @@
 # Pi workflow recordings
 
 The **Open workflow example**, named `pi-workflow`, is a live delegated coding
-task recorded on 2026-10-08 (UTC) with Pi 1.0.3, `anthropic/claude-opus-5` at high
-thinking effort, using the Pi tracing extension.
+task recorded on 2026-12-31 (UTC) with Pi 1.12.0, `anthropic/claude-opus-5-6` at
+high thinking effort, using the Pi tracing extension.
 
 The primary agent asks two workers to fix an interval-summary function and add
 regression tests. It launches both before waiting, so their activity overlaps.
-After they finish, it launches a reviewer and runs final verification. All 47
+After they finish, it launches a reviewer and runs final verification. All 34
 tests pass.
 
-| Session | File | Responses | Tool calls | Output tokens |
-| --- | --- | ---: | ---: | ---: |
-| Primary | `workflow-parent.pftrace` | 7 | 7 | 3,159 |
-| Implementation | `workflow-implementation.pftrace` | 6 | 5 | 1,786 |
-| Tests | `workflow-tests.pftrace` | 5 | 4 | 7,488 |
-| Reviewer | `workflow-reviewer.pftrace` | 8 | 9 | 7,846 |
+| Session | File | Responses | Tool calls | Output tokens | Cost (USD) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Primary | `workflow-parent.pftrace` | 8 | 11 | 3,285 | $0.1230 |
+| Implementation | `workflow-implementation.pftrace` | 3 | 2 | 1,666 | $0.0542 |
+| Tests | `workflow-tests.pftrace` | 3 | 2 | 4,696 | $0.1335 |
+| Reviewer | `workflow-reviewer.pftrace` | 3 | 2 | 4,747 | $0.1509 |
 
 The extension saved the primary and all three subprocess sessions as one trace.
 The source files above preserve its individual packet sequences, including the
@@ -59,7 +59,7 @@ npm run trace:record -- --name pi-workflow --workflow
 npm run trace:record -- --name pi-solo
 ```
 
-These commands call Opus 5 using your configured Pi credentials. A new recording
+These commands call Opus 5.6 using your configured Pi credentials. A new recording
 does not replace the checked-in example. To rebuild and validate the reviewed
 recordings without calling a model:
 

@@ -280,11 +280,11 @@ async function main() {
       assert.equal(await page.locator('.ap-error').count(), 0, `${agent} original SQL works in WASM`);
       if (agent === 'Claude Code') {
         const model = page.locator('.ap-turn-models').first();
-        assert.equal(await model.textContent(), 'claude-haiku-4-5 · anthropic');
-        assert.equal(await model.getAttribute('title'), 'claude-haiku-4-5-20251001 · anthropic');
+        assert.equal(await model.textContent(), 'claude-haiku-5-5 · anthropic');
+        assert.equal(await model.getAttribute('title'), 'claude-haiku-5-5 · anthropic');
         const session = page.locator('.ap-turn-session').first();
-        assert.equal(await session.textContent(), 'Session 27bf59a7');
-        assert.equal(await session.getAttribute('title'), 'Session 27bf59a7-adec-48ad-964d-00ab0504a0cd');
+        assert.equal(await session.textContent(), 'Session 101dad8a');
+        assert.equal(await session.getAttribute('title'), 'Session 101dad8a-7b09-432f-ae82-cb86fdbfa8b5');
       }
       await page.evaluate(() => {window.app.closeCurrentTrace(); window.app.navigate('#!/?local_cache_key=');});
       await page.locator('.ap-home').waitFor();

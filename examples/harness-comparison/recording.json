@@ -1,74 +1,67 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-10-08",
-  "model": "claude-haiku-4-5-20251001",
+  "recordedAt": "2026-12-31",
+  "model": "claude-haiku-5-5",
   "thinking": "off",
-  "piVersion": "1.0.3",
-  "claudeVersion": "2.1.289 (Claude Code)",
+  "piVersion": "1.12.0",
+  "claudeVersion": "2.1.358 (Claude Code)",
   "description": "Two sessions performing the same coding task with the same model: Pi codemode and Claude Code.",
   "bundle": "tar",
   "bundledFiles": [
     "pi-codemode.pftrace",
     "claude-code.pftrace"
   ],
-  "tarSha256": "faa3572d81bc331fee15c7bfec8e1257946d2b0b29b4d9d3e55a532832b8c97c",
+  "tarSha256": "9041670c518679f8567dfb0cfa3dc07ca4f8ef2b62701a4aac7b3bd21822df99",
   "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
   "oracleCases": 500,
-  "merge": "The two recordings were combined into one file by concatenating packets with unique sequence IDs; this bundle splits that merged file back into one file per recording by capture root, preserving packet bytes except for per-file sequence renumbering. Original clocks, timestamps and event payloads preserved.",
   "recordings": [
     {
       "file": "pi-codemode.pftrace",
-      "sha256": "715c2b345ecbf167cc4a3f1e6db4172745575a45718eefd609ab8bef2fefd4eb",
+      "sha256": "a8b0993b0b55a89d4cc62e4a25abd9439c5fd888f49fc118323ba5279c487d84",
       "harness": "pi",
       "variant": "pi-codemode",
-      "sessionId": "64993226-fc29-4f75-b8ab-d858973eae4f",
-      "processWallSeconds": 16.91075691813603,
+      "sessionId": "23e721bf-9659-476c-a2e0-8682b406233a",
       "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
-      "traceSha256": "dc2d28a5fff0a82e227327127739a174af1520080f4815c2a585117b68a545d4",
+      "traceSha256": "a8b0993b0b55a89d4cc62e4a25abd9439c5fd888f49fc118323ba5279c487d84",
       "correct": true,
       "protocolIssues": [],
-      "primaryResponses": 6,
-      "primaryExecutedCalls": 11,
-      "scriptCalls": 5,
+      "primaryResponses": 3,
+      "primaryExecutedCalls": 8,
+      "scriptCalls": 2,
       "nestedToolCalls": 6,
       "testCount": 12,
-      "wallSeconds": 16.426876815,
+      "wallSeconds": 6.930903944,
+      "costUsd": 0.00159655,
       "usage": {
-        "input_tokens": 6039,
-        "output_tokens": 1637,
-        "cache_read_tokens": 21331,
-        "cache_write_tokens": 8384
-      },
-      "convertedTraceSha256": "dc2d28a5fff0a82e227327127739a174af1520080f4815c2a585117b68a545d4"
+        "input_tokens": 8,
+        "output_tokens": 1463,
+        "cache_read_tokens": 8200,
+        "cache_write_tokens": 6258
+      }
     },
     {
       "file": "claude-code.pftrace",
-      "sha256": "8d03234ae0b63d6836fea948b9f9dabab803e40588910c172f800b03f3c849aa",
+      "sha256": "077a1a3a7786c593a77b6a6b1e1bb42e01b0b653b04227784d1211600a1a5b43",
       "harness": "claude-code",
       "variant": "claude-code",
-      "sessionId": "27bf59a7-adec-48ad-964d-00ab0504a0cd",
-      "processWallSeconds": 23.34475773293525,
+      "sessionId": "101dad8a-7b09-432f-ae82-cb86fdbfa8b5",
       "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
-      "traceSha256": "7221e5ccf61ce744456c9652b904931045fdd1005563554821422d311db2397b",
+      "traceSha256": "077a1a3a7786c593a77b6a6b1e1bb42e01b0b653b04227784d1211600a1a5b43",
       "correct": true,
       "protocolIssues": [],
-      "primaryResponses": 9,
-      "primaryExecutedCalls": 9,
+      "primaryResponses": 4,
+      "primaryExecutedCalls": 7,
       "scriptCalls": 0,
       "nestedToolCalls": 0,
       "testCount": 12,
-      "wallSeconds": 22.19158648,
+      "wallSeconds": 12.06240414,
+      "costUsd": 0.00331646,
       "usage": {
-        "input_tokens": 48,
-        "output_tokens": 2023,
-        "cache_read_tokens": 103158,
-        "cache_write_tokens": 17121
-      },
-      "convertedTraceSha256": "2d26f0d309c845637ab0816371dacca2e392e6648e84a3bb31e1972645918862"
+        "input_tokens": 8,
+        "output_tokens": 2466,
+        "cache_read_tokens": 30341,
+        "cache_write_tokens": 14234
+      }
     }
-  ],
-  "conversion": "Local workspace paths sanitized and packet sequence IDs made unique; measured timings, clocks, session identities, context composition and token usage preserved.",
-  "redactions": [
-    "Local workspace paths in tool arguments replaced with /workspace/intervals."
   ]
 }

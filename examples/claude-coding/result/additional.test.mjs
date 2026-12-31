@@ -4,21 +4,40 @@ import assert from 'node:assert/strict';
 import {summarizeIntervals} from './intervals.mjs';
 
 test('simultaneous starts and ends', () => {
-  const intervals = [[0, 3], [0, 3], [0, 3]];
-  assert.deepEqual(summarizeIntervals(intervals), {activeMs: 3, peakConcurrency: 3});
+  // Two intervals starting at 0 overlap; a third starting exactly where the first ends does not add concurrency.
+  assert.deepEqual(
+    summarizeIntervals([[0, 4], [0, 4], [4, 6]]),
+    {activeMs: 6, peakConcurrency: 2},
+  );
 });
 
 test('duplicated intervals', () => {
-  const intervals = [[1, 4], [1, 4], [2, 5], [2, 5]];
-  assert.deepEqual(summarizeIntervals(intervals), {activeMs: 4, peakConcurrency: 4});
+  // Identical intervals count once for union duration but each contributes to concurrency.
+  assert.deepEqual(
+    summarizeIntervals([[1, 3], [1, 3], [1, 3]]),
+    {activeMs: 2, peakConcurrency: 3},
+  );
 });
 
 test('zero-length intervals', () => {
-  const intervals = [[2, 2], [5, 5], [1, 3]];
-  assert.deepEqual(summarizeIntervals(intervals), {activeMs: 2, peakConcurrency: 1});
+  // Empty intervals add no duration and never count as simultaneously active.
+  assert.deepEqual(
+    summarizeIntervals([[2, 2], [2, 2], [0, 5]]),
+    {activeMs: 5, peakConcurrency: 1},
+  );
 });
 
 test('frozen input', () => {
-  const intervals = Object.freeze([Object.freeze([1, 5]), Object.freeze([2, 4]), Object.freeze([6, 8])]);
-  assert.deepEqual(summarizeIntervals(intervals), {activeMs: 6, peakConcurrency: 2});
+  // Deeply frozen input must not throw and must not be mutated.
+  const input = Object.freeze([
+    Object.freeze([5, 9]),
+    Object.freeze([0, 3]),
+    Object.freeze([2, 6]),
+  ]);
+  const before = JSON.stringify(input);
+  assert.deepEqual(
+    summarizeIntervals(input),
+    {activeMs: 9, peakConcurrency: 2},
+  );
+  assert.equal(JSON.stringify(input), before);
 });

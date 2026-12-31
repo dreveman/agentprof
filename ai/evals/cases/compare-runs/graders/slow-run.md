@@ -1,7 +1,7 @@
 ---
 type: regex
 flags: i
-pattern: '21[56]([.,]\d+)?\s*(s|sec)|3[.,]6\s*min|3\s*min(utes?)?,?\s*(and\s*)?3[56]'
+pattern: '10[23]([.,]\d+)?\s*(s|sec)|1[.,]7\s*min|1\s*min(utes?)?,?\s*(and\s*)?4[23]'
 ---
 Duration of the slower run.
 

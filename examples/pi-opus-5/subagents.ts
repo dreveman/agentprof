@@ -22,7 +22,7 @@ export default function (pi: ExtensionAPI) {
   const children = new Map<string, Child>();
   pi.registerTool({
     name: 'subagent', label: 'Launch subagent',
-    description: 'Start an Opus 5 worker in the background and return its sessionId immediately. Launch independent workers before calling wait_subagents. Workers share this scratch directory; assign non-overlapping files. Maximum three workers per task.',
+    description: 'Start an Opus 5.6 worker in the background and return its sessionId immediately. Launch independent workers before calling wait_subagents. Workers share this scratch directory; assign non-overlapping files. Maximum three workers per task.',
     parameters: Type.Object({
       type: Type.Union([Type.Literal('implementation'), Type.Literal('tests'), Type.Literal('reviewer')]),
       task: Type.String(),
@@ -39,7 +39,7 @@ export default function (pi: ExtensionAPI) {
       if (extensions.length === 0 || process.env.PI_TRACING !== '1') {
         throw new Error('Run this workflow with the tracing extension enabled.');
       }
-      const args = ['--provider', 'anthropic', '--model', 'claude-opus-5', '--thinking', 'high',
+      const args = ['--provider', 'anthropic', '--model', process.env.PI_SUBAGENT_MODEL ?? 'claude-opus-5-6', '--thinking', 'high',
         '--no-extensions', ...extensions.flatMap(path => ['-e', path]),
         '--no-skills', '--no-context-files', '--no-prompt-templates', '--no-themes',
         '--tools', params.type === 'reviewer' ? 'read,bash' : 'read,bash,edit,write',

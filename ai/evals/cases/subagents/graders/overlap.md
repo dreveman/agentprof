@@ -1,7 +1,7 @@
 ---
 type: regex
 flags: i
-pattern: '38([.,]\d+)?\s*(s|sec)|39\s*(s|sec)'
+pattern: '14[.,]\d+\s*(s|sec)|\b15\s*(s|sec)'
 ---
 Implementation and tests overlapped. The implementation started last and ended first, so its duration is the overlap.
 
