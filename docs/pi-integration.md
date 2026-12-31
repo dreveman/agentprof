@@ -32,11 +32,11 @@ timings, and reported usage. Missing usage stays unknown. Content capture follow
 the configured categories. REALTIME is the primary trace clock; tests verify
 same-machine and cross-machine wall-time alignment, including multi-file imports.
 
-The bundled example is a real Pi 0.87.1 parent with three Opus 5 subagents,
-recorded through this extension on 2026-09-27. Implementation and test workers
-run concurrently, followed by a reviewer and parent-side integration. All 39 tests
+The bundled example is a real Pi 1.12.0 parent with three Opus 5.6 subagents,
+recorded through this extension on 2026-12-31. Implementation and test workers
+run concurrently, followed by a reviewer and parent-side integration. All 34 tests
 pass. All four traces finalize without incomplete operations or dropped events,
-and cumulative usage matches Pi's JSON events. Native and browser checks validate
+and cumulative usage and 4-way USD costs match Pi's JSON events. Native and browser checks validate
 individual files and merged archives, including session identity, parent/child
 links, context estimates, and timestamp offsets. The longer workflow exercises
 periodic clock snapshots. The bundled example uses the same merge code as runtime

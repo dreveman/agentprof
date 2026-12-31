@@ -225,7 +225,7 @@ ${renderHeader({ section: 'home', brand })}
                 <span class="stack-layer__num">01</span>
                 <div>
                   <strong>Agent Harness</strong>
-                  <span class="stack-layer__sub">Turns · Model responses · Tools · Subagents · Context</span>
+                  <span class="stack-layer__sub">Turns · Model responses · Tools · Cost · Context &amp; cache</span>
                 </div>
               </div>
               <div class="stack-layer__bars" aria-hidden="true">
@@ -245,10 +245,10 @@ ${renderHeader({ section: 'home', brand })}
                 </div>
               </div>
               <div class="stack-layer__bars" aria-hidden="true">
-                <span class="tbar tbar--sys" style="left:1.5%;width:21%">CPU 556ms</span>
+                <span class="tbar tbar--sys" style="left:1.5%;width:21%">CPU 246ms</span>
                 <span class="tbar tbar--warn" style="left:24%;width:17%">D-state</span>
-                <span class="tbar tbar--sys" style="left:42.5%;width:27%">Children 380ms</span>
-                <span class="tbar tbar--teal" style="left:71%;width:27.5%">RSS 429 MiB</span>
+                <span class="tbar tbar--sys" style="left:42.5%;width:27%">Children 377ms</span>
+                <span class="tbar tbar--teal" style="left:71%;width:27.5%">RSS 465 MiB</span>
               </div>
             </button>
 
@@ -333,7 +333,7 @@ ${renderHeader({ section: 'home', brand })}
 
         <div class="hero-diagram__inspector" id="hero-inspector" aria-live="polite">
           <code class="hero-inspector__mod">dev.agentprof.turns</code>
-          <span class="hero-inspector__text">Follow each prompt through streamed responses, TTFT, scripted tools, context, and parallel subagents.</span>
+          <span class="hero-inspector__text">Follow each prompt through streamed responses, TTFT, USD cost, scripted tools, context &amp; cache reuse, and parallel subagents.</span>
         </div>
       </div>
     </section>
@@ -466,7 +466,7 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 7h16M4 12h10M4 17h7m9-4 3 3-3 3"/></svg>
             </div>
             <h3>Guided investigation workflows</h3>
-            <p>Covers slow runs, TTFT and throughput, SGLang inference steps, tools and delegation, context pressure, runtime CPU/memory, A/B comparisons, and PyTorch Profiler GPU kernels.</p>
+            <p>Covers slow runs, USD cost breakdowns, prompt cache reuse, TTFT and throughput, SGLang inference steps, tools and delegation, context pressure, runtime CPU/memory, A/B comparisons, and PyTorch Profiler GPU kernels.</p>
           </div>
           <div class="home-item">
             <div class="home-item__icon">
@@ -514,13 +514,13 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
             <div class="report-preview__widget" data-tab-group="evidence-shots">
               <div class="shot-tabs" role="tablist" aria-label="Evidence widget preview">
                 <button type="button" class="mini-tab is-active" role="tab" aria-selected="true" data-tab="stages">&lt;ap-inference&gt; GPU Stages</button>
-                <button type="button" class="mini-tab" role="tab" aria-selected="false" data-tab="overview">&lt;ap-activity&gt; &amp; &lt;ap-context&gt;</button>
+                <button type="button" class="mini-tab" role="tab" aria-selected="false" data-tab="overview">&lt;ap-activity&gt;, &lt;ap-cost&gt; &amp; &lt;ap-context&gt;</button>
               </div>
               <div class="shot-panel is-active" data-panel="stages">
                 <img src="/assets/images/inference-stages.png" alt="Summed GPU work per stage compared between five prefill steps and 10 decode steps">
               </div>
               <div class="shot-panel" data-panel="overview">
-                <img src="/assets/images/agent-overview.png" alt="Agent activity split and context composition breakdown showing tool definitions at 58.1%">
+                <img src="/assets/images/agent-overview.png" alt="Agent activity split, recorded USD cost, and context composition breakdown">
               </div>
             </div>
           </div>
@@ -582,7 +582,7 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M19 21 12 16 5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
           </div>
           <h3>Pin any session as a baseline</h3>
-          <p>See absolute and percentage deltas for recorded window, output tokens, tokens/s, context usage, and tool calls directly across every session row.</p>
+          <p>See absolute and percentage deltas for recorded window, USD cost, prompt &amp; output tokens, tokens/s, context usage, and tool calls directly across every session row.</p>
         </div>
         <div class="home-item">
           <div class="home-item__icon">
