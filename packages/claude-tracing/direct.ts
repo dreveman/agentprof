@@ -300,6 +300,46 @@ export function convertDirectObservations(rows: Observation[]): {trace: Uint8Arr
       }
       counters.push({session: session.id, name, unit: 'tokens', ...(!cumulative ? {axis: 'llm.context.tokens'} : {}), samples});
     }
+    if (!session.attrs.parent_session) {
+      const rootPrefix = `${session.id}/`;
+      const costReadings = events
+        .filter(r => text(r.data.session_id) === session.id && !r.data.agent_id)
+        .map(r => ({
+          at: BigInt(r.timestamp),
+          event: text(r.data.event),
+          phase: text(r.data.phase),
+          total: value(r.data.session_cost_usd) ?? value(object(r.data.context).session_cost_usd),
+        }))
+        .filter((r): r is {at: bigint; event: string; phase: string; total: number} => r.total !== undefined);
+      if (costReadings.length > 0) {
+        const familyWork = slices
+          .filter(s => (s.session === session.id || s.session.startsWith(rootPrefix)) &&
+            ['assistant-message', 'compaction'].includes(text(s.attrs.kind)) &&
+            s.end !== undefined && s.attrs.incomplete !== true)
+          .sort((a, b) => compareTime(a.end!, b.end!));
+        const firstSessionReading = costReadings.find(r => r.event === 'session' && r.phase === 'begin');
+        let prevTotal = firstSessionReading ? firstSessionReading.total : 0;
+        const startTotal = prevTotal;
+        const costSamples: Counter['samples'] = [];
+        for (const reading of costReadings) {
+          if (reading === firstSessionReading) continue;
+          if (reading.total < prevTotal) continue;
+          const delta = Number((reading.total - prevTotal).toFixed(9));
+          prevTotal = reading.total;
+          const cumulative = Number((reading.total - startTotal).toFixed(9));
+          if (delta > 0) {
+            const target = findLast(familyWork, s => s.end! <= reading.at && s.attrs.cost_usd === undefined);
+            if (target) target.attrs.cost_usd = delta;
+          }
+          if (costSamples.length === 0 || costSamples.at(-1)!.value !== cumulative) {
+            costSamples.push({at: reading.at, value: cumulative});
+          }
+        }
+        if (costSamples.length > 0) {
+          counters.push({session: session.id, name: 'Cost (USD)', unit: 'USD', double: true, samples: costSamples});
+        }
+      }
+    }
   }
   for (const r of events.filter(r => r.data.event === 'thread_work')) {
     const duration = typeof r.data.duration_ms === 'number' && Number.isFinite(r.data.duration_ms) ? r.data.duration_ms : undefined;

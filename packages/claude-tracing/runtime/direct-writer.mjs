@@ -1281,7 +1281,7 @@ function writeTrace(options) {
     } }) });
   }
   const events = [];
-  const event = (at, rank, trackUuid, type, name, attrs, flows, counterValue, terminatingFlows) => {
+  const event = (at, rank, trackUuid, type, name, attrs, flows, counterValue, terminatingFlows, doubleCounterValue) => {
     events.push({ at, rank, data: buildTrackEvent({
       trackUuid,
       type,
@@ -1290,7 +1290,8 @@ function writeTrace(options) {
       debugAnnotations: attrs,
       flowIds: flows,
       terminatingFlowIds: terminatingFlows,
-      counterValue
+      counterValue,
+      doubleCounterValue
     }) });
   };
   if (mainThreadUuid !== undefined) {
@@ -1366,11 +1367,19 @@ function writeTrace(options) {
         name: counter.name,
         counter: { unit: 0, unitName: counter.unit, ...counter.axis ? { yAxisShareKey: counter.axis } : {} }
       }) });
-      if (!counter.group)
-        event(session.start, -3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
-      for (const sample of counter.samples.sort((a, b) => compareTime(a.at, b.at)))
-        event(sample.at, 2, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, BigInt(sample.value));
-      event(session.end, 3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
+      if (counter.double) {
+        if (!counter.group)
+          event(session.start, -3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, undefined, undefined, 0);
+        for (const sample of counter.samples.sort((a, b) => compareTime(a.at, b.at)))
+          event(sample.at, 2, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, undefined, undefined, sample.value);
+        event(session.end, 3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, undefined, undefined, 0);
+      } else {
+        if (!counter.group)
+          event(session.start, -3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
+        for (const sample of counter.samples.sort((a, b) => compareTime(a.at, b.at)))
+          event(sample.at, 2, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, BigInt(sample.value));
+        event(session.end, 3, id, TRACK_EVENT_COUNTER, undefined, undefined, undefined, 0n);
+      }
     }
   }
   events.sort((a, b) => compareTime(a.at, b.at) || a.rank - b.rank);
@@ -1779,6 +1788,42 @@ function convertDirectObservations(rows) {
           }
       }
       counters.push({ session: session.id, name, unit: "tokens", ...!cumulative ? { axis: "llm.context.tokens" } : {}, samples });
+    }
+    if (!session.attrs.parent_session) {
+      const rootPrefix = `${session.id}/`;
+      const costReadings = events.filter((r) => text(r.data.session_id) === session.id && !r.data.agent_id).map((r) => ({
+        at: BigInt(r.timestamp),
+        event: text(r.data.event),
+        phase: text(r.data.phase),
+        total: value(r.data.session_cost_usd) ?? value(object(r.data.context).session_cost_usd)
+      })).filter((r) => r.total !== undefined);
+      if (costReadings.length > 0) {
+        const familyWork = slices.filter((s) => (s.session === session.id || s.session.startsWith(rootPrefix)) && ["assistant-message", "compaction"].includes(text(s.attrs.kind)) && s.end !== undefined && s.attrs.incomplete !== true).sort((a, b) => compareTime(a.end, b.end));
+        const firstSessionReading = costReadings.find((r) => r.event === "session" && r.phase === "begin");
+        let prevTotal = firstSessionReading ? firstSessionReading.total : 0;
+        const startTotal = prevTotal;
+        const costSamples = [];
+        for (const reading of costReadings) {
+          if (reading === firstSessionReading)
+            continue;
+          if (reading.total < prevTotal)
+            continue;
+          const delta = Number((reading.total - prevTotal).toFixed(9));
+          prevTotal = reading.total;
+          const cumulative = Number((reading.total - startTotal).toFixed(9));
+          if (delta > 0) {
+            const target = findLast(familyWork, (s) => s.end <= reading.at && s.attrs.cost_usd === undefined);
+            if (target)
+              target.attrs.cost_usd = delta;
+          }
+          if (costSamples.length === 0 || costSamples.at(-1).value !== cumulative) {
+            costSamples.push({ at: reading.at, value: cumulative });
+          }
+        }
+        if (costSamples.length > 0) {
+          counters.push({ session: session.id, name: "Cost (USD)", unit: "USD", double: true, samples: costSamples });
+        }
+      }
     }
   }
   for (const r of events.filter((r) => r.data.event === "thread_work")) {

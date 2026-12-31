@@ -26,10 +26,13 @@ const text = value => typeof value === 'string' ? value.slice(0, 128 * 1024) : u
 const usage = value => value && Object.fromEntries(['model', 'input_tokens', 'output_tokens',
   'cache_read_input_tokens', 'cache_creation_input_tokens'].filter(k => value[k] !== undefined).map(k => [k, value[k]]));
 const context = value => value && {tokens: value.tokens, window: value.window};
+const costUsd = value => typeof value?.usd === 'number' && Number.isFinite(value.usd) && value.usd >= 0 ? value.usd : undefined;
 const readContext = async ($, includeMessages = false) => {
   let usage;
   try {usage = await $.session.usage({breakdown: 'summary'});} catch {usage = await $.session.usage();}
   const value = context(usage.context) ?? {}, b = usage.context?.breakdown;
+  const totalCost = costUsd(usage.cost);
+  if (totalCost !== undefined) value.session_cost_usd = totalCost;
   if (b) value.breakdown = {
     categories: b.categories.map(c => ({name: c.name, tokens: c.tokens, kind: c.kind})),
     raw_max_tokens: b.rawMaxTokens, auto_compact_threshold: b.autoCompactThreshold,
@@ -624,7 +627,14 @@ export function register(on, options) {
   on('session.measure', async ($, e, next) => {
     const s = scope();
     if (s.capture?.active) {
-      try {record(s, 'context', 'sample', session, {model: await $.session.model(), context: context(e.context)});}
+      try {
+        const totalCost = costUsd(e.cost);
+        record(s, 'context', 'sample', session, {
+          model: await $.session.model(),
+          context: context(e.context),
+          ...(totalCost !== undefined ? {session_cost_usd: totalCost} : {}),
+        });
+      }
       catch (error) {fail($, s.capture, error);}
     }
     // A measurement has no open operation to recover. The next turn

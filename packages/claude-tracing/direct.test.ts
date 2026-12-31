@@ -120,6 +120,29 @@ test('tool durations fall back to the wrapper measurement when PostToolUse is no
     (SELECT COUNT(*) FROM agentprof_slices WHERE incomplete) = 0;`)).toBe('1,1,1,1');
 }, 30000);
 
+test('direct capture attributes session.measure USD cost deltas to responses and emits Cost (USD) counter', () => {
+  const rows = fixture();
+  rows.find(r => r.data.event === 'session' && r.data.phase === 'begin')!.data.context = {
+    window: 200000,
+    session_cost_usd: 0.1,
+  };
+  rows.find(r => r.data.event === 'context' && r.data.phase === 'sample')!.data.session_cost_usd = 0.115;
+  rows.push(
+    row(355, 'context', 'sample', 'session', {model: 'fixture-model', context: {tokens: 60, window: 200000}, session_cost_usd: 0.125}),
+    row(802, 'context', 'sample', 'session', {model: 'fixture-model', context: {tokens: 70, window: 200000}, session_cost_usd: 0.14}),
+    row(855, 'context', 'sample', 'session', {model: 'fixture-model', context: {tokens: 20, window: 200000}, session_cost_usd: 0.145}),
+  );
+  expect(query(rows, `SELECT
+    ROUND((SELECT SUM(cost_usd) FROM dev_agentprof_cost_events), 6) = 0.045,
+    (SELECT COUNT(*) FROM dev_agentprof_cost_events WHERE kind = 'assistant-message') = 3,
+    (SELECT COUNT(*) FROM dev_agentprof_cost_events WHERE kind = 'compaction') = 1,
+    ROUND((SELECT cost_usd FROM dev_agentprof_root_sessions WHERE session = 'session'), 6) = 0.045,
+    ROUND((SELECT auxiliary_cost_usd FROM dev_agentprof_root_sessions WHERE session = 'session'), 6) = 0.005,
+    (SELECT COUNT(*) FROM dev_agentprof_counter_tracks WHERE name = 'llm.cost_usd') = 1,
+    ROUND((SELECT MAX(c.value) FROM counter c JOIN dev_agentprof_counter_tracks t ON t.id = c.track_id WHERE t.name = 'llm.cost_usd'), 6) = 0.045;`))
+    .toBe('1,1,1,1,1,1,1');
+}, 30000);
+
 test('partial capture does not invent usage, execution time or a child completion', () => {
   const rows = fixture().filter(r => !(r.data.phase === 'end' && ['response', 'execution', 'prompt', 'session'].includes(String(r.data.event))));
   expect(query(rows, `SELECT
