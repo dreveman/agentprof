@@ -50,7 +50,10 @@ LIMIT 100;
 
 Compare observed extent, prompt/response/tool counts, measured occupancy and
 concurrency, reported token-counter peaks, response usage and measurement sample
-counts, and baseline (`baseline_tokens` / `baseline_categories` for Turn-1 fixed
+counts, recorded USD spend (`cost_usd` and its 4-way split plus `auxiliary_cost_usd`
+on `dev_agentprof_root_sessions`; see
+[cost analysis]($SKILL_ROOT/workflows/agentprof/analyze_cost.md)), and baseline
+(`baseline_tokens` / `baseline_categories` for Turn-1 fixed
 harness/skill overhead) versus `peak_context`/window. Preserve counter peaks
 versus response usage and per-provider timing groups. Codex plugin-only captures
 cannot enter a measured model-latency ranking. Missing metrics stay

@@ -42,8 +42,8 @@ Confirm with the user, and do not proceed silently past any of these:
 
 Set measurement expectations from the harness before recording:
 
-- Pi records native response durations, first content, and process CPU/RSS/heap.
-- Claude Code records request durations including retries and first content.
+- Pi records native response durations, first content, USD cost and 4-way cost splits, model pricing rates, active tool counts, and process CPU/RSS/heap. Pass `--tracing-label <name>` (or set `PI_TRACING_LABEL=<name>`) to tag experiment variants such as `baseline` or `trimmed-tools`.
+- Claude Code records request durations including retries and first content (and USD cost when recorded by OTel spans).
 - Codex plugin recordings report usage without measured model duration or
   first content; they cannot support a model-latency ranking.
 - Muse records native response durations without first content.
