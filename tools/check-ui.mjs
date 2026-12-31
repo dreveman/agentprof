@@ -441,7 +441,7 @@ try {
       'Token usage', 'Runtime', 'Tracing'].every(name => tracks.some(t => t.name === name)));
     assert.ok(!tracks.some(t => t.name === 'Agent' || t.name === 'Details'));
     assert.ok(tracks.filter(t => t.children.length).every(t => t.collapsed));
-    assert.deepEqual(tracks.find(t => t.name === 'Token usage').children, ['Input tokens', 'Output tokens']);
+    assert.deepEqual(tracks.find(t => t.name === 'Token usage').children, ['Cost (USD)', 'Input tokens', 'Output tokens']);
   }
   await page.screenshot({path: 'artifacts/screenshots/agentprof-focused-timeline.png'});
   // Delegation uses native flows between processes within this one recording.
@@ -513,7 +513,7 @@ try {
   const runSummary = page.locator('.ap-card').filter({has: page.getByRole('heading', {name: 'What happened in this profile?', exact: true})});
   await runSummary.locator('.ap-headline-label').nth(3).waitFor();
   assert.deepEqual(await runSummary.locator('.ap-headline-label').allTextContents(),
-    ['TOKENS/S', 'WALL WINDOW', 'MODEL BUSY', 'PEAK RESPONSES']);
+    ['TOKENS/S', 'WALL WINDOW', 'MODEL BUSY', 'PEAK RESPONSES', 'TOTAL COST']);
   const recorded = JSON.parse(await readFile('examples/pi-opus-5/recording.json', 'utf8'));
   assert.equal(await runSummary.locator('.ap-headline-metric').nth(3).locator('strong').textContent(), String(recorded.workflow.peakResponses));
   const assertRecordedRuns = async recordings => {
@@ -556,10 +556,11 @@ try {
         sessionPrompts[r.sessionId].cacheReadTokens.toLocaleString('en-US'),
         r.outputTokens.toLocaleString('en-US'),
       ]);
-      assert.ok(Number(cells[6]) > 0);
-      assert.ok(parseFloat(cells[7]) > 0);
-      assert.match(cells[8], / s$/);
-      assert.match(cells[9], /^\d+\.\d%$/);
+      assert.match(cells[6], /^\$\d/);
+      assert.ok(Number(cells[7]) > 0);
+      assert.ok(parseFloat(cells[8]) > 0);
+      assert.match(cells[9], / s$/);
+      assert.match(cells[10], /^\d+\.\d%$/);
       assert.equal(await row.locator('.ap-spark__bar').count(), 48);
       const barWidths = await row.locator('.ap-cellbar--stacked .ap-cellbar__track')
         .evaluateAll(tracks => tracks.map(track => track.getBoundingClientRect().width));
@@ -567,7 +568,7 @@ try {
       assert.ok(Math.abs(barWidths[0] - barWidths[1]) < 0.5);
       assert.ok(barWidths[0] < 120);
       assert.equal(await row.locator('.ap-cellbar--stacked .ap-cellbar__pct:first-child').count(), 2);
-      assert.equal(cells.length, 10);
+      assert.equal(cells.length, 11);
     }
     assert.equal(await runSummary.locator('tbody tr').count(), roots.length);
     assert.equal(await runSummary.getByRole('columnheader', {name: 'Session', exact: true}).count(), 1);
@@ -1073,8 +1074,8 @@ try {
   assert.ok(await page.locator('.ap-delta--worse').count() > 0, 'Worse metrics show red deltas');
   assert.ok(await page.locator('.ap-cellbar__fill--baseline').count() >= 6,
     'Headline, session, and tool share cells render parallel baseline bars');
-  assert.equal(await page.locator('.ap-compare-bars-stack').count(), 2,
-    'Activity split and context composition render parallel current/baseline bars');
+  assert.equal(await page.locator('.ap-compare-bars-stack').count(), 3,
+    'Activity split, cost breakdown, and context composition render parallel current/baseline bars');
   await page.getByRole('button', {name: 'Clear baseline'}).click();
   await page.locator('.ap-baseline-bar').waitFor({state: 'detached'});
   await page.locator('#agentprof-profile').click();
@@ -1171,7 +1172,8 @@ try {
   await contextCard.getByRole('img', {name: 'Aggregated estimated context composition', exact: true}).waitFor();
   assert.equal(await contextCard.locator('.ap-context-chart, .ap-context-table, select, .ap-select-trigger').count(), 0);
   const cardTitles = await page.locator('.ap-card-header h2').allTextContents();
-  assert.equal(cardTitles.indexOf('What filled the context?'), cardTitles.indexOf('Where was time spent?') + 1);
+  assert.equal(cardTitles.indexOf('Where did the money go?'), cardTitles.indexOf('Where was time spent?') + 1);
+  assert.equal(cardTitles.indexOf('What filled the context?'), cardTitles.indexOf('Where did the money go?') + 1);
   const latestContextByProfile = await page.evaluate(async () => {
     const result = await window.app.trace.engine.query(`INCLUDE PERFETTO MODULE dev.agentprof.context;
       SELECT root_capture_id, SUM(estimated_tokens) AS total FROM dev_agentprof_context_latest
