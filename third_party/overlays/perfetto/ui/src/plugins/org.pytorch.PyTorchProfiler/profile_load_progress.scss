@@ -39,11 +39,13 @@
     background: color-mix(in srgb, #4ca0dc 18%, transparent);
     border-radius: 4px;
     overflow: hidden;
+  }
 
-    &--indeterminate .pf-pytorch-loading__fill {
-      width: 35%;
-      animation: pf-pytorch-loading-slide 1.2s ease-in-out infinite;
-    }
+  &__indeterminate {
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, #4ca0dc 34%, transparent);
+    animation: pf-pytorch-loading-breathe 1.2s ease-in-out infinite;
   }
 
   &__fill {
@@ -155,12 +157,13 @@
   }
 }
 
-@keyframes pf-pytorch-loading-slide {
-  0% {
-    transform: translateX(-100%);
-  }
+@keyframes pf-pytorch-loading-breathe {
+  0%,
   100% {
-    transform: translateX(300%);
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.85;
   }
 }
 
@@ -177,7 +180,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pf-pytorch-loading__bar--indeterminate .pf-pytorch-loading__fill,
+  .pf-pytorch-loading__indeterminate,
   .pf-pytorch-loading__pulse {
     animation: none;
   }
