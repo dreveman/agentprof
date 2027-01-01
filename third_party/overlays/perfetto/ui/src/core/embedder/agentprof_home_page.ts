@@ -432,7 +432,9 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
                 command(isAntigravity ? 'agy' : isMuse ? 'muse' : 'codex'),
                 m(
                   'p.ap-home__record-note',
-                  `Type tracing stop to save, or exit ${isAntigravity ? 'Antigravity' : isMuse ? 'Muse' : 'Codex'} to finish the recording. `,
+                  isAntigravity
+                    ? 'Type tracing stop to save the recording. '
+                    : `Type tracing stop to save, or exit ${isMuse ? 'Muse' : 'Codex'} to finish the recording. `,
                   'Use tracing status to see its path. The agent can also use tracing_start and tracing_stop tools. ',
                   m(
                     'a',
