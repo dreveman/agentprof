@@ -683,9 +683,6 @@ export class ContextView implements m.ClassComponent<Attrs> {
                     fill: CACHE_COLORS.modelChange,
                   }),
                 ],
-                lost > 0 && m('circle.ap-context-cache__loss-dot', {
-                  cx, cy: Math.max(plotTop - 4, barTop - 5), r: 3.5, fill: lostColor,
-                }),
                 isSelectedBar && m('rect.ap-context-cache__bar-active', {
                   x: barX - 1.5, y: Math.min(barTop, plotBottom - 2) - 1.5,
                   width: barWidth + 3, height: Math.max(2, plotBottom - barTop) + 3,

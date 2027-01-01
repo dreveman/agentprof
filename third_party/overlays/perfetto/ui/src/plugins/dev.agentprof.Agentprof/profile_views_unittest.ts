@@ -247,7 +247,8 @@ test('context cache strip renders lost causes, model_change markers, comparison 
   });
   expect(card.root.querySelectorAll('.ap-context-cache__bar').length).toBe(4);
   expect(card.root.querySelectorAll('.ap-context-cache__marker--model-change').length).toBe(1);
-  expect(card.root.querySelectorAll('.ap-context-cache__loss-dot').length).toBe(2);
+  expect(card.root.querySelectorAll('.ap-context-cache__bar[data-cause="unexplained"]').length).toBe(1);
+  expect(card.root.querySelectorAll('.ap-context-cache__bar[data-cause="compaction"]').length).toBe(1);
   expect(card.root.querySelector('.ap-context-cache__compare')?.textContent).toContain('Lost reusable tokens');
   expect(card.root.querySelector('.ap-context-cache__compare')?.textContent).toContain('14,000');
   expect(card.root.querySelector('.ap-context-cache__compare')?.textContent).toContain('Cached share');
