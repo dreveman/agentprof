@@ -287,8 +287,21 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
     const isPi = this.agent === 'pi';
     const isCodex = this.agent === 'codex';
     const isMuse = this.agent === 'muse';
-    const recorder = isMuse ? 'muse' : isCodex ? 'codex' : 'claude';
-    const agentName = isMuse ? 'Muse Code' : isCodex ? 'Codex' : 'Claude Code';
+    const isAntigravity = this.agent === 'antigravity';
+    const recorder = isAntigravity
+      ? 'agy'
+      : isMuse
+        ? 'muse'
+        : isCodex
+          ? 'codex'
+          : 'claude';
+    const agentName = isAntigravity
+      ? 'Antigravity'
+      : isMuse
+        ? 'Muse Code'
+        : isCodex
+          ? 'Codex'
+          : 'Claude Code';
     const command = (text: string) =>
       m(
         '.ap-home__command',
@@ -312,7 +325,7 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
       m(
         '.ap-home__agents',
         {role: 'group', 'aria-label': 'Recording agent'},
-        (['pi', 'claude', 'codex', 'muse'] as const).map((agent) =>
+        (['pi', 'claude', 'codex', 'muse', 'antigravity'] as const).map((agent) =>
           // Button takes only font icons, so give its markup the logo.
           m(
             'button.pf-button.pf-button--minimal',
@@ -334,44 +347,55 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
         'Install agent tracing',
         isPi
           ? 'Install the tracing extension and the analysis skill for your Pi account:'
-          : isMuse
-            ? 'Install the Muse Code plugin. Requires Muse Code 1.4.1 or later with plugins enabled, and Node.js 16.20.2 or later.'
-            : isCodex
-              ? 'Install the native Codex plugin. Requires Codex CLI 0.160.0 or later, and Node.js 16.20.2 or later.'
-              : 'Install the Claude Code plugin. Requires Claude Code 2.1.289 or later with mods enabled, and Node.js 16.20.2 or later.',
+          : isAntigravity
+            ? 'Install the native Antigravity plugin. Requires Google Antigravity with plugins enabled, and Node.js 16.20.2 or later.'
+            : isMuse
+              ? 'Install the Muse Code plugin. Requires Muse Code 1.4.1 or later with plugins enabled, and Node.js 16.20.2 or later.'
+              : isCodex
+                ? 'Install the native Codex plugin. Requires Codex CLI 0.160.0 or later, and Node.js 16.20.2 or later.'
+                : 'Install the Claude Code plugin. Requires Claude Code 2.1.289 or later with mods enabled, and Node.js 16.20.2 or later.',
         isPi
           ? command('pi install git:github.com/dreveman/agentprof@ai-agents')
-          : !isCodex && !isMuse
+          : isAntigravity
             ? m(
                 '.ap-home__commands',
-                command('claude plugin marketplace add dreveman/agentprof'),
-                command('claude plugin install agentprof@agentprof'),
+                command(
+                  'agy plugin install https://github.com/dreveman/agentprof/tree/main/packages/agy-tracing',
+                ),
               )
-            : isCodex
+            : !isCodex && !isMuse
               ? m(
                   '.ap-home__commands',
-                  command('codex plugin marketplace add dreveman/agentprof'),
-                  command('codex plugin add agentprof@agentprof'),
+                  command('claude plugin marketplace add dreveman/agentprof'),
+                  command('claude plugin install agentprof@agentprof'),
                 )
-              : m(
-                  '.ap-home__commands',
-                  command(
-                    'muse plugins marketplace add agentprof dreveman/agentprof',
+              : isCodex
+                ? m(
+                    '.ap-home__commands',
+                    command('codex plugin marketplace add dreveman/agentprof'),
+                    command('codex plugin add agentprof@agentprof'),
+                  )
+                : m(
+                    '.ap-home__commands',
+                    command(
+                      'muse plugins marketplace add agentprof dreveman/agentprof',
+                    ),
+                    command('muse plugins install agentprof@agentprof'),
+                    command('muse plugins approve agentprof'),
                   ),
-                  command('muse plugins install agentprof@agentprof'),
-                  command('muse plugins approve agentprof'),
-                ),
       ),
       step(
         '2',
         'Record your agent',
         isPi
           ? 'Start Pi with tracing enabled and run your task as usual.'
-          : isMuse
-            ? 'Start Muse normally, type tracing start, then run your task.'
-            : isCodex
-              ? 'Start Codex normally. Review the plugin hooks in /hooks, then type tracing start.'
-              : 'Start Claude normally. Use the recording button or /tracing start, then run your task.',
+          : isAntigravity
+            ? 'Start Antigravity normally, type tracing start, then run your task.'
+            : isMuse
+              ? 'Start Muse normally, type tracing start, then run your task.'
+              : isCodex
+                ? 'Start Codex normally. Review the plugin hooks in /hooks, then type tracing start.'
+                : 'Start Claude normally. Use the recording button or /tracing start, then run your task.',
         isPi
           ? [
               command('pi --tracing'),
@@ -382,7 +406,7 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
                 ' in Pi to manually start or stop recording.',
               ),
             ]
-          : !isCodex && !isMuse
+          : !isCodex && !isMuse && !isAntigravity
             ? [
                 command('claude'),
                 m(
@@ -405,10 +429,10 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
                 ),
               ]
             : [
-                command(isMuse ? 'muse' : 'codex'),
+                command(isAntigravity ? 'agy' : isMuse ? 'muse' : 'codex'),
                 m(
                   'p.ap-home__record-note',
-                  `Type tracing stop to save, or exit ${isMuse ? 'Muse' : 'Codex'} to finish the recording. `,
+                  `Type tracing stop to save, or exit ${isAntigravity ? 'Antigravity' : isMuse ? 'Muse' : 'Codex'} to finish the recording. `,
                   'Use tracing status to see its path. The agent can also use tracing_start and tracing_stop tools. ',
                   m(
                     'a',

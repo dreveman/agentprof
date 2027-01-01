@@ -198,7 +198,7 @@ try {
   });
   await page.screenshot({path: 'artifacts/screenshots/agentprof-home-narrow.png'});
   const recordingAgent = page.getByRole('group', {name: 'Recording agent'});
-  assert.deepEqual(await recordingAgent.getByRole('button').allTextContents(), ['Pi', 'Claude Code', 'Codex', 'Muse Code']);
+  assert.deepEqual(await recordingAgent.getByRole('button').allTextContents(), ['Pi', 'Claude Code', 'Codex', 'Muse Code', 'Antigravity']);
   assert.equal(await recordingAgent.getByRole('button', {name: 'Pi', exact: true}).getAttribute('aria-pressed'), 'true');
   await page.getByText('pi --tracing', {exact: true}).waitFor();
   assert.deepEqual(await page.locator('.ap-home__example-title').allTextContents(),
@@ -242,6 +242,10 @@ try {
   await recordingAgent.getByRole('button', {name: 'Muse Code', exact: true}).click();
   await page.getByText('muse plugins install agentprof@agentprof', {exact: true}).waitFor();
   assert.equal(await recordStep.locator('code').first().innerText(), 'muse');
+  await recordingAgent.getByRole('button', {name: 'Antigravity', exact: true}).click();
+  await page.getByText('agy plugin install https://github.com/dreveman/agentprof/tree/main/packages/agy-tracing', {exact: true}).waitFor();
+  assert.match(await recordStep.getByRole('link', {name: 'Antigravity recording guide'}).getAttribute('href'), /packages\/agy-tracing\/README\.md$/);
+  assert.equal(await recordStep.locator('code').first().innerText(), 'agy');
   await page.setViewportSize({width: 390, height: 1000});
   assert.equal(await page.locator('.ap-home').evaluate(el => el.scrollWidth > el.clientWidth), false);
   await recordingAgent.getByRole('button', {name: 'Pi', exact: true}).click();

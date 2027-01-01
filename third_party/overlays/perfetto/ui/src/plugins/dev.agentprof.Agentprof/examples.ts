@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {TRACE_PAGES} from '../../core/embedder/agentprof_ui_state';
 
-export type RecordingAgent = 'pi' | 'claude' | 'codex' | 'muse';
+export type RecordingAgent = 'pi' | 'claude' | 'codex' | 'muse' | 'antigravity';
 
 export interface Example {
   readonly routeId: string;
@@ -93,7 +93,9 @@ export const EXAMPLES = {
 } as const satisfies Record<string, Example>;
 
 export function examplesForAgent(agent: RecordingAgent): readonly Example[] {
-  return agent === 'pi' ? [EXAMPLES.endToEnd, EXAMPLES.comparison] : [EXAMPLES[agent]];
+  return agent === 'pi' || agent === 'antigravity'
+    ? [EXAMPLES.endToEnd, EXAMPLES.comparison]
+    : [EXAMPLES[agent]];
 }
 
 /** The page an example opens on. */
