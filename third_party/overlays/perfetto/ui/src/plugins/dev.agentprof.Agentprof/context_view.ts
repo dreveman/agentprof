@@ -686,9 +686,6 @@ export class ContextView implements m.ClassComponent<Attrs> {
                 lost > 0 && m('circle.ap-context-cache__loss-dot', {
                   cx, cy: Math.max(plotTop - 4, barTop - 5), r: 3.5, fill: lostColor,
                 }),
-                lost > 0 && slotWidth >= 72 && cause && m('text.ap-context-cache__cause-tag', {
-                  x: cx, y: Math.max(plotTop - 9, barTop - 10), 'text-anchor': 'middle', fill: lostColor,
-                }, causeLabel(cause)),
                 isSelectedBar && m('rect.ap-context-cache__bar-active', {
                   x: barX - 1.5, y: Math.min(barTop, plotBottom - 2) - 1.5,
                   width: barWidth + 3, height: Math.max(2, plotBottom - barTop) + 3,
