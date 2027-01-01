@@ -1,0 +1,21 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agentprof",
+  "displayName": "Agent Profiler",
+  "version": "0.2.0",
+  "description": "Record Google Antigravity sessions, subagents, tools, context, and companion Linux system traces as Perfetto .pftrace files.",
+  "author": {
+    "name": "Agent Profiler"
+  },
+  "homepage": "https://agentprof.dev",
+  "repository": "https://github.com/dreveman/agentprof",
+  "license": "Apache-2.0",
+  "logo": "assets/logo.svg",
+  "keywords": ["profiler", "perfetto", "tracing", "performance", "agentprof"],
+  "category": "developer-tools",
+  "suggestedPrompts": [
+    "tracing start",
+    "tracing status",
+    "tracing stop"
+  ]
+}

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Make the content of the ai-agents branch, from which agents install the released skill.
 
-It has one plugin with the skill, for Claude Code, Codex and Muse. For Pi, which can
+It has one plugin with the skill, for Antigravity, Claude Code, Codex and Muse. For Pi, which can
 only install one branch of a repository, it is a package with the skill and the recorder.
 """
 
@@ -61,6 +61,21 @@ def build_tree(archive, version, out):
               "repository": repository, "license": "Apache-2.0"}
     write_json(out / MANIFEST, plugin)
     write_json(out / f"plugins/{PLUGIN}/.codex-plugin/plugin.json", plugin)
+    write_json(out / f"plugins/{PLUGIN}/.antigravity-plugin/plugin.json", {
+        "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+        **plugin,
+        "displayName": "Agent Profiler Skill",
+        "logo": "assets/logo.svg",
+        "keywords": ["profiler", "perfetto", "tracing", "performance", "agentprof"],
+        "category": "developer-tools",
+        "suggestedPrompts": [
+            "Analyze this .pftrace recording and summarize the main bottlenecks",
+            "Compare two Agent Profiler traces and explain the regressions",
+        ],
+    })
+    logo_dst = out / f"plugins/{PLUGIN}/assets/logo.svg"
+    logo_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "packages/agy-tracing/assets/logo.svg", logo_dst)
     # Muse can't follow the link from the main branch's marketplace, and adds this one.
     write_json(out / ".claude-plugin/marketplace.json", {
         "name": "agentprof", "owner": {"name": "Agent Profiler"},

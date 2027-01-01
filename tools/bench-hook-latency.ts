@@ -15,6 +15,7 @@ const root = mkdtempSync(join(tmpdir(), 'agentprof-hook-bench-'));
 const node = process.env.AGENTPROF_NODE ?? 'node';
 const codex = resolve('packages/codex-tracing/runtime/codex-tracing.mjs');
 const muse = resolve('packages/muse-tracing/runtime/muse-tracing.mjs');
+const agy = resolve('packages/agy-tracing/scripts/agy-tracing.mjs');
 const id = '11111111-1111-4111-8111-111111111111';
 function percentile(values: number[], p: number) {
   const sorted = [...values].sort((a, b) => a - b);
@@ -63,6 +64,24 @@ try {
   writeFileSync(path, JSON.stringify(stateRecord), {mode: 0o600});
   await measure('Muse recording PreLLMCall', [muse, 'hook'],
     JSON.stringify({hook_event_name: 'PreLLMCall', session_id: id, model: 'fixture-model'}), env);
+
+  const agyData = join(root, 'agy-data');
+  mkdirSync(agyData, {recursive: true});
+  const agyEnv = {...process.env, AGENTPROF_AGY_DATA_DIR: agyData, AGENTPROF_DRIVE_HINT: '0', AGENTPROF_SYSTEM_TRACE: '0'};
+  await run([agy, 'hook'], JSON.stringify({hookEventName: 'SessionStart', conversationId: id, rootConversationId: id, cwd: root}), agyEnv);
+  await measure('Antigravity idle PreToolUse', [agy, 'hook'],
+    JSON.stringify({hookEventName: 'PreToolUse', conversationId: id, rootConversationId: id, stepIdx: 2, toolCall: {id: 'c1', name: 'read_file'}}), agyEnv);
+  const agyPath = join(agyData, 'sessions', `${id}.json`);
+  const agyState = JSON.parse(readFileSync(agyPath, 'utf8'));
+  agyState.capture = {
+    id: randomUUID(), session: id, pid: process.pid, machineId: 0,
+    start: timestamp, end: timestamp, clocks: [{realtimeNs: timestamp, boottimeNs: timestamp}],
+  };
+  agyState.watcher = process.pid;
+  agyState.watcherStartMarker = processStartMarker(process.pid);
+  writeFileSync(agyPath, JSON.stringify(agyState), {mode: 0o600});
+  await measure('Antigravity recording PreToolUse', [agy, 'hook'],
+    JSON.stringify({hookEventName: 'PreToolUse', conversationId: id, rootConversationId: id, stepIdx: 2, toolCall: {id: 'c1', name: 'read_file'}}), agyEnv);
 } finally {
   const owner = join(root, 'codex/agentprof/receiver-owner.json');
   if (existsSync(owner)) {

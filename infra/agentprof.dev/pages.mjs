@@ -131,6 +131,23 @@ export const BUNDLED_EXAMPLES = [
     uiUrl: `${UI_URL}/#!/agentprof?agentprof_example=muse`,
     sourcePath: 'examples/muse-coding/README.md',
   },
+  {
+    id: 'antigravity',
+    route: '/agentprof',
+    featured: false,
+    category: 'Coding Harness',
+    title: 'Antigravity Coding Run + System Trace',
+    shortTitle: 'Antigravity',
+    description:
+      'Coding task recorded with the native Antigravity plugin and Google Gemini 4 Neon (Low), paired with a companion Linux CPU & perf callstack trace capturing hook-timed responses, tool calls, prompt cache reuse, and OS scheduling.',
+    metadata: 'Antigravity · Google Gemini 4 Neon · Low effort · 4 responses · CPU & perf trace',
+    highlights: ['35 CPU perf stacks', 'Hook-timed responses & tools', 'Prompt cache reuse'],
+    harnesses: ['antigravity'],
+    screenshot: '/assets/images/agent-overview.png',
+    screenshotAlt: 'Agent profiler overview for Antigravity coding run',
+    uiUrl: `${UI_URL}/#!/agentprof?agentprof_example=antigravity`,
+    sourcePath: 'examples/antigravity-coding/README.md',
+  },
 ];
 
 // Documentation sidebar & source mapping (single source of truth in docs/*.md).

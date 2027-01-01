@@ -22,7 +22,7 @@ GITHUB = "https://github.com/dreveman/agentprof"
 def readme_commands():
     section = re.search(r"^## AI analysis skills\n(.*?)^## ", (ROOT / "README.md").read_text(), re.M | re.S)[1]
     commands = {}
-    for line in re.findall(r"^(?:claude|codex|muse|pi) .*$", section, re.M):
+    for line in re.findall(r"^(?:agy|claude|codex|muse|pi) .*$", section, re.M):
         commands.setdefault(line.split()[0], []).append(line)
     return commands
 
@@ -37,7 +37,7 @@ def main():
     parser.add_argument("--require", default="", help="comma-separated agents that must be installed")
     args = parser.parse_args()
     commands = readme_commands()
-    if set(commands) != {"claude", "codex", "muse", "pi"}:
+    if set(commands) != {"agy", "claude", "codex", "muse", "pi"}:
         raise SystemExit(f"README.md has commands for {sorted(commands)} only")
     with tempfile.TemporaryDirectory(prefix="agentprof-install-") as temporary:
         repository = Path(temporary) / "repository"
@@ -72,7 +72,10 @@ def main():
             (home / ".codex").mkdir(parents=True)
             for line in lines:
                 # Not every agent follows HOME, and none may touch the user's own setup.
-                subprocess.run(shlex.split(line), cwd=home, check=True, timeout=180, env={
+                cmd = shlex.split(line)
+                if agent == "agy" and len(cmd) >= 4 and cmd[:3] == ["agy", "plugin", "install"] and cmd[3].startswith(f"{GITHUB}/tree/ai-agents/"):
+                    cmd[3] = str(args.tree / cmd[3].removeprefix(f"{GITHUB}/tree/ai-agents/"))
+                subprocess.run(cmd, cwd=home, check=True, timeout=180, env={
                     **environment, "HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude"),
                     "CODEX_HOME": str(home / ".codex"), "PI_CODING_AGENT_DIR": str(home / ".pi/agent"),
                     **{f"XDG_{kind}_HOME": str(home / f".xdg/{kind.lower()}")

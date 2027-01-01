@@ -1,0 +1,50 @@
+{
+  "agentprof": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./scripts/agy-tracing.mjs hook"
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/agy-tracing.mjs hook"
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/agy-tracing.mjs hook"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/agy-tracing.mjs hook"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/agy-tracing.mjs hook"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/agy-tracing.mjs hook"
+      }
+    ]
+  }
+}

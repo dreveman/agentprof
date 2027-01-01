@@ -8,7 +8,7 @@ import {CONTEXT_CATEGORIES} from '../packages/pi-tracing/extensions/pi-tracing/c
 
 const binary = process.env.PERFETTO_TRACE_PROCESSOR ?? resolve('third_party/src/perfetto/tools/trace_processor');
 const categoryTracks = `name GLOB 'Context: *' OR name IN (${Object.values(CONTEXT_CATEGORIES).map(name => `'${name}'`).join(',')})`;
-for (const directory of ['pi-opus-5', 'pi-codemode', 'harness-comparison', 'claude-coding', 'codex-coding', 'muse-coding']) {
+for (const directory of ['pi-opus-5', 'pi-codemode', 'harness-comparison', 'claude-coding', 'codex-coding', 'muse-coding', 'antigravity-coding']) {
   const source = `examples/${directory}`;
   const manifest = JSON.parse(readFileSync(`${source}/recording.json`, 'utf8'));
   const files: string[] = manifest.bundledFile ? [manifest.bundledFile]

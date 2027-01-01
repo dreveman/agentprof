@@ -23,7 +23,7 @@ Hand a recording directly to your coding agent:
 ## From a user prompt to events inside a GPU kernel
 
 Agent Profiler brings coding-agent harnesses (**Pi**, **Claude Code**, **Codex**,
-and **Muse Code**), companion Linux system traces (`tracebox`), and GPU
+**Muse Code**, and **Google Antigravity**), companion Linux system traces (`tracebox`), and GPU
 inference serving (**SGLang** / **PyTorch Profiler**) together on one Perfetto
 timeline.
 
@@ -70,6 +70,12 @@ muse plugins marketplace add agentprof-skill 'dreveman/agentprof#ai-agents'
 muse plugins install agentprof-skill@agentprof-skill
 ```
 
+**Google Antigravity**
+
+```sh
+agy plugin install https://github.com/dreveman/agentprof/tree/ai-agents/plugins/agentprof-skill
+```
+
 **Pi** (includes the recorder and skill together)
 
 ```sh
@@ -86,6 +92,7 @@ For other agents or offline installs, download `agentprof-ai-skill.zip` from
 - **Claude Code:** `claude plugin marketplace add dreveman/agentprof && claude plugin install agentprof@agentprof` ([guide](packages/claude-tracing/README.md))
 - **Codex:** `codex plugin marketplace add dreveman/agentprof && codex plugin add agentprof@agentprof` ([guide](packages/codex-tracing/README.md))
 - **Muse Code:** `muse plugins marketplace add agentprof dreveman/agentprof && muse plugins install agentprof@agentprof && muse plugins approve agentprof` ([guide](packages/muse-tracing/README.md))
+- **Google Antigravity:** `agy plugin install https://github.com/dreveman/agentprof/tree/main/packages/agy-tracing` ([guide](packages/agy-tracing/README.md))
 
 Open `.pftrace` recordings locally in [ui.agentprof.dev](https://ui.agentprof.dev/)
 (runs 100% in your browser via WebAssembly—no upload required). See

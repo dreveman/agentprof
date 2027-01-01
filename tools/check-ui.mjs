@@ -198,7 +198,7 @@ try {
   });
   await page.screenshot({path: 'artifacts/screenshots/agentprof-home-narrow.png'});
   const recordingAgent = page.getByRole('group', {name: 'Recording agent'});
-  assert.deepEqual(await recordingAgent.getByRole('button').allTextContents(), ['Pi', 'Claude Code', 'Codex', 'Muse Code']);
+  assert.deepEqual(await recordingAgent.getByRole('button').allTextContents(), ['Pi', 'Claude Code', 'Codex', 'Muse Code', 'Antigravity']);
   assert.equal(await recordingAgent.getByRole('button', {name: 'Pi', exact: true}).getAttribute('aria-pressed'), 'true');
   await page.getByText('pi --tracing', {exact: true}).waitFor();
   assert.deepEqual(await page.locator('.ap-home__example-title').allTextContents(),
@@ -206,7 +206,7 @@ try {
   // Tabs carry their harness logo; examples show who was recorded and the GPU vendor.
   const logos = scope => scope.locator('[data-harness], [data-vendor]').evaluateAll(icons => icons
     .map(icon => icon.querySelector('svg') && (icon.dataset.harness ?? icon.dataset.vendor)));
-  assert.deepEqual(await logos(recordingAgent), ['pi', 'claude', 'codex', 'muse']);
+  assert.deepEqual(await logos(recordingAgent), ['pi', 'claude', 'codex', 'muse', 'antigravity']);
   assert.deepEqual(await logos(page.locator('.ap-home__example').nth(0)), ['pi', 'nvidia']);
   assert.deepEqual(await logos(page.locator('.ap-home__example').nth(1)), ['pi', 'claude']);
   await recordingAgent.getByRole('button', {name: 'Claude Code', exact: true}).click();
@@ -242,6 +242,12 @@ try {
   await recordingAgent.getByRole('button', {name: 'Muse Code', exact: true}).click();
   await page.getByText('muse plugins install agentprof@agentprof', {exact: true}).waitFor();
   assert.equal(await recordStep.locator('code').first().innerText(), 'muse');
+  await recordingAgent.getByRole('button', {name: 'Antigravity', exact: true}).click();
+  await page.getByText('agy plugin install https://github.com/dreveman/agentprof/tree/main/packages/agy-tracing', {exact: true}).waitFor();
+  assert.match(await recordStep.getByRole('link', {name: 'Antigravity recording guide'}).getAttribute('href'), /packages\/agy-tracing\/README\.md$/);
+  assert.equal(await recordStep.locator('code').first().innerText(), 'agy');
+  assert.deepEqual(await page.locator('.ap-home__example-title').allTextContents(), ['Open Antigravity example']);
+  assert.deepEqual(await logos(page.locator('.ap-home__example')), ['antigravity']);
   await page.setViewportSize({width: 390, height: 1000});
   assert.equal(await page.locator('.ap-home').evaluate(el => el.scrollWidth > el.clientWidth), false);
   await recordingAgent.getByRole('button', {name: 'Pi', exact: true}).click();
@@ -251,6 +257,7 @@ try {
     ['Claude Code', 'claude', 'claude-code-coding', 'claude-code', 'claude-haiku-5-5'],
     ['Codex', 'codex', 'codex-coding', 'codex', 'gpt-6.1-sol'],
     ['Muse Code', 'muse', 'muse-code-coding', 'muse', 'muse-ember-1.1'],
+    ['Antigravity', 'antigravity', 'antigravity-coding', 'antigravity', 'gemini-4-neon-low'],
   ]) {
     await recordingAgent.getByRole('button', {name: agent, exact: true}).click();
     await page.locator('.ap-home__example').filter({has: page.getByText(`Open ${agent} example`, {exact: true})}).click();
@@ -1368,7 +1375,7 @@ try {
   await iosPage.goto('http://127.0.0.1:10000/?testing=1');
   await iosPage.getByRole('heading', {name: 'Open agent recordings', exact: true}).waitFor();
   assert.equal(await iosPage.locator('.ap-home__shortcuts').count(), 0, 'Touch/iOS hides desktop shortcuts');
-  assert.equal(await iosPage.locator('.ap-home__example').count(), 7, 'iOS home lists all bundled examples directly');
+  assert.equal(await iosPage.locator('.ap-home__example').count(), 8, 'iOS home lists all bundled examples directly');
   assert.equal(await iosPage.locator('.ap-home__example-title').first().textContent(), 'Open end-to-end inference example');
   assert.equal(await iosPage.locator('details.ap-home__cli-details').evaluate(el => el.open), false);
   await iosPage.locator('.ap-home__recent-open').first().click();

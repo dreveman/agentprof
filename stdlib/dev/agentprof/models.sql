@@ -88,7 +88,7 @@ SELECT
   CASE
     WHEN u.recorded_prompt_tokens IS NOT NULL THEN u.recorded_prompt_tokens
     WHEN u.input_tokens IS NULL THEN NULL
-    WHEN u.harness IN ('pi', 'claude', 'claude-code') THEN u.input_tokens
+    WHEN u.harness IN ('pi', 'claude', 'claude-code', 'antigravity', 'agy') THEN u.input_tokens
     + COALESCE(u.cache_read_tokens, 0)
     + COALESCE(u.cache_write_tokens, 0)
     WHEN u.harness IN ('codex', 'codex-cli', 'muse', 'muse-code') THEN u.input_tokens
@@ -100,7 +100,7 @@ SELECT
   CASE
     WHEN u.recorded_prompt_tokens IS NOT NULL THEN 'recorded'
     WHEN u.input_tokens IS NULL THEN NULL
-    WHEN u.harness IN ('pi', 'claude', 'claude-code') THEN 'harness_exclusive'
+    WHEN u.harness IN ('pi', 'claude', 'claude-code', 'antigravity', 'agy') THEN 'harness_exclusive'
     WHEN u.harness IN ('codex', 'codex-cli', 'muse', 'muse-code') THEN 'harness_inclusive'
     WHEN u.cache_read_tokens IS NOT NULL
     AND u.cache_read_tokens > u.input_tokens THEN 'inferred_exclusive'

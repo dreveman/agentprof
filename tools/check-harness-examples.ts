@@ -41,7 +41,7 @@ try {
       ) FROM dev_agentprof_system_profile_summary LIMIT 1)
     ) AS result;`);
 
-  for (const name of ['claude', 'codex']) {
+  for (const name of ['claude', 'codex', 'antigravity']) {
     const source = resolve(`examples/${name}-coding`);
     const manifest = JSON.parse(await readFile(resolve(source, 'recording.json'), 'utf8'));
     const bytes = await readFile(resolve(source, manifest.bundledFile));
@@ -77,10 +77,11 @@ try {
     assert.equal(data.prompt.trim(), prompt.trim());
     assert.equal(data.errors, 0);
     assert.equal(data.local_paths, 0);
-    assert.equal(data.counter_tracks, 4);
+    assert.equal(data.counter_tracks, manifest.recording.contextWindowTokens === null ? 3 : 4);
     assert.equal(data.nonzero_ends, 0);
     assert.equal(data.missing_arguments, 0);
-    assert.ok(data.categories.every((category: string) => category.startsWith(`${name}.`)));
+    assert.ok(data.categories.every((category: string) =>
+      name === 'antigravity' ? category.startsWith('agentprof.') : category.startsWith(`${name}.`)));
     if (manifest.systemTraceSha256) {
       assert.deepEqual(data.system, {
         has_system_data: 1,

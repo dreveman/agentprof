@@ -492,6 +492,7 @@ class SkillsSqlTest(unittest.TestCase):
             ("examples/pi-opus-5/workflow-parent.pftrace", 44796, 7, 33688, "recorded"),
             ("examples/codex-coding/coding.pftrace", 45512, 3, 38592, "recorded"),
             ("examples/muse-coding/coding.pftrace", 196973, 5, 154960, "harness_inclusive"),
+            ("examples/antigravity-coding/coding.pftrace", 62170, 4, 40868, "recorded"),
         ]
         for trace_rel, expected_prompt, expected_samples, expected_cache, expected_basis in cases:
             with self.subTest(trace=trace_rel):
@@ -601,7 +602,7 @@ class SkillsSqlTest(unittest.TestCase):
         self.assertIn("SGLANG_OK", out, out)
 
     def test_prompt_and_tool_payloads_are_not_materialized_on_base_tables(self):
-        for directory in ("pi-opus-5", "claude-coding", "muse-coding"):
+        for directory in ("pi-opus-5", "claude-coding", "muse-coding", "antigravity-coding"):
             source = ROOT / "examples" / directory
             manifest = json.loads((source / "recording.json").read_text())
             name = manifest["bundledFiles"][0] if directory == "pi-opus-5" else manifest["bundledFile"]
@@ -675,6 +676,9 @@ class SqlViewSemanticsTest(unittest.TestCase):
             # Capture 5: codex -> harness_inclusive.
             6: {"debug.model": "m5", "debug.provider": "openai", "debug.input_tokens": 13399,
                 "debug.cache_read_tokens": 12699, "debug.cache_write_tokens": 697},
+            # Capture 6: antigravity -> harness_exclusive.
+            7: {"debug.model": "gemini-helium-low", "debug.provider": "google", "debug.input_tokens": 2380,
+                "debug.cache_read_tokens": 9421},
         }
         with sqlite3.connect(":memory:") as db:
             db.create_function("EXTRACT_ARG", 2, lambda arg_set_id, key: arg_sets.get(arg_set_id, {}).get(key))
@@ -682,7 +686,7 @@ class SqlViewSemanticsTest(unittest.TestCase):
               CREATE TABLE dev_agentprof_configuration(capture_id INTEGER, harness TEXT);
               INSERT INTO dev_agentprof_configuration VALUES
                 (1, 'custom'), (2, 'custom'), (3, 'pi'), (3, 'codex'),
-                (4, 'claude-code'), (4, 'Not recorded'), (5, 'codex');
+                (4, 'claude-code'), (4, 'Not recorded'), (5, 'codex'), (6, 'antigravity');
               CREATE TABLE dev_agentprof_slices(id INTEGER, track_id INTEGER, capture_id INTEGER,
                 session TEXT, ts INTEGER, dur INTEGER, name TEXT, kind TEXT, incomplete INTEGER, arg_set_id INTEGER);
               INSERT INTO dev_agentprof_slices VALUES
@@ -691,7 +695,8 @@ class SqlViewSemanticsTest(unittest.TestCase):
                 (3, 2, 2, 's2', 400, 200, 'response', 'assistant-message', 0, 3),
                 (4, 3, 3, 's3', 100, 200, 'response', 'assistant-message', 0, 4),
                 (5, 4, 4, 's4', 100, 200, 'response', 'assistant-message', 0, 5),
-                (6, 5, 5, 's5', 100, 200, 'response', 'assistant-message', 0, 6);
+                (6, 5, 5, 's5', 100, 200, 'response', 'assistant-message', 0, 6),
+                (7, 6, 6, 's6', 100, 200, 'response', 'assistant-message', 0, 7);
             """ + body)
             db.row_factory = sqlite3.Row
             by_id = {row["id"]: dict(row) for row in db.execute("SELECT * FROM dev_agentprof_responses")}
@@ -702,6 +707,7 @@ class SqlViewSemanticsTest(unittest.TestCase):
             self.assertEqual((None, None), (by_id[4]["prompt_tokens"], by_id[4]["prompt_tokens_basis"]))
             self.assertEqual((16374, "harness_exclusive"), (by_id[5]["prompt_tokens"], by_id[5]["prompt_tokens_basis"]))
             self.assertEqual((13399, "harness_inclusive"), (by_id[6]["prompt_tokens"], by_id[6]["prompt_tokens_basis"]))
+            self.assertEqual((11801, "harness_exclusive"), (by_id[7]["prompt_tokens"], by_id[7]["prompt_tokens_basis"]))
             m2 = dict(db.execute("SELECT * FROM dev_agentprof_models WHERE model = 'm2'").fetchone())
             self.assertEqual((960, 1, 2), (m2["prompt_tokens"], m2["prompt_samples"], m2["responses"]))
 

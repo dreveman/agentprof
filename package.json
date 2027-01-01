@@ -12,11 +12,11 @@
     "packages/pi-tracing"
   ],
   "scripts": {
-    "check": "node tools/check-licenses.mjs && bun tools/generate-icon.ts --check && npm run check --workspace pi-tracing && tsc -p examples/pi-opus-5/tsconfig.json && tsc -p packages/claude-tracing/tsconfig.json && tsc -p packages/codex-tracing/tsconfig.json && tsc -p packages/agent-ui/tsconfig.json && bun tools/build-claude-direct.ts --check && bun tools/build-codex-plugin.ts --check && tsc -p packages/muse-tracing/tsconfig.json && bun tools/build-muse-plugin.ts --check && node tools/check-muse-marketplace.mjs",
-    "test": "npm run test --workspace pi-tracing && bun test packages/agent-tracing/*.test.ts packages/agent-ui/*.test.ts && AGENTPROF_SYSTEM_TRACE=0 bun test packages/claude-tracing packages/codex-tracing packages/muse-tracing tools/check-example-privacy.test.ts tools/model-call-description.test.ts tools/custom-tabs.test.ts tools/tar.test.ts tools/overview-loader.test.ts tools/overview-baseline.test.ts tools/navigation.test.ts tools/ios-host.test.ts tools/queries-capture.test.ts tools/turns.test.ts tools/ui-sql.test.ts tools/report-codec.test.ts tools/bench-sql.test.ts tools/workflows.test.ts tools/evals.test.ts tools/example-states.test.ts && npm run test:skills && python3 -m unittest discover -s ios/scripts -p 'test_*.py'",
+    "check": "node tools/check-licenses.mjs && bun tools/generate-icon.ts --check && npm run check --workspace pi-tracing && tsc -p examples/pi-opus-5/tsconfig.json && tsc -p packages/claude-tracing/tsconfig.json && tsc -p packages/codex-tracing/tsconfig.json && tsc -p packages/agent-ui/tsconfig.json && bun tools/build-claude-direct.ts --check && bun tools/build-codex-plugin.ts --check && tsc -p packages/muse-tracing/tsconfig.json && bun tools/build-muse-plugin.ts --check && node tools/check-muse-marketplace.mjs && tsc -p packages/agy-tracing/tsconfig.json && bun tools/build-agy-plugin.ts --check && node tools/check-agy-plugin.mjs",
+    "test": "npm run test --workspace pi-tracing && bun test packages/agent-tracing/*.test.ts packages/agent-ui/*.test.ts && AGENTPROF_SYSTEM_TRACE=0 bun test packages/claude-tracing packages/codex-tracing packages/muse-tracing packages/agy-tracing tools/check-example-privacy.test.ts tools/model-call-description.test.ts tools/custom-tabs.test.ts tools/tar.test.ts tools/overview-loader.test.ts tools/overview-baseline.test.ts tools/navigation.test.ts tools/ios-host.test.ts tools/queries-capture.test.ts tools/turns.test.ts tools/ui-sql.test.ts tools/report-codec.test.ts tools/bench-sql.test.ts tools/workflows.test.ts tools/evals.test.ts tools/example-states.test.ts && npm run test:skills && python3 -m unittest discover -s ios/scripts -p 'test_*.py'",
     "test:skills": "python3 tools/test_skills_overlay.py && python3 tools/test_skills_sql.py && python3 -m unittest discover -s tools/release -p 'test_*.py'",
     "build:ai-skill": "python3 tools/release/build-ai-skill.py",
-    "test:node-runtime": "AGENTPROF_SYSTEM_TRACE=0 bun test packages/pi-tracing/extensions/pi-tracing/node-runtime.test.ts packages/claude-tracing/direct.test.ts packages/claude-tracing/legacy.test.ts packages/codex-tracing/plugin.test.ts packages/codex-tracing/plugin-hook.test.ts packages/muse-tracing/record.test.ts",
+    "test:node-runtime": "AGENTPROF_SYSTEM_TRACE=0 bun test packages/pi-tracing/extensions/pi-tracing/node-runtime.test.ts packages/claude-tracing/direct.test.ts packages/claude-tracing/legacy.test.ts packages/codex-tracing/plugin.test.ts packages/codex-tracing/plugin-hook.test.ts packages/muse-tracing/record.test.ts packages/agy-tracing/record.test.ts",
     "trace:example": "bun tools/bundle-example.ts",
     "check:example": "AGENTPROF_SYSTEM_TRACE=0 npm run trace:fixture && AGENTPROF_SYSTEM_TRACE=0 bun tools/check-example.ts && npm run trace:example && bun tools/check-recorded-example.ts && bun tools/check-codemode-example.ts && bun tools/check-comparison-example.ts && bun tools/check-harness-examples.ts && bun tools/check-muse-example.ts && bun tools/check-example-context.ts && bun tools/check-example-privacy.ts",
     "bench:sql": "bun tools/bench-sql.ts",
@@ -33,6 +33,8 @@
     "check:codex-plugin": "node tools/check-codex-plugin.mjs",
     "build:muse": "bun tools/build-muse-plugin.ts",
     "check:muse-plugin": "node tools/check-muse-plugin.mjs",
+    "build:agy": "bun tools/build-agy-plugin.ts",
+    "check:agy-plugin": "node tools/check-agy-plugin.mjs",
     "site:build": "node infra/agentprof.dev/build.mjs",
     "site:serve": "node infra/agentprof.dev/build.mjs --serve",
     "check:site": "node tools/check-site.mjs"
@@ -41,6 +43,7 @@
     "bun": "1.4.2"
   },
   "bin": {
+    "agentprof-agy": "packages/agy-tracing/scripts/agy-tracing.mjs",
     "agentprof-codex": "packages/codex-tracing/runtime/codex-tracing.mjs",
     "agentprof-muse": "packages/muse-tracing/runtime/muse-tracing.mjs"
   }

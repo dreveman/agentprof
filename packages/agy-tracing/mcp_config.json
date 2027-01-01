@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "agentprof": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/scripts/agy-tracing.mjs", "mcp"]
+    }
+  }
+}
