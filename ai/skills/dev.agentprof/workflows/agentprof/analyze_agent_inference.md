@@ -123,8 +123,9 @@ LIMIT 50;
 
 ## 4. Check replayed graphs
 
-A step that replays a CUDA graph launches many kernels at once, so most of them have
-no stage of their own:
+A step that replays a CUDA graph launches many kernels at once. They have the stage
+that their graph node had when the graph was captured, if the recording has the IDs of
+the nodes. Otherwise their `gap` is `unresolved_graph_node`:
 
 ```sql
 INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
@@ -134,9 +135,9 @@ SELECT * FROM dev_agentprof_replay_nodes ORDER BY step_id, graph_key, node_type,
 
 No rows means that no step replayed a graph. `dev_agentprof_replay_nodes` counts what
 the graphs are **defined** to contain. These are not kernels that ran and have no
-durations: do not match them to GPU slices by index, order or kernel name. To get
-the GPU time of each stage, record the server without graphs, and say that this
-changes its speed.
+durations: do not match them to GPU slices by index, order or kernel name. Without
+node IDs, record again with an SGLang that saves them, or without graphs, and say
+that this changes the server's speed.
 
 ## 5. Continue on the GPU
 

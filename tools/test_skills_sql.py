@@ -163,6 +163,37 @@ class SkillsSqlTest(unittest.TestCase):
         """, ROOT / 'examples/sglang/TP-0.pftrace')
         self.assertIn('STAGES_OK', out, out)
 
+    def test_replayed_kernels_have_the_stage_of_their_graph_node(self):
+        out = self.query("""
+          -- Add the node IDs that the recording's SGLang didn't save yet, and a
+          -- segment that wasn't replayed.
+          CREATE TEMP TABLE metadata AS
+          WITH nodes AS (
+            SELECT g.key, n.value AS node, json_extract(n.value, '$.idx') AS idx
+            FROM metadata m, json_each(m.str_value) g, json_each(g.value) n
+            WHERE m.name = 'trace_attribute.sglang_graph_map'
+          ), labeled AS (
+            SELECT key, json_set(node, '$.node', idx) AS node FROM nodes
+            UNION ALL
+            SELECT key, json_set(node, '$.node', idx, '$.seg', 1, '$.stage', 'wrong') FROM nodes
+          ), graphs AS (
+            SELECT key, json_group_array(json(node)) AS nodes FROM labeled GROUP BY key
+          )
+          SELECT trace_id, machine_id, name,
+            CASE WHEN name = 'trace_attribute.sglang_graph_map'
+              THEN (SELECT json_group_object(key, json(nodes)) FROM graphs)
+              ELSE str_value END AS str_value
+          FROM metadata;
+          INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+          SELECT CASE WHEN count(*) = 3192 AND count(DISTINCT kernel_id) = 3192
+            AND sum(stage = 'attention') = 4 * 288 AND sum(stage = 'dense_ffn') = 4 * 96
+            AND sum(stage = 'lm_head') = 4 * 3
+            AND sum(attribution_gap = 'unresolved_graph_node') = 0
+            AND sum(attribution_gap = 'missing_stage_scope') = 52 + 4 * (397 + 1)
+            THEN 'STAGES_OK' ELSE 'FAILED' END FROM dev_agentprof_stage_kernels;
+        """, ROOT / 'examples/sglang/TP-0.pftrace')
+        self.assertIn('STAGES_OK', out, out)
+
     def test_eager_stage_cpu_self_and_shared_gpu_work(self):
         fixture = ROOT / 'artifacts/examples/sglang-eager-synthetic.pftrace'
         if not fixture.exists():

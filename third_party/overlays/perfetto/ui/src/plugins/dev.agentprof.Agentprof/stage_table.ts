@@ -211,6 +211,7 @@ const gaps = new Map([
   ['missing_stage_scope', 'No enclosing stage or operation'],
   ['missing_stage_label', 'Missing stage label'],
   ['unresolved_graph_node', 'Unresolved graph node mapping'],
+  ['graph_launch', 'Launch of a whole graph'],
   ['unverified_correlation', 'Unverified launch correlation'],
   ['unverified_process', 'Unverified GPU process'],
 ]);
@@ -379,6 +380,7 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
     const groups = group(rows, 'graph_key');
     const measured = groups.get('') ?? [];
     const replay = sum(measured.filter(r => Number(r.replay) === 1), 'kernels');
+    const unresolved = sum(measured.filter(r => r.gap === 'unresolved_graph_node'), 'kernels') ?? 0n;
     const total = sum(measured, 'gpu_ns') ?? 0n;
     const attributed = sum(measured.filter(r => r.stage !== 'Unattributed'), 'gpu_ns') ?? 0n;
     const coverage = total > 0n ? 100 * Number(attributed) / Number(total) : 0;
@@ -391,7 +393,7 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
           total > 0n && `Stage labels cover ${coverageLabel}% of summed GPU work. `,
           'GPU durations may overlap. CPU annotations count nested work once.'),
         replay !== undefined && replay > 0n && m('p.ap-muted', `${replay} of ${sum(measured, 'kernels')} linked kernels ran in graph replays. `,
-          'The trace records their durations but does not link CUDA node IDs to stage labels. Expand Unattributed to inspect them.'),
+          unresolved > 0n && `The recording doesn't say which graph nodes ${unresolved} of them are, so they have no stage. Expand Unattributed to inspect them.`),
         this.table(attrs, measured, '')),
       Array.from(groups, ([key, nodes]) => m('.ap-stage-section.ap-stage-graph',
         m('strong', {title: key}, `Graph definition · ${sum(nodes, 'kernels')} kernel nodes`),

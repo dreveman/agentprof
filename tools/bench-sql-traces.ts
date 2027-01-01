@@ -416,7 +416,7 @@ export function agentTrace(scale: number): Uint8Array {
   trace.attribute('sglang_requests', calls.map(({id}) => ({rid: `rid-${id}`, request_id: id, response_id: `r-${id}`,
     prompt_tokens: 1_000, completion_tokens: 220})));
   trace.attribute('sglang_steps', steps);
-  trace.attribute('sglang_graph_map', {'decode-1': Array.from({length: graphNodes}, (_, node) => ({seg: 0, idx: node,
+  trace.attribute('sglang_graph_map', {'decode-1': Array.from({length: graphNodes}, (_, node) => ({seg: 0, idx: node, node: node + 1,
     gpu_idx: node, type: 'kernel', stage: 'attention', op: 'op_0', layer: node % 8}))});
   system.record(end, 10_000 * scale);
   return trace.encode();
