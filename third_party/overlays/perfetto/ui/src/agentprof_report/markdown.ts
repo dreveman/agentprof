@@ -200,7 +200,7 @@ ${queries.toString()}
 
 ## Check or continue
 
-- Get the recording and compare its SHA-256. Open it with the \`agentprof\` skill (https://github.com/dreveman/agentprof).
+- Get the recording and compare its SHA-256. Open it with the \`agentprof\` skill (https://agentprof.dev/docs/ai-skills).
 - Run the queries behind a claim before you act on it. They return the rows that tables leave out after ${TEXT_ROWS}. Other columns were calculated from them.
 - IDs of events are IDs in the \`slice\` table.
 `;

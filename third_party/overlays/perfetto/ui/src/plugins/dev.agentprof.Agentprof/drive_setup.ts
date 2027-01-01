@@ -8,8 +8,7 @@ import {testConnection, type TestStep} from './drive_connection_test';
 import {GoogleDrive} from './drive_google';
 import {type DriveSettings, projectProblem} from './drive_project';
 
-const GUIDE =
-  'https://github.com/dreveman/agentprof/blob/main/docs/google-drive.md';
+const GUIDE = 'https://agentprof.dev/docs/google-drive';
 
 /** Asks for the user's Google Cloud project, and tests it. */
 export function showSetup(settings: DriveSettings): Promise<void> {

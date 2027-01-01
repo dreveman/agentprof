@@ -166,7 +166,18 @@ try {
   await page.screenshot({path: 'artifacts/screenshots/agentprof-home-dark.png'});
   await more();
   assert.equal(await openPopup().locator('.pf-menu-item[aria-label="Dark mode"]').getAttribute('aria-checked'), 'true');
+  assert.equal(await openPopup().locator('.pf-menu-item[aria-label="Docs"]').count(), 1);
+  assert.equal(await openPopup().locator('.pf-menu-item[aria-label="Report a bug"]').count(), 1);
+  assert.equal(await openPopup().locator('.pf-menu-item[aria-label="GitHub"]').count(), 0);
   await openPopup().locator('.pf-menu-item[aria-label="Dark mode"]').click();
+  const footerLinks = await page.locator('.ap-home__footer a').evaluateAll(links =>
+    links.map(a => [a.textContent?.trim(), a.getAttribute('href')]));
+  assert.deepEqual(footerLinks, [
+    ['Agent Profiler', 'https://agentprof.dev'],
+    ['Docs', 'https://agentprof.dev/docs/'],
+    ['GitHub', 'https://github.com/dreveman/agentprof'],
+    ['Built on Perfetto', 'https://perfetto.dev'],
+  ]);
   await page.screenshot({path: 'artifacts/screenshots/agentprof-home.png'});
   for (const width of [1440, 1350, 1280, 1100, 1000, 900, 760, 390]) {
     await page.setViewportSize({width, height: 900});
