@@ -70,6 +70,16 @@ export const EXAMPLES = {
     description: 'Coding task fixing interval calculations, adding regression tests, and checking the results.',
     metadata: 'Muse Code · Meta Muse Ember 1.1 · Low effort · 1 session', harnesses: ['muse'], icon: 'smart_toy',
   },
+  antigravity: {
+    routeId: 'antigravity',
+    commandId: 'dev.agentprof.Agentprof.OpenAntigravityExample',
+    title: 'Open Antigravity example',
+    traceName: 'antigravity-coding',
+    description: 'Coding task fixing interval calculations, adding regression tests, and checking the results.',
+    metadata: 'Antigravity · Google Gemini 4 Neon · Low effort · 1 session',
+    harnesses: ['antigravity'],
+    icon: 'smart_toy',
+  },
   inference: {
     routeId: 'sglang',
     commandId: 'dev.agentprof.Agentprof.OpenInferenceExample',
@@ -93,7 +103,7 @@ export const EXAMPLES = {
 } as const satisfies Record<string, Example>;
 
 export function examplesForAgent(agent: RecordingAgent): readonly Example[] {
-  return agent === 'pi' || agent === 'antigravity'
+  return agent === 'pi'
     ? [EXAMPLES.endToEnd, EXAMPLES.comparison]
     : [EXAMPLES[agent]];
 }

@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2027-01-01",
+  "harnessVersion": "1.6.7",
+  "recorder": "native-plugin",
+  "description": "Fix interval union duration and peak concurrency, add four regression tests, and run all tests.",
+  "bundledFile": "coding.pftrace",
+  "bundle": "tar",
+  "bundledFiles": [
+    "coding.pftrace",
+    "coding.system.pftrace"
+  ],
+  "sha256": "f2bb1201f8ca1411522209344e0e185859f8c071f3342fa41956c4a79e4c9040",
+  "systemTraceSha256": "c4a56584818757e8b99b732a68eed9a188764f50bbde850c54f17845371c9070",
+  "systemTraceHasPerf": true,
+  "systemTraceChildProcesses": 46,
+  "tarSha256": "6add6501f86ba1773ed0e62bf0a57cc49c58afc4b06143a82408cfe415575e4b",
+  "promptSha256": "38170f889fd5d37cc968c0d265a84e3c3c49a5978445cd62062d8e6da83ee290",
+  "validation": {
+    "testCount": 12,
+    "oracleCases": 500
+  },
+  "recording": {
+    "sessionId": "bfcc8ff2-77ca-487c-9a5f-47d90d7f3cdd",
+    "harness": "antigravity",
+    "provider": "google",
+    "model": "gemini-4-neon-low",
+    "effort": "Not recorded",
+    "inputTokens": 21302,
+    "outputTokens": 2325,
+    "responses": 4,
+    "turns": 1,
+    "tools": 6,
+    "contextWindowTokens": null,
+    "peakContext": 17477,
+    "incomplete": 0,
+    "startNs": "587646864545133",
+    "endNs": "587671745545133",
+    "scripts": 0,
+    "nestedTools": 0,
+    "flows": 31
+  },
+  "resultSha256": {
+    "intervals.mjs": "578901b62900e5016c8342fcebd63eeec76331864782df41b9045ebd87c23e72",
+    "intervals.test.mjs": "49609387ab0d161abc34099c146db0bfed2bc3b4d131a5770ac3903498840b3f",
+    "additional.test.mjs": "71218228f1e2587a9d09d519b031c396b02645072d527aa637b7784c984f41d1"
+  },
+  "originalResultSha256": {
+    "intervals.mjs": "578901b62900e5016c8342fcebd63eeec76331864782df41b9045ebd87c23e72",
+    "intervals.test.mjs": "49609387ab0d161abc34099c146db0bfed2bc3b4d131a5770ac3903498840b3f",
+    "additional.test.mjs": "71218228f1e2587a9d09d519b031c396b02645072d527aa637b7784c984f41d1"
+  },
+  "sourceLicenseNote": "Distributed result files have Apache-2.0 headers; original captured source hashes are retained in originalResultSha256.",
+  "source": "Antigravity coding task recorded with the native recording plugin and a real Perfetto tracebox companion system trace.",
+  "contextData": "Context composition estimated from the session transcript with partial item attribution. Category estimates remain independent of reported model usage.",
+  "systemTrace": "Real Perfetto tracebox companion system trace (CPU scheduling, process tree, RSS, host stats, and linux.perf CPU callstacks) recorded on an idle host and scrubbed to keep only the Antigravity process tree with sanitized home paths."
+}

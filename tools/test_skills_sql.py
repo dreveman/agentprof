@@ -461,6 +461,7 @@ class SkillsSqlTest(unittest.TestCase):
             ("examples/pi-opus-5/workflow-parent.pftrace", 44796, 7, 33688, "recorded"),
             ("examples/codex-coding/coding.pftrace", 45512, 3, 38592, "recorded"),
             ("examples/muse-coding/coding.pftrace", 196973, 5, 154960, "harness_inclusive"),
+            ("examples/antigravity-coding/coding.pftrace", 62170, 4, 40868, "recorded"),
         ]
         for trace_rel, expected_prompt, expected_samples, expected_cache, expected_basis in cases:
             with self.subTest(trace=trace_rel):
@@ -570,7 +571,7 @@ class SkillsSqlTest(unittest.TestCase):
         self.assertIn("SGLANG_OK", out, out)
 
     def test_prompt_and_tool_payloads_are_not_materialized_on_base_tables(self):
-        for directory in ("pi-opus-5", "claude-coding", "muse-coding"):
+        for directory in ("pi-opus-5", "claude-coding", "muse-coding", "antigravity-coding"):
             source = ROOT / "examples" / directory
             manifest = json.loads((source / "recording.json").read_text())
             name = manifest["bundledFiles"][0] if directory == "pi-opus-5" else manifest["bundledFile"]

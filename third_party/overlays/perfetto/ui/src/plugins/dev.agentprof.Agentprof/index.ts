@@ -58,6 +58,7 @@ import {COMPARISON_EXAMPLE_TRACE_BASE64} from './comparison_example_trace';
 import {CLAUDE_EXAMPLE_TRACE_BASE64} from './claude_example_trace';
 import {CODEX_EXAMPLE_TRACE_BASE64} from './codex_example_trace';
 import {MUSE_EXAMPLE_TRACE_BASE64} from './muse_example_trace';
+import {ANTIGRAVITY_EXAMPLE_TRACE_BASE64} from './antigravity_example_trace';
 import {SGLANG_EXAMPLE_TRACE_BASE64} from './sglang_example_trace';
 import {GLIMMER_EXAMPLE_TRACE_BASE64} from './glimmer_example_trace';
 import {registerDrive} from './drive';
@@ -150,6 +151,7 @@ export default class implements PerfettoPlugin {
       {...EXAMPLES.claude, base64: CLAUDE_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.codex, base64: CODEX_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.muse, base64: MUSE_EXAMPLE_TRACE_BASE64},
+      {...EXAMPLES.antigravity, base64: ANTIGRAVITY_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.inference, base64: SGLANG_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.workflow, base64: EXAMPLE_TRACE_BASE64},
     ];
