@@ -112,14 +112,28 @@ const DELTA_KINDS: Record<string, DeltaKind> = {
   cost_usd: 'cost', cost_input_usd: 'cost', cost_output_usd: 'cost',
   cost_cache_read_usd: 'cost', cost_cache_write_usd: 'cost', auxiliary_cost_usd: 'cost',
   tokens_per_s: 'rate', context_share: 'share', duration_ms: 'duration',
-  model_busy_ms: 'duration', turns: 'count', responses: 'count', tools: 'count',
+  model_busy_ms: 'duration', turns: 'count', root_turns: 'count', completed_turns: 'count',
+  responses: 'count', model_calls: 'count', tools: 'count',
   subagents: 'count', peak_model_responses: 'count', incomplete: 'count',
   first_content_ms: 'duration', work_ms: 'duration', longest_ms: 'duration',
   calls: 'count', errors: 'count',
+  total_turn_ms: 'duration', avg_turn_ms: 'duration', longest_turn_ms: 'duration',
+  models_only_ms: 'duration', tools_only_ms: 'duration', overlap_ms: 'duration',
+  unattributed_ms: 'duration', avg_responses_per_turn: 'rate', avg_tools_per_turn: 'rate',
+  harness_cpu_ms: 'duration', child_cpu_ms: 'duration', total_cpu_ms: 'duration',
+  runnable_delay_ms: 'duration', uninterruptible_ms: 'duration', wait_ms: 'duration',
+  io_wait_ms: 'duration', running_ms: 'duration', runnable_ms: 'duration', cpu_ms: 'duration',
+  child_processes: 'count', spawned_children: 'count', instances: 'count',
+  thread_count: 'count', perf_samples: 'count', host_forks: 'count',
+  major_page_faults: 'count', concurrent_calls: 'count',
+  peak_tree_rss_bytes: 'bytes', peak_rss_bytes: 'bytes',
+  host_cpu_busy_pct: 'percent', host_cpu_iowait_pct: 'percent',
+  min_mem_available_pct: 'percent',
 };
 
 const DELTA_POLARITIES: Record<string, MetricPolarity> = {
   tokens_per_s: 'higher_is_better',
+  min_mem_available_pct: 'higher_is_better',
   duration_ms: 'lower_is_better',
   first_content_ms: 'lower_is_better',
   model_busy_ms: 'lower_is_better',
@@ -139,12 +153,46 @@ const DELTA_POLARITIES: Record<string, MetricPolarity> = {
   longest_ms: 'lower_is_better',
   errors: 'lower_is_better',
   incomplete: 'lower_is_better',
+  total_turn_ms: 'lower_is_better',
+  avg_turn_ms: 'lower_is_better',
+  longest_turn_ms: 'lower_is_better',
+  models_only_ms: 'lower_is_better',
+  tools_only_ms: 'lower_is_better',
+  overlap_ms: 'lower_is_better',
+  unattributed_ms: 'lower_is_better',
+  harness_cpu_ms: 'lower_is_better',
+  child_cpu_ms: 'lower_is_better',
+  total_cpu_ms: 'lower_is_better',
+  runnable_delay_ms: 'lower_is_better',
+  uninterruptible_ms: 'lower_is_better',
+  wait_ms: 'lower_is_better',
+  io_wait_ms: 'lower_is_better',
+  running_ms: 'lower_is_better',
+  runnable_ms: 'lower_is_better',
+  cpu_ms: 'lower_is_better',
+  child_processes: 'lower_is_better',
+  spawned_children: 'lower_is_better',
+  host_forks: 'lower_is_better',
+  major_page_faults: 'lower_is_better',
+  peak_tree_rss_bytes: 'lower_is_better',
+  peak_rss_bytes: 'lower_is_better',
+  host_cpu_busy_pct: 'lower_is_better',
+  host_cpu_iowait_pct: 'lower_is_better',
   turns: 'neutral',
+  root_turns: 'neutral',
+  completed_turns: 'neutral',
   responses: 'neutral',
+  model_calls: 'neutral',
   tools: 'neutral',
   calls: 'neutral',
   subagents: 'neutral',
   peak_model_responses: 'neutral',
+  avg_responses_per_turn: 'neutral',
+  avg_tools_per_turn: 'neutral',
+  instances: 'neutral',
+  thread_count: 'neutral',
+  perf_samples: 'neutral',
+  concurrent_calls: 'neutral',
 };
 
 /** Everything about one profile that UI state files keep. The names of other
@@ -482,7 +530,25 @@ export class ProfileViews {
 
   /** Host and process summary, when a system trace was recorded with the agent. */
   hostCard(): m.Children {
-    const {systemSummary, hasSystemData, unalignedSystem, scope} = this.facts();
+    const {systemSummary, baselineData, comparingProfile, hasSystemData, unalignedSystem, scope} = this.facts();
+    const rawBaseSys = comparingProfile ? baselineData?.system_summary?.rows?.[0] : undefined;
+    const baseSys = rawBaseSys && number(rawBaseSys.has_system_data) === 1 ? rawBaseSys : undefined;
+    const curHasThread = number(systemSummary?.has_thread_state) > 0;
+    const baseThreadSys = curHasThread && baseSys && number(baseSys.has_thread_state) > 0 ? baseSys : undefined;
+    const curWaitMs = curHasThread
+      ? (numericOrUndefined(systemSummary?.wait_ms) ??
+        (number(systemSummary?.runnable_delay_ms) + number(systemSummary?.uninterruptible_ms)))
+      : undefined;
+    const baseWaitMs = baseThreadSys
+      ? (numericOrUndefined(baseThreadSys.wait_ms) ??
+        (number(baseThreadSys.runnable_delay_ms) + number(baseThreadSys.uninterruptible_ms)))
+      : undefined;
+    const curHarness = curHasThread ? numericOrUndefined(systemSummary?.harness_cpu_ms) : undefined;
+    const baseHarness = baseThreadSys ? numericOrUndefined(baseThreadSys.harness_cpu_ms) : undefined;
+    const curChild = curHasThread ? numericOrUndefined(systemSummary?.child_cpu_ms) : undefined;
+    const baseChild = baseThreadSys ? numericOrUndefined(baseThreadSys.child_cpu_ms) : undefined;
+    const curHostBusy = numericOrUndefined(systemSummary?.host_cpu_busy_pct);
+    const baseHostBusy = baseSys ? numericOrUndefined(baseSys.host_cpu_busy_pct) : undefined;
     return (hasSystemData || unalignedSystem) && systemSummary && this.card(
       'How did the host and processes perform?',
       `Companion Linux system trace aligned to ${scope}.`,
@@ -492,29 +558,52 @@ export class ProfileViews {
           'A system trace was loaded on a different machine ID than this capture. Stamp machine_id (or capture with AgentProf’s tracebox collector) to align processes and scheduling.'),
         hasSystemData && m('.ap-headline-row',
           headlineMetric('HARNESS CPU',
-            number(systemSummary.has_thread_state) > 0 ? duration(systemSummary.harness_cpu_ms) : 'Not recorded',
-            'CPU running time of the harness process across the capture window (requires kernel scheduling).'),
+            curHasThread ? duration(systemSummary.harness_cpu_ms) : 'Not recorded',
+            'CPU running time of the harness process across the capture window (requires kernel scheduling).',
+            [curHarness !== undefined && baseHarness !== undefined
+              ? parallelBarPair(curHarness, baseHarness, undefined,
+                `${duration(curHarness)} vs baseline ${duration(baseHarness)}`)
+              : undefined,
+            this.deltaSpan(systemSummary, 'harness_cpu_ms', baseThreadSys)]),
           headlineMetric('CHILD TOOL CPU',
-            number(systemSummary.has_thread_state) > 0 ? duration(systemSummary.child_cpu_ms) : 'Not recorded',
+            curHasThread ? duration(systemSummary.child_cpu_ms) : 'Not recorded',
             'CPU running time of spawned tool child and descendant processes.',
-            m('span.ap-muted', `${value(systemSummary.child_processes)} spawned child process${number(systemSummary.child_processes) === 1 ? '' : 'es'}`)),
+            [curChild !== undefined && baseChild !== undefined
+              ? parallelBarPair(curChild, baseChild, undefined,
+                `${duration(curChild)} vs baseline ${duration(baseChild)}`)
+              : undefined,
+            this.deltaSpan(systemSummary, 'child_cpu_ms', baseThreadSys),
+            m('span.ap-muted', `${value(systemSummary.child_processes)} spawned child process${number(systemSummary.child_processes) === 1 ? '' : 'es'}`),
+            this.deltaSpan(systemSummary, 'child_processes', baseSys)]),
           headlineMetric('RUNNABLE + I/O WAIT',
-            number(systemSummary.has_thread_state) > 0
-              ? duration(number(systemSummary.runnable_delay_ms) + number(systemSummary.uninterruptible_ms))
-              : 'Not recorded',
+            curHasThread ? duration(curWaitMs) : 'Not recorded',
             'Time threads waited in the CPU run queue or in uninterruptible sleep (D-state).',
-            number(systemSummary.has_thread_state) > 0
+            [curWaitMs !== undefined && baseWaitMs !== undefined
+              ? parallelBarPair(curWaitMs, baseWaitMs, undefined,
+                `${duration(curWaitMs)} vs baseline ${duration(baseWaitMs)}`)
+              : undefined,
+            curWaitMs !== undefined && baseWaitMs !== undefined
+              ? renderDelta(deltaInfo(curWaitMs, baseWaitMs, 'duration', this.scope.deltaMode, 'lower_is_better'),
+                `Baseline value: ${duration(baseWaitMs)}`)
+              : undefined,
+            curHasThread
               ? m('span.ap-muted', `Runnable ${duration(systemSummary.runnable_delay_ms)} · D-state ${duration(systemSummary.uninterruptible_ms)}`)
-              : undefined),
+              : undefined]),
           headlineMetric('HOST CPU & MEMORY',
             formatPct(systemSummary.host_cpu_busy_pct),
             'Host-wide CPU busy percentage across the capture window and peak process-tree RSS.',
+            [curHostBusy !== undefined && baseHostBusy !== undefined
+              ? parallelBarPair(curHostBusy, baseHostBusy, 100,
+                `${formatPct(curHostBusy)} vs baseline ${formatPct(baseHostBusy)}`)
+              : undefined,
+            this.deltaSpan(systemSummary, 'host_cpu_busy_pct', baseSys),
             m('span.ap-muted', [
               systemSummary.peak_tree_rss_bytes !== null && systemSummary.peak_tree_rss_bytes !== undefined
                 ? `Tree RSS ${formatBytes(systemSummary.peak_tree_rss_bytes)}` : undefined,
               systemSummary.min_mem_available_pct !== null && systemSummary.min_mem_available_pct !== undefined
                 ? `Min free ${formatPct(systemSummary.min_mem_available_pct)}` : undefined,
-            ].filter(Boolean).join(' · ') || 'Host counters'))),
+            ].filter(Boolean).join(' · ') || 'Host counters'),
+            this.deltaSpan(systemSummary, 'peak_tree_rss_bytes', baseSys)])),
       ], 'System');
   }
 
@@ -532,6 +621,167 @@ export class ProfileViews {
       ]),
       m('p.ap-muted', 'Approval waits, queue delays, retries, and full child execution are not yet summarized. Absence of capture counters does not establish a clean capture.'),
     ]);
+  }
+
+  /** Cross-profile turn comparison scorecard and root-turn table on the Turns tab. */
+  turnComparisonCard(): m.Children {
+    const {comparingProfile, baselineData, aligned, baselineAligned} = this.facts();
+    if (!comparingProfile) return null;
+    const curState = this.scope.data.turn_summary;
+    const baseState = baselineData?.turn_summary;
+    if (!curState?.rows && !curState?.error) return null;
+    const cur = curState.rows?.[0];
+    const base = baseState?.rows?.[0];
+    if (!cur || (number(cur.turns) === 0 && number(base?.turns) === 0)) return null;
+    const showCost = hasRecordedCost(cur) || hasRecordedCost(base);
+    const curTotalMs = numericOrUndefined(cur.total_turn_ms);
+    const baseTotalMs = numericOrUndefined(base?.total_turn_ms);
+    const curAvgMs = numericOrUndefined(cur.avg_turn_ms);
+    const baseAvgMs = numericOrUndefined(base?.avg_turn_ms);
+    const curRespPerTurn = numericOrUndefined(cur.avg_responses_per_turn);
+    const baseRespPerTurn = numericOrUndefined(base?.avg_responses_per_turn);
+    const curToolsPerTurn = numericOrUndefined(cur.avg_tools_per_turn);
+    const baseToolsPerTurn = numericOrUndefined(base?.avg_tools_per_turn);
+    const curCost = numericOrUndefined(cur.cost_usd);
+    const baseCost = numericOrUndefined(base?.cost_usd);
+
+    const fmtRate = (v: number | undefined) =>
+      v === undefined ? 'Not recorded' : v.toLocaleString('en-US', {maximumFractionDigits: 1});
+    const segments: [string, number, string, number | undefined][] = [
+      ['Model', number(cur.models_only_ms), 'model', base ? number(base.models_only_ms) : undefined],
+      ['Tools', number(cur.tools_only_ms), 'tool', base ? number(base.tools_only_ms) : undefined],
+      ['Overlap', number(cur.overlap_ms), 'overlap', base ? number(base.overlap_ms) : undefined],
+      ['Unattributed', number(cur.unattributed_ms), 'sys-gap', base ? number(base.unattributed_ms) : undefined],
+    ];
+    const segTotal = segments.reduce((n, [, ms]) => n + ms, 0);
+    const baseSegTotal = base ? segments.reduce((n, [, , , bms]) => n + (bms ?? 0), 0) : undefined;
+    const hasBaseBar = aligned && baselineAligned && baseSegTotal !== undefined && (segTotal > 0 || baseSegTotal > 0);
+    const barScale = hasBaseBar ? Math.max(segTotal, baseSegTotal) : segTotal;
+    const meterBar = (items: [string, number, string][], barTotal: number, labelPrefix: string) =>
+      barTotal > 0 ? m('.ap-meter', {
+        role: 'img',
+        'aria-label': `${labelPrefix}${items.map(([name, ms]) => `${name}: ${duration(ms)}`).join(', ')}`,
+        style: barScale > 0 && barTotal < barScale
+          ? {width: `${Math.max(2, barTotal / barScale * 100).toFixed(1)}%`} : undefined,
+      }, items.map(([name, ms, cls]) => m(`span.ap-${cls}`, {
+        style: {width: `${ms / barTotal * 100}%`},
+        title: `${name}: ${duration(ms)} (${(ms / barTotal * 100).toFixed(1)}%)`,
+      }))) : m('.ap-meter.ap-meter--empty');
+
+    const normalizeTurnRow = (row: Row, sysByPrompt?: Map<number, Row>): Row => {
+      const durMs = numericOrUndefined(row.duration_ms) ??
+        (row.display_end_ts != null && row.start_ts != null
+          ? Number(BigInt(row.display_end_ts as bigint) - BigInt(row.start_ts as bigint)) / 1e6 : null);
+      const sys = sysByPrompt?.get(number(row.prompt_id));
+      const hasCpu = sys !== undefined && (sys.harness_cpu_ms != null || sys.child_cpu_ms != null);
+      return {
+        ...row,
+        turn_label: `Turn ${value(row.turn_number)}`,
+        duration_ms: durMs,
+        models_only_ms: number(row.models_only_ns) / 1e6,
+        tools_only_ms: number(row.tools_only_ns) / 1e6,
+        cpu_ms: hasCpu ? number(sys!.harness_cpu_ms) + number(sys!.child_cpu_ms) : null,
+      };
+    };
+    const curSysByPrompt = this.scope.data.system_turns?.rows
+      ? new Map(this.scope.data.system_turns.rows.map(r => [number(r.prompt_id), r])) : undefined;
+    const baseSysByPrompt = baselineData?.system_turns?.rows
+      ? new Map(baselineData.system_turns.rows.map(r => [number(r.prompt_id), r])) : undefined;
+    const curRootTurns = (this.scope.data.turns?.rows ?? [])
+      .filter(r => number(r.is_subagent) === 0)
+      .map(r => normalizeTurnRow(r, curSysByPrompt));
+    const baseRootTurns = (baselineData?.turns?.rows ?? [])
+      .filter(r => number(r.is_subagent) === 0)
+      .map(r => normalizeTurnRow(r, baseSysByPrompt));
+    const baseByTurn = baseRootTurns.length > 0
+      ? {key: 'turn_number', rows: new Map(baseRootTurns.map(r => [value(r.turn_number), r]))}
+      : undefined;
+    const showTurnCpu = curRootTurns.some(r => r.cpu_ms != null) || baseRootTurns.some(r => r.cpu_ms != null);
+    const turnCols: [string, string][] = [
+      ['turn_label', 'Turn'], ['duration_ms', 'Duration'],
+      ['models_only_ms', 'Model'], ['tools_only_ms', 'Tools'],
+      ['model_calls', 'Responses'], ['tools', 'Tool calls'],
+      ...(showCost ? [['cost_usd', 'Cost'] as [string, string]] : []),
+      ...(showTurnCpu ? [['cpu_ms', 'System CPU'] as [string, string]] : []),
+    ];
+
+    return this.card('How do turns compare?',
+      'Profile turn totals and matching root turns compared against the pinned baseline. Individual turns are matched by turn number across root sessions.',
+      [
+        m(showCost ? '.ap-headline-row.ap-headline-row--5' : '.ap-headline-row',
+          headlineMetric('TOTAL TURN TIME', aligned ? duration(cur.total_turn_ms) : 'Unavailable',
+            'Sum of observed turn durations across this profile.',
+            [aligned && curTotalMs !== undefined && baseTotalMs !== undefined
+              ? parallelBarPair(curTotalMs, baseTotalMs, undefined,
+                `${duration(curTotalMs)} vs baseline ${duration(baseTotalMs)}`)
+              : undefined,
+            aligned ? this.deltaSpan(cur, 'total_turn_ms', base) : undefined,
+            m('span.ap-muted', `${value(cur.turns)} turn${number(cur.turns) === 1 ? '' : 's'}`),
+            this.deltaSpan(cur, 'turns', base)]),
+          headlineMetric('AVG TURN', aligned ? duration(cur.avg_turn_ms) : 'Unavailable',
+            'Mean observed turn duration across this profile.',
+            [aligned && curAvgMs !== undefined && baseAvgMs !== undefined
+              ? parallelBarPair(curAvgMs, baseAvgMs, undefined,
+                `${duration(curAvgMs)} vs baseline ${duration(baseAvgMs)}`)
+              : undefined,
+            aligned ? this.deltaSpan(cur, 'avg_turn_ms', base) : undefined,
+            aligned && cur.longest_turn_ms != null
+              ? m('span.ap-muted', `Longest ${duration(cur.longest_turn_ms)}`)
+              : undefined]),
+          headlineMetric('RESPONSES / TURN', fmtRate(curRespPerTurn),
+            'Average assistant responses per turn.',
+            [curRespPerTurn !== undefined && baseRespPerTurn !== undefined
+              ? parallelBarPair(curRespPerTurn, baseRespPerTurn, undefined,
+                `${fmtRate(curRespPerTurn)} vs baseline ${fmtRate(baseRespPerTurn)}`)
+              : undefined,
+            this.deltaSpan(cur, 'avg_responses_per_turn', base),
+            m('span.ap-muted', `${value(cur.model_calls)} total`),
+            this.deltaSpan(cur, 'model_calls', base)]),
+          headlineMetric('TOOLS / TURN', fmtRate(curToolsPerTurn),
+            'Average tool executions per turn.',
+            [curToolsPerTurn !== undefined && baseToolsPerTurn !== undefined
+              ? parallelBarPair(curToolsPerTurn, baseToolsPerTurn, undefined,
+                `${fmtRate(curToolsPerTurn)} vs baseline ${fmtRate(baseToolsPerTurn)}`)
+              : undefined,
+            this.deltaSpan(cur, 'avg_tools_per_turn', base),
+            m('span.ap-muted', `${value(cur.tools)} total`),
+            this.deltaSpan(cur, 'tools', base)]),
+          showCost && headlineMetric('TURN COST', formatCostUsd(curCost),
+            'Total recorded USD spend attributed to turns.',
+            [curCost !== undefined && baseCost !== undefined
+              ? parallelBarPair(curCost, baseCost, undefined,
+                `${formatCostUsd(curCost)} vs baseline ${formatCostUsd(baseCost)}`)
+              : undefined,
+            this.deltaSpan(cur, 'cost_usd', base)])),
+        aligned && segTotal > 0 && m(Card, {className: 'ap-meter-card'},
+          m('.ap-label', 'Turn time breakdown'),
+          m('.ap-compare-headline',
+            m('strong.ap-meter-value', duration(segTotal)),
+            baseSegTotal !== undefined && renderDelta(
+              deltaInfo(segTotal, baseSegTotal, 'duration', this.scope.deltaMode, 'lower_is_better'),
+              `Baseline value: ${duration(baseSegTotal)}`)),
+          hasBaseBar ? m('.ap-compare-bars-stack',
+            m('.ap-compare-bar-row',
+              m('span.ap-compare-bar-row__label', 'Current'),
+              m('.ap-compare-bar-row__track', meterBar(segments.map(([name, ms, cls]) => [name, ms, cls]), segTotal, '')),
+              m('span.ap-compare-bar-row__value', duration(segTotal))),
+            m('.ap-compare-bar-row.ap-compare-bar-row--baseline',
+              m('span.ap-compare-bar-row__label', m('span.ap-baseline-swatch', {'aria-hidden': 'true'}), 'Baseline'),
+              m('.ap-compare-bar-row__track', meterBar(segments.map(([name, , cls, bms]) => [name, bms ?? 0, cls]), baseSegTotal, 'Baseline: ')),
+              m('span.ap-compare-bar-row__value', duration(baseSegTotal))))
+            : meterBar(segments.map(([name, ms, cls]) => [name, ms, cls]), segTotal, ''),
+          m('.ap-legend', segments.map(([name, ms, cls, bms]) => m('span',
+            m(`i.ap-${cls}`),
+            `${name}: ${duration(ms)}`,
+            bms !== undefined && renderDelta(
+              deltaInfo(ms, bms, 'duration', this.scope.deltaMode, 'lower_is_better'),
+              `Baseline ${name}: ${duration(bms)}`,
+              ''))))),
+        curRootTurns.length > 0 && [
+          m('h3.ap-subheading', 'Root turns compared by turn number'),
+          this.table(curRootTurns, turnCols, undefined, aligned, undefined, undefined, 'turns-compare', 25, 'turns', baseByTurn),
+        ],
+      ]);
   }
 
   /** The turn list, drawn by the caller once its rows are loaded. */
@@ -633,42 +883,161 @@ export class ProfileViews {
   }
 
   systemCard(): m.Children {
-    const {scope} = this.facts();
+    const {scope, comparingProfile, baselineData} = this.facts();
+    const rawBaseSys = comparingProfile ? baselineData?.system_summary?.rows?.[0] : undefined;
+    const baseSys = rawBaseSys && number(rawBaseSys.has_system_data) === 1 ? rawBaseSys : undefined;
     return this.card('Companion system overview', `Host and OS process telemetry aligned to ${scope}. Missing data sources remain Not recorded rather than zero.`,
       this.section('system_summary', ([sys]) => {
         if (!sys || (number(sys.has_system_data) === 0 && number(sys.unaligned_system_machine) === 0)) {
           return m('p.ap-muted', 'No companion system trace data is loaded for this profile. Open a .system.pftrace file alongside the agent trace to inspect CPU scheduling, child processes, and host stats.');
         }
+        const curHasThread = number(sys.has_thread_state) > 0;
+        const baseThreadSys = curHasThread && baseSys && number(baseSys.has_thread_state) > 0 ? baseSys : undefined;
+        const curHarness = curHasThread ? numericOrUndefined(sys.harness_cpu_ms) : undefined;
+        const baseHarness = baseThreadSys ? numericOrUndefined(baseThreadSys.harness_cpu_ms) : undefined;
+        const curChild = curHasThread ? numericOrUndefined(sys.child_cpu_ms) : undefined;
+        const baseChild = baseThreadSys ? numericOrUndefined(baseThreadSys.child_cpu_ms) : undefined;
+        const curRun = curHasThread ? numericOrUndefined(sys.runnable_delay_ms) : undefined;
+        const baseRun = baseThreadSys ? numericOrUndefined(baseThreadSys.runnable_delay_ms) : undefined;
+        const curDState = curHasThread ? numericOrUndefined(sys.uninterruptible_ms) : undefined;
+        const baseDState = baseThreadSys ? numericOrUndefined(baseThreadSys.uninterruptible_ms) : undefined;
+
+        const segments: [string, number, string, number | undefined][] = [
+          ['Harness CPU', number(sys.harness_cpu_ms), 'sys-harness', baseThreadSys ? number(baseThreadSys.harness_cpu_ms) : undefined],
+          ['Child CPU', number(sys.child_cpu_ms), 'sys-child', baseThreadSys ? number(baseThreadSys.child_cpu_ms) : undefined],
+          ['Runnable delay', number(sys.runnable_delay_ms), 'sys-runnable', baseThreadSys ? number(baseThreadSys.runnable_delay_ms) : undefined],
+          ['D-state I/O', number(sys.uninterruptible_ms), 'sys-iowait', baseThreadSys ? number(baseThreadSys.uninterruptible_ms) : undefined],
+        ];
+        const total = segments.reduce((n, [, ms]) => n + ms, 0);
+        const baseTotal = baseThreadSys ? segments.reduce((n, [, , , bms]) => n + (bms ?? 0), 0) : undefined;
+        const hasBaseBar = baseTotal !== undefined && (total > 0 || baseTotal > 0);
+        const scale = hasBaseBar ? Math.max(total, baseTotal) : total;
+        const meterBar = (items: [string, number, string][], barTotal: number, labelPrefix: string) =>
+          barTotal > 0 ? m('.ap-meter', {
+            role: 'img',
+            'aria-label': `${labelPrefix}${items.map(([name, ms]) => `${name}: ${duration(ms)}`).join(', ')}`,
+            style: scale > 0 && barTotal < scale ? {width: `${Math.max(2, barTotal / scale * 100).toFixed(1)}%`} : undefined,
+          }, items.map(([name, ms, cls]) => m(`span.ap-${cls}`, {
+            style: {width: `${ms / barTotal * 100}%`},
+            title: `${name}: ${duration(ms)} (${(ms / barTotal * 100).toFixed(1)}%)`,
+          }))) : m('.ap-meter.ap-meter--empty');
+
         return [
           systemCoverageBadges(sys),
+          comparingProfile && rawBaseSys && !baseSys && m('p.ap-muted',
+            'Baseline profile has no companion system trace; system deltas are unavailable.'),
           number(sys.unaligned_system_machine) > 0 && answer(
             'A system trace was loaded on a different machine ID than this capture. Stamp machine_id (or capture with AgentProf’s tracebox collector) to align processes and scheduling.'),
           number(sys.has_system_data) > 0 && [
             m('.ap-headline-row',
               headlineMetric('HARNESS CPU',
-                number(sys.has_thread_state) > 0 ? duration(sys.harness_cpu_ms) : 'Not recorded',
-                'CPU running time of the harness process across the capture window.'),
+                curHasThread ? duration(sys.harness_cpu_ms) : 'Not recorded',
+                'CPU running time of the harness process across the capture window.',
+                [curHarness !== undefined && baseHarness !== undefined
+                  ? parallelBarPair(curHarness, baseHarness, undefined,
+                    `${duration(curHarness)} vs baseline ${duration(baseHarness)}`)
+                  : undefined,
+                this.deltaSpan(sys, 'harness_cpu_ms', baseThreadSys)]),
               headlineMetric('CHILD TOOL CPU',
-                number(sys.has_thread_state) > 0 ? duration(sys.child_cpu_ms) : 'Not recorded',
+                curHasThread ? duration(sys.child_cpu_ms) : 'Not recorded',
                 'CPU running time of spawned tool child and descendant processes.',
-                m('span.ap-muted', `${value(sys.child_processes)} spawned child process${number(sys.child_processes) === 1 ? '' : 'es'}`)),
+                [curChild !== undefined && baseChild !== undefined
+                  ? parallelBarPair(curChild, baseChild, undefined,
+                    `${duration(curChild)} vs baseline ${duration(baseChild)}`)
+                  : undefined,
+                this.deltaSpan(sys, 'child_cpu_ms', baseThreadSys),
+                m('span.ap-muted', `${value(sys.child_processes)} spawned child process${number(sys.child_processes) === 1 ? '' : 'es'}`),
+                this.deltaSpan(sys, 'child_processes', baseSys)]),
               headlineMetric('RUNNABLE DELAY',
-                number(sys.has_thread_state) > 0 ? duration(sys.runnable_delay_ms) : 'Not recorded',
-                'Time process-tree threads waited in the CPU run queue.'),
+                curHasThread ? duration(sys.runnable_delay_ms) : 'Not recorded',
+                'Time process-tree threads waited in the CPU run queue.',
+                [curRun !== undefined && baseRun !== undefined
+                  ? parallelBarPair(curRun, baseRun, undefined,
+                    `${duration(curRun)} vs baseline ${duration(baseRun)}`)
+                  : undefined,
+                this.deltaSpan(sys, 'runnable_delay_ms', baseThreadSys)]),
               headlineMetric('UNINTERRUPTIBLE (D)',
-                number(sys.has_thread_state) > 0 ? duration(sys.uninterruptible_ms) : 'Not recorded',
+                curHasThread ? duration(sys.uninterruptible_ms) : 'Not recorded',
                 'Time process-tree threads spent in uninterruptible sleep (often disk/filesystem I/O).',
-                number(sys.has_thread_state) > 0 ? m('span.ap-muted', `I/O wait ${duration(sys.io_wait_ms)}`) : undefined)),
+                [curDState !== undefined && baseDState !== undefined
+                  ? parallelBarPair(curDState, baseDState, undefined,
+                    `${duration(curDState)} vs baseline ${duration(baseDState)}`)
+                  : undefined,
+                this.deltaSpan(sys, 'uninterruptible_ms', baseThreadSys),
+                curHasThread ? m('span.ap-muted', `I/O wait ${duration(sys.io_wait_ms)}`) : undefined,
+                this.deltaSpan(sys, 'io_wait_ms', baseThreadSys)])),
+            curHasThread && total > 0 && m(Card, {className: 'ap-meter-card'},
+              m('.ap-label', 'Process-tree CPU & wait breakdown'),
+              m('.ap-compare-headline',
+                m('strong.ap-meter-value', duration(total)),
+                baseTotal !== undefined && renderDelta(
+                  deltaInfo(total, baseTotal, 'duration', this.scope.deltaMode, 'lower_is_better'),
+                  `Baseline value: ${duration(baseTotal)}`)),
+              hasBaseBar ? m('.ap-compare-bars-stack',
+                m('.ap-compare-bar-row',
+                  m('span.ap-compare-bar-row__label', 'Current'),
+                  m('.ap-compare-bar-row__track', meterBar(segments.map(([name, ms, cls]) => [name, ms, cls]), total, '')),
+                  m('span.ap-compare-bar-row__value', duration(total))),
+                m('.ap-compare-bar-row.ap-compare-bar-row--baseline',
+                  m('span.ap-compare-bar-row__label', m('span.ap-baseline-swatch', {'aria-hidden': 'true'}), 'Baseline'),
+                  m('.ap-compare-bar-row__track', meterBar(segments.map(([name, , cls, bms]) => [name, bms ?? 0, cls]), baseTotal, 'Baseline: ')),
+                  m('span.ap-compare-bar-row__value', duration(baseTotal))))
+                : meterBar(segments.map(([name, ms, cls]) => [name, ms, cls]), total, ''),
+              m('.ap-legend', segments.map(([name, ms, cls, bms]) => m('span',
+                m(`i.ap-${cls}`),
+                `${name}: ${duration(ms)}`,
+                bms !== undefined && renderDelta(
+                  deltaInfo(ms, bms, 'duration', this.scope.deltaMode, 'lower_is_better'),
+                  `Baseline ${name}: ${duration(bms)}`,
+                  ''))))),
             m('.ap-metrics',
-              metric('Host CPU busy', formatPct(sys.host_cpu_busy_pct)),
-              metric('Host I/O wait', formatPct(sys.host_cpu_iowait_pct)),
-              metric('Peak tree RSS', formatBytes(sys.peak_tree_rss_bytes)),
-              metric('Min free memory', formatPct(sys.min_mem_available_pct)),
-              metric('Host forks', value(sys.host_forks)),
-              metric('Major page faults', value(sys.major_page_faults))),
+              metric('Host CPU busy', formatPct(sys.host_cpu_busy_pct), this.deltaSpan(sys, 'host_cpu_busy_pct', baseSys)),
+              metric('Host I/O wait', formatPct(sys.host_cpu_iowait_pct), this.deltaSpan(sys, 'host_cpu_iowait_pct', baseSys)),
+              metric('Peak tree RSS', formatBytes(sys.peak_tree_rss_bytes), this.deltaSpan(sys, 'peak_tree_rss_bytes', baseSys)),
+              metric('Min free memory', formatPct(sys.min_mem_available_pct), this.deltaSpan(sys, 'min_mem_available_pct', baseSys)),
+              metric('Host forks', value(sys.host_forks), this.deltaSpan(sys, 'host_forks', baseSys)),
+              metric('Major page faults', value(sys.major_page_faults), this.deltaSpan(sys, 'major_page_faults', baseSys))),
           ],
         ];
       }, true));
+  }
+
+  processGroupsCard(): m.Children {
+    const {hasSystemData, comparingProfile, baselineData} = this.facts();
+    if (!hasSystemData) return null;
+    const baseGroups = comparingProfile ? baselineData?.system_process_groups?.rows : undefined;
+    const baselineByKey = baseGroups
+      ? {key: 'process_group_key', rows: new Map(baseGroups.map(row => [value(row.process_group_key), row]))}
+      : undefined;
+    return this.section('system_process_groups', rows => rows.length === 0 ? null : this.card(
+      'Processes by program',
+      'Process tree grouped by program name and tree relation so CPU, memory, and subprocess counts can be compared across profiles even though OS PIDs differ.',
+      this.table(rows, [
+        ['process_name', 'Program'], ['relation', 'Relation'], ['instances', 'Processes'],
+        ['thread_count', 'Threads'], ['running_ms', 'CPU running'],
+        ['runnable_ms', 'Runnable'], ['uninterruptible_ms', 'D-state'],
+        ['peak_rss_bytes', 'Peak RSS'], ['perf_samples', 'Perf samples'],
+      ], undefined, true, undefined, undefined, 'system-process-groups', 50, 'programs', baselineByKey),
+    ), true);
+  }
+
+  toolSystemSummaryCard(): m.Children {
+    const {hasSystemData, comparingProfile, baselineData} = this.facts();
+    if (!hasSystemData) return null;
+    const baseTools = comparingProfile ? baselineData?.system_tool_summary?.rows : undefined;
+    const baselineByKey = baseTools
+      ? {key: 'tool', rows: new Map(baseTools.map(row => [value(row.tool).toLowerCase(), row]))}
+      : undefined;
+    return this.section('system_tool_summary', rows => rows.length === 0 ? null : this.card(
+      'Tool system summary',
+      'Aggregated process-tree CPU, scheduling wait, and spawned children per tool name. Overlapping tool calls share process-tree activity.',
+      this.table(rows, [
+        ['tool', 'Tool'], ['calls', 'Calls'], ['cpu_ms', 'CPU time'],
+        ['harness_cpu_ms', 'Harness CPU'], ['child_cpu_ms', 'Child CPU'],
+        ['runnable_ms', 'Runnable'], ['uninterruptible_ms', 'D-state'],
+        ['spawned_children', 'Children'],
+      ], undefined, true, undefined, undefined, 'system-tool-summary', 50, 'tools', baselineByKey),
+    ), true);
   }
 
   processesCard(): m.Children {
@@ -706,18 +1075,21 @@ export class ProfileViews {
   }
 
   sessionsCard(): m.Children {
-    const {hasSystemData, aligned} = this.facts();
+    const {hasSystemData, aligned, comparingProfile, baselineData} = this.facts();
     return this.card('Captured sessions', 'Sessions in this profile. Expand a session for its details and subagent sessions.' +
       (this.actions.setBaseline ? ' Use the Profile menu above to switch profiles or set a baseline.' : ''),
     this.section('sessions', rows => this.section('capture_activity', seriesRows => {
       const systemByCapture = hasSystemData && this.scope.data.system_sessions?.rows
         ? new Map(this.scope.data.system_sessions.rows.map(r => [number(r.capture_id), r]))
         : undefined;
+      const baselineSystemRow = comparingProfile && baselineData?.system_sessions?.rows
+        ? baselineData.system_sessions.rows.find(r => number(r.capture_id) === this.scope.baselineCaptureId && number(r.has_system_data) === 1)
+        : undefined;
       return [
         this.scope.baselineCaptureId !== undefined && this.scope.profileId !== this.scope.baselineCaptureId && m('p.ap-muted',
           'Differences versus the baseline describe these recordings only; they are not evidence that one run was better.'),
         this.sessionTable(rows.filter(row => number(row.capture_id) === number(row.root_capture_id)),
-          rows, this.host, aligned, activitySeries(seriesRows), false, systemByCapture),
+          rows, this.host, aligned, activitySeries(seriesRows), false, systemByCapture, baselineSystemRow),
       ];
     })));
   }
@@ -747,8 +1119,23 @@ export class ProfileViews {
   private toolsTable(): m.Children {
     const {comparingProfile, baselineData, hasSystemData} = this.facts();
     const baselineToolsRows = comparingProfile ? baselineData?.tools?.rows : undefined;
+    const baseSysToolByTool = comparingProfile && baselineData?.system_tool_summary?.rows
+      ? new Map(baselineData.system_tool_summary.rows.map(r => [value(r.tool).toLowerCase(), r]))
+      : undefined;
     const baselineToolsByKey = baselineToolsRows
-      ? {key: 'tool', rows: new Map(baselineToolsRows.map(row => [value(row.tool).toLowerCase(), row]))}
+      ? {
+        key: 'tool',
+        rows: new Map(baselineToolsRows.map(row => {
+          const key = value(row.tool).toLowerCase();
+          const sys = baseSysToolByTool?.get(key);
+          return [key, sys ? {
+            ...row,
+            cpu_ms: sys.cpu_ms ?? null,
+            uninterruptible_ms: sys.uninterruptible_ms ?? null,
+            spawned_children: sys.spawned_children ?? null,
+          } : row];
+        })),
+      }
       : undefined;
     const baselineToolsTotalMs = baselineToolsRows?.reduce((sum, row) => sum + number(row.work_ms), 0);
     const systemToolSummaryByTool = hasSystemData && this.scope.data.system_tool_summary?.rows
@@ -818,6 +1205,8 @@ export class ProfileViews {
     const info = deltaInfo(row[key], baselineRow[key], kind, this.scope.deltaMode, polarity);
     const baselineTitle = kind === 'duration' ? `Baseline value: ${duration(baselineRow[key])}`
       : kind === 'cost' ? `Baseline value: ${formatCostUsd(baselineRow[key])}`
+      : kind === 'bytes' ? `Baseline value: ${formatBytes(baselineRow[key])}`
+      : kind === 'percent' ? `Baseline value: ${formatPct(baselineRow[key])}`
       : kind === 'share' ? `Baseline value: ${(number(baselineRow[key]) * 100).toFixed(1)}%`
       : kind === 'tokens' ? `Baseline value: ${tokens(baselineRow[key])}`
       : `Baseline value: ${value(baselineRow[key])}`;
@@ -1100,10 +1489,13 @@ export class ProfileViews {
 
   private sessionDetails(row: Row, clockAligned: boolean,
                          fastestRate: number | undefined, nested: boolean,
-                         baselineRow?: Row, systemRow?: Row): m.Children {
+                         baselineRow?: Row, systemRow?: Row, baselineSystemRow?: Row): m.Children {
     const fact = (key: string) => this.deltaSpan(row, key, baselineRow);
     const hasSys = systemRow !== undefined && number(systemRow.has_system_data) === 1;
     const hasThreadState = hasSys && number(systemRow.has_thread_state) === 1;
+    const baseThreadSys = hasThreadState && baselineSystemRow && number(baselineSystemRow.has_thread_state) === 1
+      ? baselineSystemRow : undefined;
+    const sysFact = (key: string, base?: Row) => systemRow ? this.deltaSpan(systemRow, key, base) : undefined;
     const comparingRow = baselineRow !== undefined && !this.isBaseline(row);
     return m('.ap-session-details',
       sessionFact('Session ID', m('code', value(row.session))),
@@ -1141,18 +1533,18 @@ export class ProfileViews {
       sessionFact('Peak responses', !clockAligned ? 'Unavailable' : [value(row.peak_model_responses), fact('peak_model_responses')]),
       sessionFact('Responses', [value(row.responses), fact('responses')]),
       sessionFact('Tool calls', [value(row.tools), fact('tools')]),
-      hasSys && sessionFact('Harness CPU', hasThreadState ? duration(systemRow.harness_cpu_ms) : 'Not recorded'),
-      hasSys && sessionFact('Child CPU', hasThreadState ? duration(systemRow.child_cpu_ms) : 'Not recorded'),
-      hasSys && sessionFact('Runnable delay', hasThreadState ? duration(systemRow.runnable_delay_ms) : 'Not recorded'),
-      hasSys && sessionFact('D-state I/O', hasThreadState ? duration(systemRow.uninterruptible_ms) : 'Not recorded'),
-      hasSys && sessionFact('Peak tree RSS', formatBytes(systemRow.peak_tree_rss_bytes)),
-      hasSys && sessionFact('Spawned processes', value(systemRow.child_processes)),
+      hasSys && sessionFact('Harness CPU', [hasThreadState ? duration(systemRow.harness_cpu_ms) : 'Not recorded', sysFact('harness_cpu_ms', baseThreadSys)]),
+      hasSys && sessionFact('Child CPU', [hasThreadState ? duration(systemRow.child_cpu_ms) : 'Not recorded', sysFact('child_cpu_ms', baseThreadSys)]),
+      hasSys && sessionFact('Runnable delay', [hasThreadState ? duration(systemRow.runnable_delay_ms) : 'Not recorded', sysFact('runnable_delay_ms', baseThreadSys)]),
+      hasSys && sessionFact('D-state I/O', [hasThreadState ? duration(systemRow.uninterruptible_ms) : 'Not recorded', sysFact('uninterruptible_ms', baseThreadSys)]),
+      hasSys && sessionFact('Peak tree RSS', [formatBytes(systemRow.peak_tree_rss_bytes), sysFact('peak_tree_rss_bytes', baselineSystemRow)]),
+      hasSys && sessionFact('Spawned processes', [value(systemRow.child_processes), sysFact('child_processes', baselineSystemRow)]),
       number(row.incomplete) > 0 && sessionFact('Incomplete operations', [value(row.incomplete), fact('incomplete')]));
   }
 
   private sessionTable(rows: Row[], allRows: Row[], host: ViewHost, clockAligned: boolean,
                        seriesByCapture: Map<number, (number | null)[]>, nested = false,
-                       systemByCapture?: Map<number, Row>): m.Children {
+                       systemByCapture?: Map<number, Row>, baselineSystemRow?: Row): m.Children {
     const baselineRow = nested ? undefined : this.baselineRowFor(allRows);
     const rateSource = baselineRow !== undefined ? [...allRows, baselineRow] : allRows;
     const rates = rateSource.map(row => row.tokens_per_s).filter(rate => rate !== null && rate !== undefined)
@@ -1235,7 +1627,7 @@ export class ProfileViews {
             isBaseline ? 'ap-session-row--baseline' : undefined].filter(Boolean).join(' ') || undefined}, cells),
           expanded && m('tr.ap-session-expanded',
             m('td', {colSpan: columns.length, id: `ap-session-details-${id}`},
-              this.sessionDetails(row, clockAligned, fastestRate, nested, baselineRow, systemByCapture?.get(id)),
+              this.sessionDetails(row, clockAligned, fastestRate, nested, baselineRow, systemByCapture?.get(id), nested ? undefined : baselineSystemRow),
               children.length > 0 && [
                 m('h3.ap-subheading', 'Subagent sessions'),
                 this.sessionTable(children, allRows, host, clockAligned, seriesByCapture, true, systemByCapture),

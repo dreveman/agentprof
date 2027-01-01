@@ -42,13 +42,18 @@ const STATES = [
       {sql: 'SELECT id, ts, dur FROM dev_agentprof_messages ORDER BY dur DESC LIMIT 1', margin: 0.05}),
   },
   {
-    // The tools of Claude Code compared with Pi's, next to the timeline.
-    example: 'harness-comparison', route: 'comparison', name: 'compare-tools', page: '/agentprof/tools',
+    // Pi codemode summary with Claude Code pinned as the comparison baseline.
+    example: 'harness-comparison', route: 'comparison', name: 'compare-summary', page: '/agentprof',
     setup: async page => {
-      await page.getByRole('button', {name: 'Set as baseline'}).click();
+      const clear = page.getByRole('button', {name: 'Clear baseline'});
+      if (await clear.count()) await clear.click();
       await page.locator('.ap-profile-trigger').click();
       await page.getByRole('menuitemradio').nth(1).click();
-      await page.getByRole('button', {name: 'Open timeline'}).first().click();
+      await page.waitForFunction(() => !document.querySelector('.pf-pytorch-loading[role="status"]'));
+      await page.getByRole('button', {name: 'Set as baseline'}).click();
+      await page.locator('.ap-profile-trigger').click();
+      await page.getByRole('menuitemradio').nth(0).click();
+      await page.waitForFunction(() => !document.querySelector('.pf-pytorch-loading[role="status"]'));
     },
   },
   {

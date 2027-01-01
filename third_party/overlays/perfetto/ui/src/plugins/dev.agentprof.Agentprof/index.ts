@@ -122,9 +122,10 @@ export default class implements PerfettoPlugin {
         }
         app.navigate(exampleHref(page, id, state));
       };
-      const text = stateName === undefined ? undefined : EXAMPLE_STATES[id]?.[stateName];
+      const effectiveState = stateName ?? example.defaultState;
+      const text = effectiveState === undefined ? undefined : EXAMPLE_STATES[id]?.[effectiveState];
       const state = text === undefined ? undefined : parseUiState(text);
-      if (stateName === undefined || !state?.ok) {
+      if (effectiveState === undefined || !state?.ok) {
         await open();
         show(route);
         if (stateName !== undefined) {
@@ -133,9 +134,13 @@ export default class implements PerfettoPlugin {
         }
         return;
       }
-      const missing = await openWithUiState({...state.value, page: state.value.page ?? route}, open, (trace, page) => {
-        opened = {engineId: trace.engine.engineId, example: id, state: stateName};
-        show(page, stateName);
+      // Explicit example_state opens on the saved page; defaultState respects the requested route.
+      const page = stateName !== undefined ? (state.value.page ?? route) : route;
+      const missing = await openWithUiState({...state.value, page}, open, (trace, openedPage) => {
+        if (stateName !== undefined) {
+          opened = {engineId: trace.engine.engineId, example: id, state: stateName};
+        }
+        show(openedPage, stateName);
       });
       showMissingUiState(missing);
     };

@@ -60,7 +60,7 @@ Write PerfettoSQL between the tags to compute inline values, tables, or comparis
 
 ### Agent profile views
 
-Use `profile="2"` to select another agent profile and `baseline="1"` to show side-by-side deltas against a baseline (except turns and inference):
+Use `profile="2"` to select another agent profile and `baseline="1"` to show side-by-side deltas against a baseline (except inference):
 
 | Element | What it renders |
 | --- | --- |

@@ -15,6 +15,8 @@ export interface Example {
   readonly harnesses: readonly RecordingAgent[];
   /** Vendor of the accelerator, for recordings with inference data. */
   readonly accelerator?: 'nvidia' | 'amd';
+  /** Saved UI state applied when opening this example without an explicit example_state. */
+  readonly defaultState?: string;
   /** Saved UI states to link to on the front page: name and label. */
   readonly moments?: ReadonlyArray<readonly [state: string, label: string]>;
 }
@@ -40,7 +42,7 @@ export const EXAMPLES = {
     metadata: 'Pi and Claude Code · Anthropic Haiku 5.5 · Thinking off · 2 sessions',
     harnesses: ['pi', 'claude'],
     icon: 'compare_arrows',
-    moments: [['compare-tools', 'Compare their tools']],
+    defaultState: 'compare-summary',
   },
   claude: {
     routeId: 'claude',

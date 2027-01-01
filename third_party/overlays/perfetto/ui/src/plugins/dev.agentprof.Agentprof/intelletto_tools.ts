@@ -44,7 +44,8 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
   - \`dev_agentprof_scripts\` and \`dev_agentprof_script_calls\` — codemode scripts and their nested calls
   - \`dev_agentprof_model_calls\` — classifier/image-model calls with question_count, classifier_questions, classifier_answers, usage, and cost
 - \`INCLUDE PERFETTO MODULE dev.agentprof.turns;\`
-  - \`dev_agentprof_turns_with_prompts(prompt_id, capture_id, start_ts, display_end_ts, turn_number, cost_usd, cost_samples, models_only_ns, tools_only_ns, overlap_ns, unattributed_ns, prompt_text, ...)\` — one row per user prompt (turn); *_ns durations are nanoseconds and unattributed_ns must not be called waiting
+  - \`dev_agentprof_turns_with_prompts(prompt_id, capture_id, root_capture_id, is_subagent, start_ts, display_end_ts, duration_ms, turn_number, cost_usd, cost_samples, models_only_ns, tools_only_ns, overlap_ns, unattributed_ns, prompt_text, ...)\` — one row per user prompt (turn); *_ns durations are nanoseconds and unattributed_ns must not be called waiting
+  - \`dev_agentprof_profile_turn_summary(root_capture_id, turns, root_turns, completed_turns, total_turn_ms, avg_turn_ms, longest_turn_ms, models_only_ms, tools_only_ms, overlap_ms, unattributed_ms, model_calls, tools, output_tokens, cost_usd, cost_samples, avg_responses_per_turn, avg_tools_per_turn)\` — per-profile turn rollup for cross-profile comparison
   - \`dev_agentprof_turn_events\` — per-turn waterfall events; \`dev_agentprof_turn_waterfall(prompt_id, max_rows)\` adds tool arguments, per-event \`cost_usd\` / component split, and for model responses \`response_text\`/\`response_truncated\` (the start of each reply when the recording kept reply text, else NULL); \`dev_agentprof_turn_unassigned\` — operations with no prompt attribution
 - \`INCLUDE PERFETTO MODULE dev.agentprof.activity;\`
   - \`dev_agentprof_recording_summary(sessions, subagents, ...)\`, \`dev_agentprof_recording_headline\`, \`dev_agentprof_activity_summary\` — trace-wide totals, activity split, and model-busy time
@@ -59,8 +60,9 @@ Agent Profiler PerfettoSQL stdlib modules (start queries with the needed INCLUDE
 - \`INCLUDE PERFETTO MODULE dev.agentprof.runtime;\`
   - \`dev_agentprof_runtime_summary\` and \`dev_agentprof_runtime_samples\` — process RSS/heap/CPU samples
 - \`INCLUDE PERFETTO MODULE dev.agentprof.system;\`
-  - \`dev_agentprof_system_coverage\`, \`dev_agentprof_system_profile_summary\`, \`dev_agentprof_system_host_summary\` — companion Linux system-trace coverage, host CPU/iowait/memory/page faults, and per-profile CPU/runnable/D-state rollups
-  - \`dev_agentprof_capture_process_tree\`, \`dev_agentprof_system_process_summary\`, \`dev_agentprof_system_thread_summary\`, \`dev_agentprof_tool_system_activity\` — harness + descendant tool process tree, thread scheduling states, peak RSS, and tool-level system activity (always check \`dev_agentprof_system_coverage\` first)
+  - \`dev_agentprof_system_coverage\`, \`dev_agentprof_system_profile_summary\` (includes \`total_cpu_ms\` and \`wait_ms\`), \`dev_agentprof_system_host_summary\` — companion Linux system-trace coverage, host CPU/iowait/memory/page faults, and per-profile CPU/runnable/D-state rollups
+  - \`dev_agentprof_system_process_groups(root_capture_id, process_group_key, process_name, relation, instances, thread_count, running_ms, runnable_ms, uninterruptible_ms, io_wait_ms, peak_rss_bytes, perf_samples)\` — per-profile process breakdown grouped by program and tree relation for cross-profile comparison
+  - \`dev_agentprof_capture_process_tree\`, \`dev_agentprof_system_process_summary\`, \`dev_agentprof_system_thread_summary\`, \`dev_agentprof_tool_system_activity\`, \`dev_agentprof_tool_system_summary\`, \`dev_agentprof_session_system_summary\` — harness + descendant tool process tree, thread scheduling states, peak RSS, and tool/session system activity (always check \`dev_agentprof_system_coverage\` first)
 - \`INCLUDE PERFETTO MODULE dev.agentprof.turn_system;\`
   - \`dev_agentprof_turn_system_activity(root_capture_id, max_turns)\` — CPU, scheduling, memory, and spawned processes per turn; pass NULL for every profile
 - \`INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;\` (recordings with a linked SGLang/PyTorch trace)

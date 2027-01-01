@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -391,6 +392,31 @@ class SkillsSqlTest(unittest.TestCase):
                 THEN 'PROFILE_OK' ELSE 'FAILED' END AS result;
             """, ROOT / "examples/pi-codemode/codemode.pftrace")
             self.assertIn("PROFILE_OK", out, profile_view)
+
+    def test_profile_turn_summary_and_system_process_groups(self):
+        source = ROOT / "examples/harness-comparison"
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "comparison.tar"
+            with tarfile.open(bundle, "w") as tar:
+                for name in ("pi-codemode.pftrace", "claude-code.pftrace", "comparison.system.pftrace"):
+                    tar.add(source / name, arcname=name)
+            out = self.query("""
+              INCLUDE PERFETTO MODULE dev.agentprof.turns;
+              INCLUDE PERFETTO MODULE dev.agentprof.system;
+              SELECT CASE WHEN
+                (SELECT COUNT(*) FROM dev_agentprof_profile_turn_summary) = 2
+                AND (SELECT SUM(turns) FROM dev_agentprof_profile_turn_summary) = 2
+                AND (SELECT SUM(root_turns) FROM dev_agentprof_profile_turn_summary) = 2
+                AND (SELECT SUM(completed_turns) FROM dev_agentprof_profile_turn_summary) = 2
+                AND (SELECT COUNT(*) FROM dev_agentprof_turns_with_prompts
+                     WHERE is_subagent = 0 AND duration_ms > 0 AND root_capture_id IS NOT NULL) = 2
+                AND (SELECT COUNT(*) FROM dev_agentprof_system_profile_summary
+                     WHERE has_system_data = 1 AND total_cpu_ms > 0 AND wait_ms > 0) = 2
+                AND (SELECT COUNT(*) FROM dev_agentprof_system_process_groups
+                     WHERE process_group_key = 'descendant:node') = 2
+              THEN 'COMPARE_SQL_OK' ELSE 'FAILED' END AS result;
+            """, bundle)
+        self.assertIn("COMPARE_SQL_OK", out, out)
 
     def test_inference_links_and_step_evidence_on_real_sglang_trace(self):
         out = self.query("""
@@ -1149,11 +1175,22 @@ class SqlViewSemanticsTest(unittest.TestCase):
             self.assertAlmostEqual(4.0, prof["child_cpu_ms"])
             self.assertAlmostEqual(1.0, prof["runnable_delay_ms"])
             self.assertAlmostEqual(2.0, prof["io_wait_ms"])
+            self.assertAlmostEqual(7.0, prof["total_cpu_ms"])
+            self.assertAlmostEqual(3.0, prof["wait_ms"])
             self.assertEqual(2, prof["child_processes"])
             self.assertEqual(70000000, prof["peak_tree_rss_bytes"])
             self.assertAlmostEqual(50.0, prof["host_cpu_busy_pct"])
             self.assertAlmostEqual(60.0, prof["min_mem_available_pct"])
             self.assertEqual(4, prof["major_page_faults"])
+
+            groups = {r["process_group_key"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_system_process_groups")}
+            self.assertEqual(1, groups["harness:pi"]["instances"])
+            self.assertAlmostEqual(3.0, groups["harness:pi"]["running_ms"])
+            self.assertEqual(1, groups["child:bash"]["instances"])
+            self.assertIsNone(groups["child:bash"]["running_ms"])
+            self.assertEqual(1, groups["descendant:rg"]["instances"])
+            self.assertAlmostEqual(4.0, groups["descendant:rg"]["running_ms"])
+            self.assertEqual(20000000, groups["descendant:rg"]["peak_rss_bytes"])
 
             tools = {r["tool"]: dict(r) for r in db.execute("SELECT * FROM dev_agentprof_tool_system_activity")}
             self.assertEqual(1, tools["bash"]["concurrent_tools"])

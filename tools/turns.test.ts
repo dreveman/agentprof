@@ -57,6 +57,7 @@ function fixture() {
     CREATE TABLE slice(id INTEGER PRIMARY KEY, parent_id INTEGER, track_id INTEGER, arg_set_id INTEGER, args_json TEXT);
     CREATE TABLE dev_agentprof_capture_markers(slice_id INTEGER, capture_id INTEGER);
     CREATE TABLE dev_agentprof_capture_runs(capture_id INTEGER PRIMARY KEY, start_ts INTEGER, end_ts INTEGER, session TEXT);
+    CREATE TABLE _dev_agentprof_profile_captures(root_capture_id INTEGER, capture_id INTEGER);
     CREATE TABLE dev_agentprof_messages(id INTEGER PRIMARY KEY, message_start_ts INTEGER, message_ns INTEGER,
       provider TEXT, model TEXT, first_ns INTEGER, input_tokens INTEGER, output_tokens INTEGER,
       cost_usd REAL DEFAULT NULL, cost_input_usd REAL DEFAULT NULL, cost_output_usd REAL DEFAULT NULL,
@@ -67,7 +68,8 @@ function fixture() {
     CREATE TABLE flow(slice_out INTEGER, slice_in INTEGER);
     CREATE TABLE metadata(name TEXT, str_value TEXT);
     CREATE INDEX flow_out ON flow(slice_out); CREATE INDEX flow_in ON flow(slice_in);
-    INSERT INTO dev_agentprof_capture_runs VALUES (1,0,100000000000000,'session-1'),(2,0,100000000000000,'session-2');`);
+    INSERT INTO dev_agentprof_capture_runs VALUES (1,0,100000000000000,'session-1'),(2,0,100000000000000,'session-2');
+    INSERT INTO _dev_agentprof_profile_captures VALUES (1,1),(2,2);`);
   function add(id: number, kind: string, start: number, duration: number, options: {capture?: number; parent?: number; incomplete?: boolean; args?: Record<string, unknown>} = {}) {
     const capture = options.capture ?? 1;
     const argsJson = JSON.stringify(options.args ?? {});

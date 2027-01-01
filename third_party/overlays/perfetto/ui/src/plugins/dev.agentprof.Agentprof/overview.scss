@@ -568,6 +568,11 @@
   .ap-cost-cache-read {background: #18a389;}
   .ap-cost-output {background: #9965cd;}
   .ap-cost-other {background: #8c879f;}
+  .ap-sys-harness {background: #3979e8;}
+  .ap-sys-child {background: #18a389;}
+  .ap-sys-runnable {background: #d89535;}
+  .ap-sys-iowait {background: #dc4c41;}
+  .ap-sys-gap {background: #8c879f;}
   .ap-legend {display: flex; gap: 16px; flex-wrap: wrap; font-size: var(--pf-font-size-m);}
   .ap-legend > span {display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px;}
   .ap-legend i {display: inline-block; width: 12px; height: 12px; margin-right: 4px; border-radius: 2px;}

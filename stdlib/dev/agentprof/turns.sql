@@ -612,9 +612,55 @@ DROP TABLE _dev_agentprof_turn_prompt_lookup;
 CREATE PERFETTO VIEW dev_agentprof_turns_with_prompts AS
 SELECT
   t.*,
+  COALESCE(p.root_capture_id, t.capture_id) AS root_capture_id,
+  CASE
+    WHEN p.root_capture_id IS NOT NULL
+    AND t.capture_id != p.root_capture_id THEN 1
+    ELSE 0
+  END AS is_subagent,
+  (t.display_end_ts - t.start_ts) / 1e6 AS duration_ms,
   SUBSTR(EXTRACT_ARG(s.arg_set_id, 'debug.text'), 1, 2048) AS prompt_text
 FROM dev_agentprof_turns AS t
+LEFT JOIN _dev_agentprof_profile_captures AS p USING (capture_id)
 LEFT JOIN slice AS s ON s.id = t.prompt_id;
+
+-- Per-profile turn rollup for cross-profile comparison on the Turns tab and
+-- comparison workflows. Every profile has a row.
+CREATE PERFETTO VIEW dev_agentprof_profile_turn_summary AS
+SELECT
+  p.root_capture_id,
+  COUNT(t.prompt_id) AS turns,
+  SUM(
+    CASE
+      WHEN t.prompt_id IS NOT NULL
+      AND t.capture_id = p.root_capture_id THEN 1
+      ELSE 0
+    END
+  ) AS root_turns,
+  SUM(CASE WHEN t.prompt_id IS NOT NULL AND NOT t.incomplete THEN 1 ELSE 0 END) AS completed_turns,
+  SUM((t.display_end_ts - t.start_ts) / 1e6) AS total_turn_ms,
+  AVG((t.display_end_ts - t.start_ts) / 1e6) AS avg_turn_ms,
+  MAX((t.display_end_ts - t.start_ts) / 1e6) AS longest_turn_ms,
+  SUM(t.models_only_ns) / 1e6 AS models_only_ms,
+  SUM(t.tools_only_ns) / 1e6 AS tools_only_ms,
+  SUM(t.overlap_ns) / 1e6 AS overlap_ms,
+  SUM(t.unattributed_ns) / 1e6 AS unattributed_ms,
+  COALESCE(SUM(t.model_calls), 0) AS model_calls,
+  COALESCE(SUM(t.tools), 0) AS tools,
+  SUM(t.output_tokens) AS output_tokens,
+  SUM(t.cost_usd) AS cost_usd,
+  COALESCE(SUM(t.cost_samples), 0) AS cost_samples,
+  CASE
+    WHEN COUNT(t.prompt_id) > 0 THEN 1.0 * SUM(t.model_calls)
+    / COUNT(t.prompt_id)
+  END AS avg_responses_per_turn,
+  CASE
+    WHEN COUNT(t.prompt_id) > 0 THEN 1.0 * SUM(t.tools) / COUNT(t.prompt_id)
+  END AS avg_tools_per_turn
+FROM _dev_agentprof_profile_captures AS p
+LEFT JOIN dev_agentprof_turns AS t USING (capture_id)
+GROUP BY
+  p.root_capture_id;
 
 -- Unassigned operations grouped by capture and kind.
 CREATE PERFETTO VIEW dev_agentprof_turn_unassigned AS

@@ -24,6 +24,7 @@ function trace(): QueryEngine {
     }
   }
   tables.set(turnsPageQuery(0, 1), asTable([turnRow]));
+  tables.set(turnsPageQuery(0, 3), asTable([{...turnRow, prompt_id: 200n, capture_id: 3n, root_capture_id: 3n}]));
   tables.set(turnEventsQuery(100), asTable(turnEvents.map((event) => ({...event, has_inference: 0n}))));
   tables.set(LINKED_SPANS_QUERY, asTable([{root_capture_id: 1n, span_id: 1n}]));
   tables.set(inferenceWindowQuery(1, 1), asTable(windowSteps));
@@ -186,9 +187,13 @@ test('the text of an element has the numbers that it draws', async () => {
 });
 
 test('text of a comparison has both profiles', async () => {
-  const {log} = await make('<ap-tools profile="2" baseline="1"></ap-tools>');
+  const {log} = await make('<ap-tools profile="2" baseline="1"></ap-tools>\n<ap-turns profile="1" baseline="2"></ap-turns>\n<ap-system profile="1" baseline="2"></ap-system>');
   expect(log[0]).toContain('dev_agentprof_profile_tools (2 rows)');
   expect(log[0]).toContain('dev_agentprof_profile_tools, baseline (2 rows)');
+  expect(log[1]).toContain('dev_agentprof_profile_turn_summary (1 row)');
+  expect(log[1]).toContain('dev_agentprof_profile_turn_summary, baseline (1 row)');
+  expect(log[2]).toContain('dev_agentprof_system_process_groups (2 rows)');
+  expect(log[2]).toContain('dev_agentprof_system_process_groups, baseline (2 rows)');
 });
 
 test('text uses columns that the profile queries have', () => {

@@ -142,6 +142,10 @@ const SECTIONS = {
     modules: ['turns'],
     select: id => turnsPageSelect(0, id),
   },
+  turn_summary: {
+    modules: ['turns'],
+    select: id => `SELECT * FROM dev_agentprof_profile_turn_summary ${ofRoot(id)}`.trimEnd(),
+  },
   turn_unassigned: {
     modules: ['turns'],
     select: totals('dev_agentprof_turn_unassigned_totals', 'dev_agentprof_profile_unassigned_totals'),
@@ -261,6 +265,11 @@ const SECTIONS = {
   system_summary: {
     modules: ['system'],
     select: id => `SELECT * FROM dev_agentprof_system_profile_summary ${ofRoot(id)}`,
+  },
+  system_process_groups: {
+    modules: ['system'],
+    select: id => `SELECT * FROM dev_agentprof_system_process_groups ${ofRoot(id)}
+      ORDER BY COALESCE(running_ms, 0) + COALESCE(uninterruptible_ms, 0) DESC, peak_rss_bytes DESC, process_name ASC LIMIT 200`,
   },
   system_processes: {
     modules: ['system'],

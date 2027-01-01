@@ -4,7 +4,7 @@ import {expect, test, vi} from 'vitest';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
 import {drawView, liveHost, onlyIn, reportHost} from '../../core/embedder/agentprof_view_testing';
 import {formatCostUsd} from './profile_format';
-import {claudeSession, piSession, profileData, profileRows, PROMPT} from './profile_testing';
+import {claudeSession, piSession, profileData, profileRows, PROMPT, turnRow} from './profile_testing';
 import {ProfileViews, type ProfileActions, type ProfileScope} from './profile_views';
 
 type Card = Exclude<{[K in keyof ProfileViews]: ProfileViews[K] extends () => unknown ? K : never}[keyof ProfileViews], 'reset' | 'baselineRowFor'>;
@@ -33,6 +33,7 @@ const CARDS: Readonly<Record<Card, {shows: string[]; ui?: string[]; report?: str
   parallelCard: {shows: ['Up to 2 tools ran at once.']},
   hostCard: {shows: ['500.0 ms'], ui: ['[Explore system]']},
   healthCard: {shows: ['Lane overflows', '1 child sessions have no retained recording']},
+  turnComparisonCard: {shows: []},
   unassignedTurnsNote: {shows: ['3 operations'],
     ui: ['3 operations could not be attributed unambiguously to a turn. Inspect them in the full timeline.'],
     report: ['3 operations could not be attributed unambiguously to a turn. Inspect them in the trace.']},
@@ -45,6 +46,8 @@ const CARDS: Readonly<Record<Card, {shows: string[]; ui?: string[]; report?: str
     ui: ['Inspect up to the latest 2,000 observations and 500 largest item changes. The timeline retains all data.', '[Open bash in timeline]'],
     report: ['Inspect up to the latest 2,000 observations and 500 largest item changes. The trace retains all data.', '[Copy the event ID of bash]']},
   systemCard: {shows: ['10.4%', 'Kernel sched']},
+  processGroupsCard: {shows: ['Processes by program', 'bash']},
+  toolSystemSummaryCard: {shows: ['Tool system summary', '114.0 ms']},
   processesCard: {shows: ['harness', 'child']},
   threadsCard: {shows: ['main', '450.0 ms']},
   toolSystemCard: {shows: ['bash,node']},
@@ -68,9 +71,27 @@ test.each(Object.entries(CARDS))('%s shows the same in the UI and in a report', 
 test('comparing with another profile shows the same differences in both', () => {
   const baseline = {
     baselineCaptureId: 3,
-    baselineData: profileData({activity: [{...profileRows.activity![0]!, models_only_ms: 8850}]}),
+    data: profileData({turns: [turnRow]}),
+    baselineData: profileData({
+      activity: [{...profileRows.activity![0]!, models_only_ms: 8850}],
+      turn_summary: [{...profileRows.turn_summary![0]!, root_capture_id: 3n, total_turn_ms: 15000, avg_turn_ms: 15000,
+        models_only_ms: 9000, tools_only_ms: 1000, model_calls: 4n, tools: 3n, cost_usd: 0.068,
+        avg_responses_per_turn: 4, avg_tools_per_turn: 3}],
+      turns: [{...turnRow, prompt_id: 200n, capture_id: 3n, root_capture_id: 3n, duration_ms: 15000,
+        display_end_ts: (turnRow.start_ts as bigint) + 15_000_000_000n, models_only_ns: 9_000_000_000n,
+        tools_only_ns: 1_000_000_000n, model_calls: 4n, tools: 3n, cost_usd: 0.068}],
+      system_summary: [{...profileRows.system_summary![0]!, root_capture_id: 3n, harness_cpu_ms: 900, child_cpu_ms: 600,
+        total_cpu_ms: 1500, runnable_delay_ms: 200, uninterruptible_ms: 100, wait_ms: 300, child_processes: 10n,
+        peak_tree_rss_bytes: 900000000, host_cpu_busy_pct: 25.0, min_mem_available_pct: 55.0}],
+      system_process_groups: [{...profileRows.system_process_groups![1]!, root_capture_id: 3n, instances: 4n,
+        running_ms: 600, peak_rss_bytes: 16000000}],
+      system_tool_summary: [{...profileRows.system_tool_summary![0]!, calls: 3n, cpu_ms: 300, child_cpu_ms: 250,
+        uninterruptible_ms: 40, spawned_children: 6n}],
+      system_turns: [{...profileRows.system_turns![0]!, prompt_id: 200n, harness_cpu_ms: 900, child_cpu_ms: 600}],
+    }),
   };
-  for (const card of ['overviewCard', 'activityCard', 'costCard', 'contextSummaryCard', 'modelsCard', 'toolSummaryCard'] as const) {
+  for (const card of ['overviewCard', 'activityCard', 'costCard', 'contextSummaryCard', 'modelsCard', 'toolSummaryCard',
+    'hostCard', 'turnComparisonCard', 'systemCard', 'processGroupsCard', 'toolSystemSummaryCard'] as const) {
     const without = draw(reportHost(), card).content();
     const live = draw(liveHost().host, card, baseline).content();
     const saved = draw(reportHost(), card, baseline).content();
@@ -79,6 +100,16 @@ test('comparing with another profile shows the same differences in both', () => 
   }
   const headline = draw(reportHost(), 'overviewCard', baseline).root;
   expect(headline.querySelector('.ap-delta--better')?.textContent).toContain('+10');
+  const turnsCmp = draw(reportHost(), 'turnComparisonCard', baseline).root;
+  expect(turnsCmp.textContent).toContain('How do turns compare?');
+  expect(turnsCmp.querySelectorAll('.ap-compare-bars-stack').length).toBe(1);
+  expect(turnsCmp.querySelectorAll('.ap-delta--better').length).toBeGreaterThan(0);
+  const sysCmp = draw(reportHost(), 'systemCard', baseline).root;
+  expect(sysCmp.querySelectorAll('.ap-compare-bars-stack').length).toBe(1);
+  expect(sysCmp.querySelectorAll('.ap-delta--better').length).toBeGreaterThan(0);
+  const procCmp = draw(reportHost(), 'processGroupsCard', baseline).root;
+  expect(procCmp.textContent).toContain('bash');
+  expect(procCmp.querySelectorAll('.ap-delta--better').length).toBeGreaterThan(0);
 });
 
 test('left-out text is not shown as missing from the recording', () => {

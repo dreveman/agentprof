@@ -91,6 +91,9 @@ and process-tree breakdown (harness process vs spawned tool subprocesses):
 INCLUDE PERFETTO MODULE dev.agentprof.system;
 SELECT * FROM dev_agentprof_system_profile_summary LIMIT 100;
 SELECT * FROM dev_agentprof_system_host_summary LIMIT 100;
+SELECT * FROM dev_agentprof_system_process_groups
+ORDER BY root_capture_id, COALESCE(running_ms, 0) + COALESCE(uninterruptible_ms, 0) DESC
+LIMIT 50;
 SELECT
   capture_id,
   pid,
@@ -107,6 +110,9 @@ FROM dev_agentprof_system_process_summary
 ORDER BY COALESCE(running_ms, 0) + COALESCE(uninterruptible_ms, 0) DESC, peak_rss_bytes DESC
 LIMIT 50;
 ```
+
+Use `dev_agentprof_system_process_groups` (keyed by `process_group_key = relation || ':' || process_name`)
+when comparing process trees across profiles, since OS PIDs never match across runs.
 
 When `has_thread_state = 1`, inspect per-thread scheduling states and correlate
 slow completed tool calls with overlapping process-tree activity:

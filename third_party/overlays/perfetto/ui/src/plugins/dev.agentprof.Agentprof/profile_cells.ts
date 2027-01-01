@@ -13,8 +13,8 @@ import {modelDisplayName} from './model_display';
 import {duration, number, numericOrUndefined, sessionExcerpt, value, type Row} from './profile_format';
 import {modelCallDescription, toolDescription, toolOutputSummary} from './tool_description';
 
-export function metric(label: string, v: string): m.Children {
-  return m(Card, {className: 'ap-metric'}, m('.ap-label', label), m('strong', v));
+export function metric(label: string, v: string, detail?: m.Children): m.Children {
+  return m(Card, {className: 'ap-metric'}, m('.ap-label', label), m('strong', v), detail);
 }
 
 export function headlineMetric(label: string, v: string, explanation: string, detail?: m.Children): m.Children {
