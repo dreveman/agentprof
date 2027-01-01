@@ -1042,6 +1042,27 @@ try {
   assert.equal(await page.locator('.ap-profile-count').textContent(), '2 profiles');
   assert.deepEqual(await page.locator('.ap-session-summary .ap-session-label').allTextContents(),
     ['codemode']);
+  // The main Pi vs Claude Code link opens Pi's Summary with Claude Code pinned as baseline.
+  await page.locator('.ap-baseline-bar').filter({hasText: 'claude-code'}).waitFor({timeout: 60000});
+  await page.locator('.ap-compare-bars-stack').first().waitFor({timeout: 60000});
+  assert.ok(await page.locator('.ap-delta--better').count() > 0, 'Default comparison opens with baseline deltas');
+  // Verify comparison on Turns and System tabs.
+  await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Turns', {exact: true}).click();
+  await page.getByRole('heading', {name: 'How do turns compare?', exact: true}).waitFor({timeout: 60000});
+  await page.locator('.ap-turn-activity-compare').first().waitFor({timeout: 60000});
+  assert.ok(await page.locator('.ap-turn-duration-group .ap-delta').count() > 0, 'Turn header renders duration delta');
+  await page.locator('.ap-turn .ap-turn-toggle').first().click();
+  await page.locator('.ap-turn-baseline-note').first().waitFor({timeout: 60000});
+  assert.ok(await page.locator('.ap-turn-system .ap-delta').count() > 0, 'Turn system summary renders deltas');
+  await page.screenshot({path: 'artifacts/screenshots/agentprof-comparison-turns.png'});
+  await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('System', {exact: true}).click();
+  await page.getByRole('heading', {name: 'Processes by program', exact: true}).waitFor({timeout: 60000});
+  await page.getByRole('heading', {name: 'Tool system summary', exact: true}).waitFor({timeout: 60000});
+  await page.locator('.ap-compare-bars-stack').first().waitFor({timeout: 60000});
+  assert.ok(await page.locator('.ap-delta--better').count() > 0, 'System tab renders baseline deltas');
+  await page.screenshot({path: 'artifacts/screenshots/agentprof-comparison-system.png'});
+  await page.locator('.ap-tabs .pf-tab-strip__tab-title').getByText('Summary', {exact: true}).click();
+  await page.locator('.ap-session-summary .ap-session-label').first().waitFor();
   assert.equal(await page.getByText('Classic', {exact: true}).count(), 0);
   assert.equal(await page.locator('.ap-session-summary tbody tr').count(), 1);
   const harnessExample = await page.evaluate(async () => {

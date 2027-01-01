@@ -17,12 +17,12 @@ export const TAB_QUERIES: Record<OverviewTab, readonly OverviewSection[]> = {
   Inference: [],
   Summary: ['summary', 'headline', 'runs', 'session_activity', 'activity', 'context_latest',
     'models', 'tools', 'concurrency', 'health', 'system_summary', 'system_tool_summary'],
-  Turns: ['summary', 'responses', 'turns', 'turn_unassigned', 'system_summary', 'system_turns'],
+  Turns: ['summary', 'responses', 'turns', 'turn_summary', 'turn_unassigned', 'system_summary', 'system_turns'],
   Tools: ['summary', 'tools', 'slow', 'scripts', 'script_calls', 'system_summary', 'system_tool_summary', 'system_tools', 'system_processes'],
   Sessions: ['summary', 'sessions', 'capture_activity', 'system_summary', 'system_sessions'],
   Context: ['summary', 'context_latest', 'context_snapshots', 'context_changes',
     'context_history', 'context_compactions', 'context_cache'],
-  System: ['summary', 'system_summary', 'system_processes', 'system_threads', 'system_tools'],
+  System: ['summary', 'system_summary', 'system_process_groups', 'system_processes', 'system_threads', 'system_tool_summary', 'system_tools'],
 };
 
 export function createTurnSetup(query: () => Promise<unknown>) {
@@ -71,7 +71,7 @@ export class OverviewLoader<Row> {
     if (pending) return pending;
     if (this.data[key] !== undefined || this.disposed) return Promise.resolve();
     this.data[key] = {};
-    const generation = key === 'turns' || key === 'turn_unassigned' || key === 'system_turns' ? this.turnGeneration : undefined;
+    const generation = key === 'turns' || key === 'turn_summary' || key === 'turn_unassigned' || key === 'system_turns' ? this.turnGeneration : undefined;
     const task = Promise.resolve()
       .then(() => this.current(generation) ? this.query(key) : [])
       .then((rows) => {if (this.current(generation)) this.data[key] = {rows};})
@@ -92,7 +92,7 @@ export class OverviewLoader<Row> {
   retryTurns() {
     if (this.disposed || !(this.data.turns?.error || this.data.turn_unassigned?.error)) return;
     this.turnGeneration++;
-    for (const key of ['turns', 'turn_unassigned', 'system_turns'] as const) {
+    for (const key of ['turns', 'turn_summary', 'turn_unassigned', 'system_turns'] as const) {
       delete this.data[key];
       this.sections.delete(key);
     }

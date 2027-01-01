@@ -341,7 +341,7 @@ try {
   };
   for (const [example, tabs] of [
     ['glimmer', ['Turns', 'Tools', 'Context', 'Sessions', 'Summary']],
-    ['comparison', ['Turns', 'Tools', 'Context', 'Sessions', 'Summary']],
+    ['comparison', ['Turns', 'Tools', 'Context', 'Sessions', 'System', 'Summary']],
     ['claude', ['Tools', 'System']],
   ]) {
     roundTrip(`open and sorted rows on all tabs of ${example}`, `#!/agentprof?agentprof_example=${example}`, everyTab(tabs, 100), tabs);
@@ -477,10 +477,10 @@ try {
     const links = page.locator('.ap-home__moments a');
     await links.first().waitFor();
     await page.screenshot({path: 'artifacts/screenshots/agentprof-moments.png', fullPage: true});
-    assert.ok(await links.count() >= 3);
+    assert.ok(await links.count() >= 2);
     const hrefs = await links.evaluateAll(links => links.map(link => link.getAttribute('href')));
     for (const readme of ['README.md', 'examples/glimmer/README.md', 'examples/sglang/README.md', 'examples/harness-comparison/README.md']) {
-      hrefs.push(...(await readFile(readme, 'utf8')).match(/#!\/\?agentprof_example=\w+&example_state=[\w-]+/g));
+      hrefs.push(...((await readFile(readme, 'utf8')).match(/#!\/\?agentprof_example=\w+&example_state=[\w-]+/g) ?? []));
     }
     for (const href of hrefs) {
       const [, example, state] = /agentprof_example=(\w+)&example_state=([\w-]+)/.exec(href);
@@ -489,9 +489,15 @@ try {
     }
     await links.last().click();
     await page.waitForFunction(() => window.app.trace && !window.app.isLoadingTrace && location.hash.includes('/viewer?'));
-    await page.getByRole('button', {name: 'Clear baseline'}).waitFor();
     await page.getByRole('button', {name: 'More options'}).click();
     await page.getByRole('button', {name: 'Save UI state'}).waitFor();
+    await page.goto('about:blank');
+    await page.goto('http://127.0.0.1:10000/');
+    await page.getByRole('button', {name: 'Open Pi vs Claude Code example'}).click();
+    await page.waitForFunction(() => window.app.trace && !window.app.isLoadingTrace && location.hash === '#!/agentprof?agentprof_example=comparison');
+    await page.getByRole('button', {name: 'Clear baseline'}).waitFor();
+    await page.locator('.ap-baseline-bar').filter({hasText: 'claude-code'}).waitFor();
+    await page.locator('.ap-session-summary .ap-session-label').filter({hasText: 'codemode'}).waitFor();
     await page.context().close();
   };
 

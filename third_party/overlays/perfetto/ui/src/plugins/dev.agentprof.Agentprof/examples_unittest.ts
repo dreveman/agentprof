@@ -25,3 +25,8 @@ test('a page that the example does not have opens its start page', () => {
     expect(requestedExampleRoute(endToEnd, hash)).toBe('/agentprof');
   }
 });
+
+test('Pi vs Claude Code opens in its default comparison summary state without moments', () => {
+  expect(EXAMPLES.comparison.defaultState).toBe('compare-summary');
+  expect('moments' in EXAMPLES.comparison).toBe(false);
+});

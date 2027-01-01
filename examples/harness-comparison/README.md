@@ -64,5 +64,5 @@ conversations, credentials and scratch workspaces are excluded from the repo.
 `npm run check:example` validates source checksums, session identity, usage,
 context composition, nested tools, flows and import health.
 
-Open Claude Code's tools compared with Pi's, next to the timeline:
-`https://ui.agentprof.dev/#!/?agentprof_example=comparison&example_state=compare-tools`
+Open Pi codemode's summary with Claude Code pinned as the baseline:
+`https://ui.agentprof.dev/#!/agentprof?agentprof_example=comparison`

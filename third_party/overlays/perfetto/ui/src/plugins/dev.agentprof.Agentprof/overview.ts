@@ -407,7 +407,7 @@ export class Overview implements m.ClassComponent<Attrs> {
       const data: ProfileData = {};
       const ensureTurns = this.loadTurns!;
       const loader: OverviewLoader<Row> = new OverviewLoader<Row>(async key => {
-        if (key === 'turns' || key === 'turn_unassigned' || key === 'system_turns') await ensureTurns();
+        if (key === 'turns' || key === 'turn_summary' || key === 'turn_unassigned' || key === 'system_turns') await ensureTurns();
         return this.readRows(overviewQueryFor(key, profileId));
       }, () => {if (!this.loading) m.redraw();}, data, {
         details: async id => {
@@ -445,7 +445,8 @@ export class Overview implements m.ClassComponent<Attrs> {
       return undefined;
     }
     const entry = this.ensureProfileCache(this.baselineCaptureId);
-    if (this.tab === 'Summary' || this.tab === 'Turns' || this.tab === 'Tools' || this.tab === 'Context') {
+    if (this.tab === 'Summary' || this.tab === 'Turns' || this.tab === 'Tools' ||
+        this.tab === 'Context' || this.tab === 'System' || this.tab === 'Sessions') {
       entry.loader.open(this.tab);
     }
     return entry.data;
@@ -742,9 +743,11 @@ export class Overview implements m.ClassComponent<Attrs> {
     const aligned = summary !== undefined && number(summary.clock_errors) === 0;
     const selectedProfile = profiles?.find(row => number(row.capture_id) === this.selectedProfileId);
     const views = this.views;
+    const baselineData = this.baselineCacheData();
+    const comparingProfile = baselineData !== undefined;
     views.show({
       data: this.data, profiles, profileId: this.selectedProfileId, baselineCaptureId: this.baselineCaptureId,
-      baselineData: this.baselineCacheData(), deltaMode: this.deltaMode,
+      baselineData, deltaMode: this.deltaMode,
     });
     setOverviewActiveContext(trace, {
       activeTabKey: customTab?.key ?? (this.tab === 'Inference' && inferenceSection !== 'summary'
@@ -777,12 +780,17 @@ export class Overview implements m.ClassComponent<Attrs> {
           views.hostCard(),
           views.healthCard(),
         ] : this.tab === 'Turns' ? [
+          views.turnComparisonCard(),
           views.turns(rows => this.loader && m(TurnsView, {
             host: traceHost(trace), rows, read: (sql: string) => this.readDetails(sql),
             exploreInference: (spanId: number, messageId: number) => this.selectInference('steps', spanId, messageId),
             loader: this.loader, clockAligned: aligned,
             systemByPrompt: hasSystemData && this.data.system_turns?.rows
               ? new Map(this.data.system_turns.rows.map(r => [number(r.prompt_id), r])) : undefined,
+            baselineTurns: comparingProfile ? baselineData?.turns?.rows : undefined,
+            baselineSystemByPrompt: comparingProfile && baselineData?.system_turns?.rows
+              ? new Map(baselineData.system_turns.rows.map(r => [number(r.prompt_id), r])) : undefined,
+            deltaMode: this.deltaMode,
           })),
           views.unassignedTurnsNote(),
           this.data.turns?.rows?.length === 0 && views.responsesCard(),
@@ -794,6 +802,8 @@ export class Overview implements m.ClassComponent<Attrs> {
         ] : this.tab === 'Context' ? views.contextCard()
           : this.tab === 'System' ? [
             views.systemCard(),
+            views.processGroupsCard(),
+            views.toolSystemSummaryCard(),
             views.processesCard(),
             views.threadsCard(),
             views.toolSystemCard(),

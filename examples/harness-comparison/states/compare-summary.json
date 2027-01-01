@@ -5,14 +5,7 @@
     "id": "c52826258b10cad42c18df4bae01fa34f74033d4",
     "title": "pi-vs-claude-code"
   },
-  "page": "/viewer",
-  "scroll": {
-    "timeline": {
-      "row": "CPU Scheduling/CPU 0 Scheduling",
-      "nth": 0,
-      "top": 4
-    }
-  },
+  "page": "/agentprof",
   "perfetto": {
     "version": 1,
     "expandedTrackGroups": [
@@ -52,25 +45,8 @@
       {
         "id": "dev.agentprof.Views",
         "state": {
-          "agentprof.layout.route": "/agentprof/tools",
-          "agentprof.overview.baseline": 304,
-          "agentprof.overview.profile": 409
-        }
-      },
-      {
-        "id": "dev.perfetto.StackSamples",
-        "state": {
-          "areaSelectionFlamegraphStates": {
-            "linux.perf": {
-              "selectedMetricId": "cpu-clock",
-              "addedMetricIds": [],
-              "displayMode": "flamegraph",
-              "filters": [],
-              "view": {
-                "kind": "TOP_DOWN"
-              }
-            }
-          }
+          "agentprof.overview.baseline": 409,
+          "agentprof.overview.profile": 304
         }
       }
     ],

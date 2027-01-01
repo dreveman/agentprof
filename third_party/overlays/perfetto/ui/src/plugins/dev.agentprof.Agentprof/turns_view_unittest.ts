@@ -212,3 +212,39 @@ test('priced turns show turn cost, response cost and expandable 4-way breakdown;
   expect(unpriced.root.textContent).not.toContain('$');
   expect(unpriced.root.querySelector('.ap-turn-response')).toBeNull();
 });
+
+test('TurnsView compares matching root turns against baseline turns and skips subagent turns', async () => {
+  const baseTurn: Row = {
+    ...turnRow,
+    prompt_id: 200n, capture_id: 3n, root_capture_id: 3n, is_subagent: 0n,
+    display_end_ts: (turnRow.start_ts as bigint) + 15_000_000_000n,
+    models_only_ns: 9_000_000_000n, tools_only_ns: 1_000_000_000n,
+    model_calls: 4n, tools: 3n, cost_usd: 0.068,
+  };
+  const subagentTurn: Row = {
+    ...turnRow,
+    prompt_id: 101n, capture_id: 2n, root_capture_id: 1n, is_subagent: 1n, turn_number: 1n,
+  };
+  const loader = {
+    turnDetails: new Map([[100, {rows: events}], [101, {rows: events}]]),
+    openTurn: vi.fn(), retryTurn: vi.fn(), moreTurns: vi.fn(),
+  };
+  const curSys = new Map([[100, {prompt_id: 100n, harness_cpu_ms: 500, child_cpu_ms: 300, runnable_ms: 80,
+    uninterruptible_ms: 40, peak_tree_rss_bytes: 450_000_000, spawned_children: 2n}]]);
+  const baseSys = new Map([[200, {prompt_id: 200n, harness_cpu_ms: 900, child_cpu_ms: 600, runnable_ms: 200,
+    uninterruptible_ms: 100, peak_tree_rss_bytes: 900_000_000, spawned_children: 8n}]]);
+  const view = drawView(reportHost(), () => m(TurnsView, {
+    host: reportHost(), loader, clockAligned: true, rows: [turnRow, subagentTurn],
+    open: [100], systemByPrompt: curSys, baselineTurns: [baseTurn], baselineSystemByPrompt: baseSys, deltaMode: 'both',
+  }));
+  const cards = view.root.querySelectorAll('.ap-turn');
+  expect(cards).toHaveLength(2);
+  // Root Turn 1 matches baseline Turn 1: header delta, parallel activity bar, baseline note, system deltas.
+  expect(cards[0]!.querySelectorAll('.ap-turn-activity-compare').length).toBe(1);
+  expect(cards[0]!.querySelector('.ap-turn-duration-group .ap-delta--better')?.textContent).toContain('−5.00 s');
+  expect(cards[0]!.querySelector('.ap-turn-baseline-note')?.textContent).toContain('Baseline Turn 1:');
+  expect(cards[0]!.querySelector('.ap-turn-system .ap-delta--better')?.textContent).toContain('−700.0 ms');
+  // Subagent Turn 1 must NOT match root baseline Turn 1.
+  expect(cards[1]!.querySelectorAll('.ap-turn-activity-compare').length).toBe(0);
+  expect(cards[1]!.querySelector('.ap-turn-duration-group .ap-delta')).toBeNull();
+});

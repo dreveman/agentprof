@@ -284,12 +284,20 @@ function profileName(row: Row): string {
 }
 
 interface TurnsSnapshot {
+  readonly profiles: Row[];
   readonly profileId: number;
   readonly rows: Row[];
+  readonly allRows: Row[];
+  readonly data: ProfileData;
   readonly details: Map<number, QueryState<Row>>;
   readonly steps?: Map<string, Row[]>;
   readonly aligned: boolean;
   readonly systemByPrompt?: Map<number, Row>;
+  readonly baselineCaptureId?: number;
+  readonly baselineData?: ProfileData;
+  readonly baselineTurns?: Row[];
+  readonly baselineSystemByPrompt?: Map<number, Row>;
+  readonly contentOmitted: boolean;
 }
 
 const PROMPT_OMITTED = 'Prompt not included in this report';
@@ -298,46 +306,91 @@ const TURNS: ReportElement = {
   about: 'Turns with their model responses and tool calls on a timeline',
   params: {
     profile: PROFILE_PARAMS.profile,
+    baseline: PROFILE_PARAMS.baseline,
     turn: 'Show only the turn with this number',
     limit: 'Most turns to include (default 10)',
     open: 'Show the turns expanded (no value)',
     steps: 'Include the inference steps and kernels of linked model responses (no value)',
   },
   async load(source, {params}): Promise<TurnsSnapshot> {
-    const id = number((await source.profile(params.profile)).capture_id);
-    const data = await sections(source, ['system_turns'], id);
+    const profile = await source.profile(params.profile);
+    const id = number(profile.capture_id);
+    const data = await sections(source, ['turn_summary', 'system_turns'], id);
     const all = await source.rows(turnsPageQuery(0, id));
     const matching = params.turn === undefined ? all : all.filter((row) => String(row.turn_number) === params.turn);
     if (params.turn !== undefined && matching.length === 0) throw new Error(`There is no turn="${params.turn}".`);
-    const rows = matching.slice(0, count(params, 'limit', 10)).map((row): Row => ({
+    const sanitizePrompt = (row: Row, total: Row['total_turns']): Row => ({
       ...row,
       prompt_text: source.includeContent ? row.prompt_text ?? null : PROMPT_OMITTED,
-      // The page query returns only the first turns, but counts all.
-      total_turns: params.turn === undefined ? row.total_turns! : matching.length,
-    }));
+      total_turns: total,
+    });
+    const allRows = all.map((row) => sanitizePrompt(row, row.total_turns!));
+    const rows = matching.slice(0, count(params, 'limit', 10))
+      .map((row) => sanitizePrompt(row, params.turn === undefined ? row.total_turns! : matching.length));
     const details = new Map<number, QueryState<Row>>();
     const steps = params.steps === undefined ? undefined : new Map<string, Row[]>();
     for (const row of rows) details.set(number(row.prompt_id), {rows: await turnEvents(source, number(row.prompt_id), steps)});
+    const baseline = params.baseline === undefined ? undefined : await source.profile(params.baseline);
+    const baselineCaptureId = baseline && number(baseline.capture_id);
+    const baselineData = baselineCaptureId === undefined ? undefined : await sections(source, ['turn_summary', 'system_turns'], baselineCaptureId);
+    const baselineTurns = baselineCaptureId === undefined ? undefined
+      : (await source.rows(turnsPageQuery(0, baselineCaptureId))).map((row) => sanitizePrompt(row, row.total_turns!));
     return {
-      profileId: id, rows, details, steps,
+      profiles: baseline ? [profile, baseline] : [profile],
+      profileId: id, rows, allRows, data, details, steps,
       aligned: number(data.summary?.rows?.[0]?.clock_errors) === 0,
       systemByPrompt: data.system_turns?.rows && new Map(data.system_turns.rows.map((row) => [number(row.prompt_id), row])),
+      baselineCaptureId,
+      baselineData,
+      baselineTurns,
+      baselineSystemByPrompt: baselineData?.system_turns?.rows &&
+        new Map(baselineData.system_turns.rows.map((row) => [number(row.prompt_id), row])),
+      contentOmitted: !source.includeContent,
     };
   },
-  text: ({profileId, rows, details, systemByPrompt, steps}: TurnsSnapshot) => turnTables(profileId,
-    rows.map((row) => row.prompt_text === PROMPT_OMITTED ? {...row, prompt_text: null} : row), details, systemByPrompt,
-    [...steps ?? []].flatMap(([, found]) => found.filter((row) => row.match_status !== undefined && row.step_id !== null))),
+  text: ({profileId, rows, details, systemByPrompt, steps, data, baselineCaptureId, baselineData}: TurnsSnapshot) => [
+    ...turnTables(profileId,
+      rows.map((row) => row.prompt_text === PROMPT_OMITTED ? {...row, prompt_text: null} : row), details, systemByPrompt,
+      [...steps ?? []].flatMap(([, found]) => found.filter((row) => row.match_status !== undefined && row.step_id !== null))),
+    ...baselineData ? [
+      ...sectionTables(['turn_summary'], data, profileId),
+      ...sectionTables(['turn_summary'], baselineData, baselineCaptureId!, BASELINE),
+    ] : [],
+  ],
   view: (data: TurnsSnapshot, {host}, {params}) => {
-    const {steps} = data;
-    return m('.report-turns', m(TurnsView, {
-      host,
-      rows: data.rows,
-      clockAligned: data.aligned,
-      systemByPrompt: data.systemByPrompt,
-      open: params.open === undefined ? [] : data.rows.map((row) => number(row.prompt_id)),
-      read: steps && ((sql: string) => saved(steps, sql)),
-      loader: {turnDetails: data.details, openTurn() {}, retryTurn() {}, moreTurns() {}},
-    }));
+    const {steps, baselineCaptureId, baselineData, baselineTurns, baselineSystemByPrompt} = data;
+    const [profile, baseline] = data.profiles;
+    const comparisonCard = baselineCaptureId !== undefined ? (() => {
+      const views = new ProfileViews(host);
+      views.show({
+        profiles: data.profiles,
+        profileId: data.profileId,
+        data: {...data.data, turns: {rows: data.allRows}},
+        baselineCaptureId,
+        baselineData: baselineData ? {...baselineData, turns: {rows: baselineTurns ?? []}} : undefined,
+        deltaMode: 'both',
+        contentOmitted: data.contentOmitted,
+      });
+      return [
+        baseline && m('p.report-comparison',
+          m('strong', 'Current: '), profileName(profile!), ' · ', m('strong', 'Baseline: '), profileName(baseline)),
+        views.turnComparisonCard(),
+      ];
+    })() : undefined;
+    return m('.report-turns',
+      comparisonCard,
+      m(TurnsView, {
+        host,
+        rows: data.rows,
+        clockAligned: data.aligned,
+        systemByPrompt: data.systemByPrompt,
+        baselineTurns,
+        baselineSystemByPrompt,
+        deltaMode: 'both',
+        open: params.open === undefined ? [] : data.rows.map((row) => number(row.prompt_id)),
+        read: steps && ((sql: string) => saved(steps, sql)),
+        loader: {turnDetails: data.details, openTurn() {}, retryTurn() {}, moreTurns() {}},
+      }));
   },
 };
 
@@ -678,7 +731,9 @@ export const ELEMENTS: Readonly<Record<string, ReportElement>> = {
   'sessions': profileElement('Sessions and subagents',
     ['sessions', 'capture_activity', 'system_sessions'], (views) => views.sessionsCard()),
   'health': profileElement('Gaps and errors in the recording', ['summary', 'health'], (views) => views.healthCard()),
-  'system': profileElement('CPU, memory and I/O of the host and the agent', ['system_summary'], (views) => views.systemCard(), hasSystem),
+  'system': profileElement('CPU, memory and I/O of the host and the agent',
+    ['system_summary', 'system_process_groups', 'system_tool_summary'],
+    (views) => [views.systemCard(), views.processGroupsCard(), views.toolSystemSummaryCard()], hasSystem),
   'processes': profileElement('Processes the agent started',
     ['system_processes'], (views) => views.processesCard(), hasSystem),
   'threads': profileElement('Threads with the most CPU time', ['system_threads'], (views) => views.threadsCard(),

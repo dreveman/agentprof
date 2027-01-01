@@ -35,7 +35,7 @@ test('elements are found with their attributes, text and line', () => {
 test('all mistakes of a page are reported with their lines', () => {
   expect(problems('<ap-chart></ap-chart>\n<ap-turns limt="1"></ap-turns>\n</ap-context>\n<ap-models>text</ap-models>\n<ap-tools/>\n<ap-tools a=b></ap-tools>')).toEqual([
     expect.stringMatching(/^Line 1: Unknown element <ap-chart>\. Known elements: value, table, /),
-    expect.stringMatching(/^Line 2: <ap-turns> has no attribute "limt"\. It has profile, turn, /),
+    expect.stringMatching(/^Line 2: <ap-turns> has no attribute "limt"\. It has profile, baseline, turn, /),
     'Line 3: </ap-context> has no opening tag.',
     'Line 4: <ap-models> must be empty.',
     'Line 5: <ap-tools> needs a closing tag: </ap-tools>.',

@@ -34,6 +34,10 @@ test('delta formatting follows the metric kind and display mode', () => {
   expect(deltaText(0.067, 0.108, 'cost')).toBe('−$0.041 (−38%)');
   expect(deltaText(0.0042, 0.0084, 'cost')).toBe('−$0.0042 (−50%)');
   expect(deltaText(2.5, 1.0, 'cost')).toBe('+$1.50 (+150%)');
+  expect(deltaText(10.4, 25.4, 'percent')).toBe('−15.0 pts (−59%)');
+  expect(deltaText(10.4, 25.4, 'percent', 'percent')).toBe('−15.0 pts');
+  expect(deltaText(100 * 1024 * 1024, 250 * 1024 * 1024, 'bytes')).toBe('−150.0 MiB (−60%)');
+  expect(deltaText(2 * 1024 * 1024 * 1024, 1024 * 1024 * 1024, 'bytes')).toBe('+1.00 GiB (+100%)');
 });
 
 test('classifyDelta applies metric polarity and deadband threshold', () => {

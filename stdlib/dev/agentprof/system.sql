@@ -824,8 +824,14 @@ WITH
       root_capture_id,
       SUM(CASE WHEN depth = 0 THEN running_ms END) AS harness_cpu_ms,
       SUM(CASE WHEN depth >= 1 THEN running_ms END) AS child_cpu_ms,
+      SUM(running_ms) AS total_cpu_ms,
       SUM(runnable_ms) AS runnable_delay_ms,
       SUM(uninterruptible_ms) AS uninterruptible_ms,
+      CASE
+        WHEN COUNT(runnable_ms) + COUNT(uninterruptible_ms) > 0 THEN SUM(
+          COALESCE(runnable_ms, 0) + COALESCE(uninterruptible_ms, 0)
+        )
+      END AS wait_ms,
       SUM(io_wait_ms) AS io_wait_ms,
       SUM(CASE WHEN depth >= 1 THEN 1 ELSE 0 END) AS child_processes,
       SUM(peak_rss_bytes) AS peak_tree_rss_bytes,
@@ -859,8 +865,10 @@ SELECT
   cov.unaligned_system_machine,
   pa.harness_cpu_ms,
   pa.child_cpu_ms,
+  pa.total_cpu_ms,
   pa.runnable_delay_ms,
   pa.uninterruptible_ms,
+  pa.wait_ms,
   pa.io_wait_ms,
   COALESCE(pa.child_processes, 0) AS child_processes,
   pa.peak_tree_rss_bytes,
@@ -874,6 +882,52 @@ SELECT
 FROM cov
 LEFT JOIN proc_agg AS pa ON pa.root_capture_id = cov.root_capture_id
 LEFT JOIN host_agg AS ha ON ha.root_capture_id = cov.root_capture_id;
+
+-- Per-profile process breakdown grouped by program name and tree relation, for
+-- cross-profile comparison where OS PIDs do not match across runs.
+CREATE PERFETTO VIEW dev_agentprof_system_process_groups AS
+WITH
+  proc_dedup AS (
+    SELECT
+      root_capture_id,
+      upid,
+      COALESCE(MIN(process_name), 'unknown') AS process_name,
+      MIN(depth) AS depth,
+      CASE
+        WHEN MIN(depth) = 0 THEN 'harness'
+        WHEN MIN(depth) = 1 THEN 'child'
+        ELSE 'descendant'
+      END AS relation,
+      MAX(thread_count) AS thread_count,
+      MAX(running_ms) AS running_ms,
+      MAX(runnable_ms) AS runnable_ms,
+      MAX(uninterruptible_ms) AS uninterruptible_ms,
+      MAX(io_wait_ms) AS io_wait_ms,
+      MAX(peak_rss_bytes) AS peak_rss_bytes,
+      MAX(perf_samples) AS perf_samples
+    FROM dev_agentprof_system_process_summary
+    GROUP BY
+      root_capture_id,
+      upid
+  )
+SELECT
+  root_capture_id,
+  relation || ':' || process_name AS process_group_key,
+  process_name,
+  relation,
+  COUNT(*) AS instances,
+  SUM(thread_count) AS thread_count,
+  SUM(running_ms) AS running_ms,
+  SUM(runnable_ms) AS runnable_ms,
+  SUM(uninterruptible_ms) AS uninterruptible_ms,
+  SUM(io_wait_ms) AS io_wait_ms,
+  SUM(peak_rss_bytes) AS peak_rss_bytes,
+  SUM(perf_samples) AS perf_samples
+FROM proc_dedup
+GROUP BY
+  root_capture_id,
+  process_name,
+  relation;
 
 -- Per-profile, per-tool-name system activity rollup (for Tools summary tables).
 -- Preserves NULL CPU/I/O when kernel thread states were not recorded and counts

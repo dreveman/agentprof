@@ -4,7 +4,7 @@
 // share, errors) or higher (throughput) is generally preferable, while
 // remaining descriptive only across profiles that may cover different tasks.
 
-export type DeltaKind = 'duration' | 'tokens' | 'count' | 'rate' | 'share' | 'cost';
+export type DeltaKind = 'duration' | 'tokens' | 'count' | 'rate' | 'share' | 'percent' | 'bytes' | 'cost';
 export type DeltaMode = 'both' | 'percent' | 'off';
 export type MetricPolarity = 'higher_is_better' | 'lower_is_better' | 'neutral';
 export type DeltaTone = 'better' | 'worse' | 'neutral';
@@ -67,6 +67,13 @@ function formatAbsolute(difference: number, kind: DeltaKind): string {
     return `${prefix}$${formatted}`;
   }
   if (kind === 'share') return `${prefix}${(amount * 100).toFixed(1)} pts`;
+  if (kind === 'percent') return `${prefix}${amount.toFixed(1)} pts`;
+  if (kind === 'bytes') {
+    if (amount >= 1024 * 1024 * 1024) return `${prefix}${(amount / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+    if (amount >= 1024 * 1024) return `${prefix}${(amount / (1024 * 1024)).toFixed(1)} MiB`;
+    if (amount >= 1024) return `${prefix}${(amount / 1024).toFixed(1)} KiB`;
+    return `${prefix}${Math.round(amount)} B`;
+  }
   if (kind === 'rate') return `${prefix}${amount.toLocaleString('en-US', {maximumFractionDigits: 1})}`;
   return prefix + grouped(Math.round(amount));
 }
@@ -84,9 +91,9 @@ export function deltaText(value: unknown, baseline: unknown, kind: DeltaKind,
   const delta = computeDelta(value, baseline);
   if (delta === undefined) return undefined;
   if (delta.difference === 0) return '±0';
-  // Context share is itself a percentage; its absolute delta (points) is the
-  // clearest form, so percent-only mode still shows points for it.
-  if (kind === 'share') {
+  // Percentage metrics (0..1 share or 0..100 percent) are clearest as points,
+  // so percent-only mode still shows points for them.
+  if (kind === 'share' || kind === 'percent') {
     return mode === 'both' && delta.percent !== undefined
       ? `${formatAbsolute(delta.difference, kind)} (${formatPercent(delta.percent)})`
       : formatAbsolute(delta.difference, kind);
