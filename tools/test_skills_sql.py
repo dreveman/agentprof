@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -393,22 +394,28 @@ class SkillsSqlTest(unittest.TestCase):
             self.assertIn("PROFILE_OK", out, profile_view)
 
     def test_profile_turn_summary_and_system_process_groups(self):
-        out = self.query("""
-          INCLUDE PERFETTO MODULE dev.agentprof.turns;
-          INCLUDE PERFETTO MODULE dev.agentprof.system;
-          SELECT CASE WHEN
-            (SELECT COUNT(*) FROM dev_agentprof_profile_turn_summary) = 2
-            AND (SELECT SUM(turns) FROM dev_agentprof_profile_turn_summary) = 2
-            AND (SELECT SUM(root_turns) FROM dev_agentprof_profile_turn_summary) = 2
-            AND (SELECT SUM(completed_turns) FROM dev_agentprof_profile_turn_summary) = 2
-            AND (SELECT COUNT(*) FROM dev_agentprof_turns_with_prompts
-                 WHERE is_subagent = 0 AND duration_ms > 0 AND root_capture_id IS NOT NULL) = 2
-            AND (SELECT COUNT(*) FROM dev_agentprof_system_profile_summary
-                 WHERE has_system_data = 1 AND total_cpu_ms > 0 AND wait_ms > 0) = 2
-            AND (SELECT COUNT(*) FROM dev_agentprof_system_process_groups
-                 WHERE process_group_key = 'descendant:node') = 2
-          THEN 'COMPARE_SQL_OK' ELSE 'FAILED' END AS result;
-        """, ROOT / "artifacts/examples/agentprof-comparison-example.pftrace")
+        source = ROOT / "examples/harness-comparison"
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "comparison.tar"
+            with tarfile.open(bundle, "w") as tar:
+                for name in ("pi-codemode.pftrace", "claude-code.pftrace", "comparison.system.pftrace"):
+                    tar.add(source / name, arcname=name)
+            out = self.query("""
+              INCLUDE PERFETTO MODULE dev.agentprof.turns;
+              INCLUDE PERFETTO MODULE dev.agentprof.system;
+              SELECT CASE WHEN
+                (SELECT COUNT(*) FROM dev_agentprof_profile_turn_summary) = 2
+                AND (SELECT SUM(turns) FROM dev_agentprof_profile_turn_summary) = 2
+                AND (SELECT SUM(root_turns) FROM dev_agentprof_profile_turn_summary) = 2
+                AND (SELECT SUM(completed_turns) FROM dev_agentprof_profile_turn_summary) = 2
+                AND (SELECT COUNT(*) FROM dev_agentprof_turns_with_prompts
+                     WHERE is_subagent = 0 AND duration_ms > 0 AND root_capture_id IS NOT NULL) = 2
+                AND (SELECT COUNT(*) FROM dev_agentprof_system_profile_summary
+                     WHERE has_system_data = 1 AND total_cpu_ms > 0 AND wait_ms > 0) = 2
+                AND (SELECT COUNT(*) FROM dev_agentprof_system_process_groups
+                     WHERE process_group_key = 'descendant:node') = 2
+              THEN 'COMPARE_SQL_OK' ELSE 'FAILED' END AS result;
+            """, bundle)
         self.assertIn("COMPARE_SQL_OK", out, out)
 
     def test_inference_links_and_step_evidence_on_real_sglang_trace(self):
