@@ -148,6 +148,7 @@ export const DOC_SECTIONS = [
       { slug: 'evidence-reports', title: 'Evidence Reports', source: 'docs/evidence-reports.md' },
       { slug: 'investigating-agents', title: 'Exploring & Investigating Traces', source: 'docs/investigating-agents.md' },
       { slug: 'recording', title: 'Recording Controls & Privacy', source: 'docs/recording.md' },
+      { slug: 'google-drive', title: 'Google Drive Sharing', source: 'docs/google-drive.md' },
     ],
   },
   {

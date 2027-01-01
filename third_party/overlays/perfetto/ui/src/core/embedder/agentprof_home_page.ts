@@ -644,11 +644,31 @@ export class AgentprofHomePage implements m.ClassComponent<HomePageAttrs> {
         m(
           'a',
           {
-            href: 'https://github.com/dreveman/agentprof',
+            href: 'https://agentprof.dev',
             target: '_blank',
             rel: 'noopener',
           },
           'Agent Profiler',
+        ),
+        m('span', '·'),
+        m(
+          'a',
+          {
+            href: 'https://agentprof.dev/docs/',
+            target: '_blank',
+            rel: 'noopener',
+          },
+          'Docs',
+        ),
+        m('span', '·'),
+        m(
+          'a',
+          {
+            href: 'https://github.com/dreveman/agentprof',
+            target: '_blank',
+            rel: 'noopener',
+          },
+          'GitHub',
         ),
         m('span', '·'),
         m(

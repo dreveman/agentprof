@@ -47,6 +47,7 @@ import {
 } from '../../plugins/dev.agentprof.Agentprof/ui_state_commands';
 import './agentprof_topbar.scss';
 
+const DOCS = 'https://agentprof.dev/docs/';
 const REPO = 'https://github.com/dreveman/agentprof';
 const AGENTPROF_OVERVIEW_COMMAND = 'dev.agentprof.Agentprof.OpenOverview';
 const PYTORCH_OVERVIEW_COMMAND = 'org.pytorch.PyTorchProfiler.OpenOverview';
@@ -330,8 +331,7 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
       app.closeCurrentTrace();
       navigateHome(app);
     };
-    const external = (path: string) =>
-      window.open(`${REPO}${path}`, '_blank', 'noopener');
+    const external = (url: string) => window.open(url, '_blank', 'noopener');
 
     const actions: Action[] = [];
     if (trace) {
@@ -508,15 +508,14 @@ export class AgentprofActions implements m.ClassComponent<{app: App}> {
       ? []
       : [
           {
-            label: 'Help',
-            icon: 'help_outline',
-            run: () => external('/blob/main/docs/investigating-agents.md'),
+            label: 'Docs',
+            icon: 'menu_book',
+            run: () => external(DOCS),
           },
-          {label: 'GitHub', icon: 'code', run: () => external('')},
           {
             label: 'Report a bug',
             icon: 'bug_report',
-            run: () => external('/issues/new'),
+            run: () => external(`${REPO}/issues/new`),
           },
         ];
 
