@@ -36,6 +36,12 @@ muse plugins marketplace add agentprof-skill 'dreveman/agentprof#ai-agents'
 muse plugins install agentprof-skill@agentprof-skill
 ```
 
+### Google Antigravity
+
+```sh
+agy plugin install https://github.com/dreveman/agentprof/tree/ai-agents/plugins/agentprof-skill
+```
+
 ### Pi (recorder + skill together)
 
 ```sh

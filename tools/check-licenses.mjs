@@ -35,7 +35,7 @@ for (const file of files.filter(file => file.endsWith('/plugin.json'))) {
 }
 const license = readFileSync('LICENSE', 'utf8');
 assert.ok(license.includes('Version 2.0, January 2004'), 'Root license is Apache-2.0');
-for (const directory of ['pi-tracing', 'claude-tracing', 'claude-tracing/legacy', 'codex-tracing', 'muse-tracing']) {
+for (const directory of ['pi-tracing', 'claude-tracing', 'claude-tracing/legacy', 'codex-tracing', 'muse-tracing', 'agy-tracing']) {
   const file = `packages/${directory}/LICENSE`;
   assert.equal(readFileSync(file, 'utf8'), license, `${file} must ship the full Apache license`);
 }

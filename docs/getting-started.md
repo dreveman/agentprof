@@ -56,6 +56,17 @@ muse
 
 Type `tracing start`, run your task, then type `tracing stop` or exit Muse to save the recording. See the [Muse Code plugin guide](../packages/muse-tracing/README.md).
 
+### Google Antigravity
+
+Requires Google Antigravity (`agy` CLI, App, or IDE) with plugins enabled and Node.js 16.20.2+:
+
+```sh
+agy plugin install https://github.com/dreveman/agentprof/tree/main/packages/agy-tracing
+agy
+```
+
+Type `tracing start`, run your task, then type `tracing stop` (or exit `agy --no-server`) to save the recording—or let Antigravity call the bundled `tracing_start` / `tracing_stop` MCP tools. Subagents join the same trace automatically. See the [Antigravity plugin guide](../packages/agy-tracing/README.md).
+
 ## 2. Investigate & review
 
 - **Have an agent analyze it (recommended):** Install the [AI analysis skill](ai-skills.md) and ask your agent to investigate the recording and produce an offline HTML [Evidence Report](evidence-reports.md).

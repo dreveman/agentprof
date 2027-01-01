@@ -10,11 +10,12 @@ export const HARNESS_SVGS = {
   claude: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#D97757" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/></svg>`,
   codex: `<svg viewBox="0 0 512 509.639" aria-hidden="true"><path fill="currentColor" d="M412.037 221.764a90.834 90.834 0 004.648-28.67 90.79 90.79 0 00-12.443-45.87c-16.37-28.496-46.738-46.089-79.605-46.089-6.466 0-12.943.683-19.264 2.04a90.765 90.765 0 00-67.881-30.515h-.576c-.059.002-.149.002-.216.002-39.807 0-75.108 25.686-87.346 63.554-25.626 5.239-47.748 21.31-60.682 44.03a91.873 91.873 0 00-12.407 46.077 91.833 91.833 0 0023.694 61.553 90.802 90.802 0 00-4.649 28.67 90.804 90.804 0 0012.442 45.87c16.369 28.504 46.74 46.087 79.61 46.087a91.81 91.81 0 0019.253-2.04 90.783 90.783 0 0067.887 30.516h.576l.234-.001c39.829 0 75.119-25.686 87.357-63.588 25.626-5.242 47.748-21.312 60.682-44.033a91.718 91.718 0 0012.383-46.035 91.83 91.83 0 00-23.693-61.553l-.004-.005zM275.102 413.161h-.094a68.146 68.146 0 01-43.611-15.8 56.936 56.936 0 002.155-1.221l72.54-41.901a11.799 11.799 0 005.962-10.251V241.651l30.661 17.704c.326.163.55.479.596.84v84.693c-.042 37.653-30.554 68.198-68.21 68.273h.001zm-146.689-62.649a68.128 68.128 0 01-9.152-34.085c0-3.904.341-7.817 1.005-11.663.539.323 1.48.897 2.155 1.285l72.54 41.901a11.832 11.832 0 0011.918-.002l88.563-51.137v35.408a1.1 1.1 0 01-.438.94l-73.33 42.339a68.43 68.43 0 01-34.11 9.12 68.359 68.359 0 01-59.15-34.11l-.001.004zm-19.083-158.36a68.044 68.044 0 0135.538-29.934c0 .625-.036 1.731-.036 2.5v83.801l-.001.07a11.79 11.79 0 005.954 10.242l88.564 51.13-30.661 17.704a1.096 1.096 0 01-1.034.093l-73.337-42.375a68.36 68.36 0 01-34.095-59.143 68.412 68.412 0 019.112-34.085l-.004-.003zm251.907 58.621l-88.563-51.137 30.661-17.697a1.097 1.097 0 011.034-.094l73.337 42.339c21.109 12.195 34.132 34.746 34.132 59.132 0 28.604-17.849 54.199-44.686 64.078v-86.308c.004-.032.004-.065.004-.096 0-4.219-2.261-8.119-5.919-10.217zm30.518-45.93c-.539-.331-1.48-.898-2.155-1.286l-72.54-41.901a11.842 11.842 0 00-5.958-1.611c-2.092 0-4.15.558-5.957 1.611l-88.564 51.137v-35.408l-.001-.061a1.1 1.1 0 01.44-.88l73.33-42.303a68.301 68.301 0 0134.108-9.129c37.704 0 68.281 30.577 68.281 68.281a68.69 68.69 0 01-.984 11.545v.005zm-191.843 63.109l-30.668-17.704a1.09 1.09 0 01-.596-.84v-84.692c.016-37.685 30.593-68.236 68.281-68.236a68.332 68.332 0 0143.689 15.804 63.09 63.09 0 00-2.155 1.222l-72.54 41.9a11.794 11.794 0 00-5.961 10.248v.068l-.05 102.23zm16.655-35.91l39.445-22.782 39.444 22.767v45.55l-39.444 22.767-39.445-22.767v-45.535z"/></svg>`,
   muse: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path fill="#0082FB" d="M5.21566 12.2946C5.21566 11.8137 5.03842 11.4863 4.6187 10.821C4.16268 10.0982 2.76322 8.00886 2.30627 7.32052C1.84933 6.63248 1.53546 6.29985 0.977897 6.29985C0.35448 6.30016 0 6.75834 0 7.24052C0 7.7227 0.286784 8.10179 0.607724 8.58028C1.08146 9.28661 2.68633 11.6646 3.18239 12.3899C2.70886 13.0637 1.2199 15.3465 0.587415 16.2838C0.265245 16.7616 0.000307708 17.0776 0.000307708 17.5435C0.000307708 18.0094 0.346172 18.4753 0.969589 18.4753C1.52716 18.4753 1.84963 18.1512 2.30658 17.4632C2.76353 16.7752 4.04729 14.7391 4.5067 14.0326C4.97072 13.2307 5.21566 12.755 5.21566 12.2946Z"/><path fill="currentColor" d="M20.4257 9.80188C20.4586 8.7849 19.8844 8.40765 19.2939 8.40765C18.6213 8.40765 18.1458 8.86706 17.6864 9.58864C17.1462 10.4107 15.8154 12.7717 15.1032 14.0463C15.1791 13.2078 15.2945 11.9481 15.3571 11.3438C15.5048 9.94958 15.6196 8.62089 15.6196 7.86639C15.6196 6.91496 15.2094 6.32447 14.4715 6.32447C13.8973 6.32447 13.4545 6.60325 13.0117 7.32513C12.6674 7.86639 11.5027 9.86742 10.3873 12.1146C10.2982 12.3058 9.77366 13.3178 9.54375 13.7604C9.64787 13.0767 9.87707 11.5401 10.0211 10.3367C10.2257 8.76767 10.3894 7.59038 10.3894 6.7211C10.3894 5.85183 9.87157 5.38965 9.11615 5.38965C8.51089 5.38965 8.01701 5.70628 7.44991 6.29831C6.94803 6.82265 6.37077 7.57899 5.87413 8.29011C5.38211 8.94614 5.28056 9.27231 5.28056 9.64095C5.28056 9.89942 5.3898 10.1388 5.56704 10.3096C5.71689 10.4536 5.93198 10.5687 6.18092 10.5687C6.59694 10.5687 6.90465 10.3745 7.26559 9.86619C7.60101 9.41602 8.08193 8.66187 8.39719 8.15669C8.1684 9.58196 7.65514 12.7857 7.56622 13.3941C7.30375 15.0508 7.15635 16.2567 7.15635 17.077C7.15635 17.8974 7.50068 18.4789 8.23887 18.4789C8.97706 18.4789 9.50171 17.9377 9.94481 17.1995C10.5516 16.1662 11.4209 14.411 11.9295 13.3614C12.4253 12.345 13.2398 10.6446 13.608 9.87466C13.3904 11.5818 12.7855 16.4113 12.7991 17.2324C12.8154 17.9869 13.1108 18.4789 13.8161 18.4789C14.5214 18.4789 14.8331 18.118 15.4891 17.0684C16.1741 16.0044 17.6799 13.28 18.4014 11.9635C18.3308 12.6067 18.2304 13.5722 18.1462 14.5754C18.0643 15.4446 17.9985 16.4124 18.0151 16.9373C18.0314 17.4623 18.1628 17.8888 18.4416 18.1839C18.704 18.4626 19.0813 18.6103 19.5404 18.6103C20.0601 18.6103 20.4097 18.4626 20.7543 18.1839C21.0331 17.9706 21.3229 17.6469 21.7282 17.1352C22.1581 16.593 22.8713 15.5489 23.231 14.9197C23.5907 14.2904 24 13.5901 24 13.0217C24 12.4534 23.6624 12.1109 23.1507 12.1109C22.5547 12.1109 22.2307 12.5743 21.9027 13.1156C21.5475 13.7029 20.8536 14.8291 20.0511 16.0097C20.1505 14.5349 20.3634 11.306 20.4257 9.80188Z"/></svg>`,
+  antigravity: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path fill="#4285F4" d="M12 3c2.4 0 4.3 2.5 6.8 9.2 1.6 4.2 2.9 6.8 2.2 8.1-.5.9-1.7.9-3.1-.1-1.6-1.1-3.4-3.1-5.9-3.1s-4.3 2-5.9 3.1c-1.4 1-2.6 1-3.1.1-.7-1.3.6-3.9 2.2-8.1C7.7 5.5 9.6 3 12 3z"/><path fill="#34A853" fill-opacity="0.85" d="M12 7.5c1.5 0 2.8 2 4.3 6.1-1.3-.7-2.7-1.2-4.3-1.2s-3 .5-4.3 1.2C9.2 9.5 10.5 7.5 12 7.5z"/></svg>`,
   nvidia: `<svg viewBox="0 0 351 259" aria-hidden="true"><path fill="#76B900" fill-rule="evenodd" d="M114.4 0.4L269.6 0.4L269.6 164.6L115.1 164.9L114.0 163.0L114.0 148.0L115.1 146.1L133.0 146.0L149.9 143.9L165.9 140.9L191.9 133.9L209.7 127.7L233.7 116.7L247.7 107.7L250.6 104.3L243.7 99.3L223.0 88.1L190.7 112.7L167.7 124.7L142.9 131.9L135.0 133.0L115.1 132.9L114.4 132.6L114.1 131.9L113.6 119.4L96.3 112.7L84.8 104.3L73.3 89.7L66.1 73.9L66.1 73.1L66.3 72.3L69.8 68.8L83.3 59.3L96.3 53.3L113.3 49.3L113.6 35.4L108.0 35.0L102.1 36.1L85.3 41.3L67.3 51.3L56.8 59.8L50.7 66.7L47.3 70.3L47.1 71.1L47.1 71.9L55.3 89.7L60.3 97.7L67.8 107.3L75.8 115.3L87.3 123.7L100.3 129.7L113.3 132.8L113.9 143.9L113.6 144.6L112.9 144.9L109.0 145.0L86.3 138.7L72.3 131.7L56.8 120.3L41.8 104.3L32.3 90.7L24.3 75.7L22.1 69.9L22.8 67.8L41.3 52.3L58.3 41.3L86.3 28.3L107.1 23.1L113.6 23.4L114.1 32.9L114.4 33.6L115.1 33.9L132.9 35.1L141.7 37.3L155.7 43.3L172.3 54.8L184.3 66.8L185.6 69.8L175.3 82.3L163.3 93.3L152.7 100.7L140.7 106.7L131.0 109.0L120.1 108.9L114.3 106.7L113.6 62.4L108.1 62.1L100.3 64.3L92.8 68.8L86.3 75.3L90.3 85.7L96.3 94.7L106.3 103.7L113.6 107.4L114.4 118.6L120.0 120.0L137.9 118.9L151.7 114.7L162.7 109.7L175.7 101.7L189.3 91.3L208.3 73.3L211.6 68.8L208.3 63.8L191.7 48.3L175.7 37.3L161.7 30.3L149.9 26.1L136.9 23.1L114.4 21.6ZM115.1 49.1L114.0 51.0L114.4 61.6L123.7 64.3L129.3 67.8L133.7 72.3L142.3 85.7L144.7 85.7L154.3 77.3L163.6 69.3L162.3 66.8L153.7 59.3L145.7 54.3L133.9 50.1L128.0 49.0Z"/><path fill="currentColor" fill-rule="evenodd" d="M0.4 194.4L37.9 194.1L47.7 196.3L55.3 200.8L59.7 207.3L61.9 215.1L61.6 255.6L45.4 255.6L45.0 226.0L44.9 221.1L43.7 216.3L39.7 211.3L33.9 209.1L18.4 209.4L17.9 254.9L16.0 256.0L0.4 255.6ZM65.4 194.4L83.6 194.4L97.3 241.6L100.9 232.9L112.4 194.4L129.6 194.4L126.7 204.7L109.6 255.6L86.1 255.9L84.3 254.7L67.1 201.9ZM138.3 194.3L153.0 194.0L154.9 195.1L155.0 254.0L153.9 255.9L139.0 256.0L137.1 254.9L137.0 197.0ZM166.4 194.4L196.0 194.0L203.9 195.1L214.7 199.3L219.3 203.8L221.7 207.3L224.9 217.1L225.0 233.0L221.7 244.7L218.3 249.3L211.7 253.7L202.9 255.9L166.4 255.6ZM234.4 194.4L249.0 194.0L250.9 195.1L250.6 255.6L236.0 256.0L234.1 254.9ZM283.3 194.3L305.6 194.4L328.7 251.3L329.6 255.6L312.3 255.7L308.7 246.3L308.3 245.8L307.7 245.3L305.0 245.0L280.1 245.1L278.3 247.3L275.6 255.6L258.4 255.7L280.3 199.3ZM293.8 206.4L283.4 233.3L283.4 233.7L284.1 233.9L293.0 234.0L302.9 233.9L303.6 233.6L303.9 233.0ZM184.1 208.1L183.0 210.0L183.4 242.6L193.9 242.9L203.3 239.3L206.7 234.7L207.9 230.9L207.9 220.1L205.7 214.3L201.7 210.3L195.9 208.1Z"/></svg>`,
 };
 
 function harnessBadge(key) {
-  const labels = { pi: 'Pi', claude: 'Claude Code', codex: 'Codex', muse: 'Muse Code', nvidia: 'NVIDIA' };
+  const labels = { pi: 'Pi', claude: 'Claude Code', codex: 'Codex', muse: 'Muse Code', antigravity: 'Antigravity', nvidia: 'NVIDIA' };
   const svg = HARNESS_SVGS[key] || '';
   return `<span class="ap-badge-icon ap-badge-icon--${key}" title="${labels[key] || key}">${svg}</span>`;
 }
@@ -215,6 +216,7 @@ ${renderHeader({ section: 'home', brand })}
             <span class="hero-chip">${harnessBadge('claude')} Claude Code</span>
             <span class="hero-chip">${harnessBadge('codex')} Codex</span>
             <span class="hero-chip">${harnessBadge('muse')} Muse Code</span>
+            <span class="hero-chip">${harnessBadge('antigravity')} Antigravity</span>
           </div>
         </div>
 
@@ -435,6 +437,7 @@ ${renderHeader({ section: 'home', brand })}
                 <button type="button" class="mini-tab is-active" role="tab" aria-selected="true" data-tab="claude">${harnessBadge('claude')} Claude Code</button>
                 <button type="button" class="mini-tab" role="tab" aria-selected="false" data-tab="codex">${harnessBadge('codex')} Codex</button>
                 <button type="button" class="mini-tab" role="tab" aria-selected="false" data-tab="muse">${harnessBadge('muse')} Muse Code</button>
+                <button type="button" class="mini-tab" role="tab" aria-selected="false" data-tab="antigravity">${harnessBadge('antigravity')} Antigravity</button>
                 <button type="button" class="mini-tab" role="tab" aria-selected="false" data-tab="pi">${harnessBadge('pi')} Pi</button>
               </div>
               <div class="skill-install__panel is-active" data-panel="claude">
@@ -451,6 +454,10 @@ codex plugin add agentprof-skill@agentprof</code></pre>
                 <pre><code>muse plugins marketplace add agentprof-skill 'dreveman/agentprof#ai-agents'
 muse plugins install agentprof-skill@agentprof-skill</code></pre>
                 <button type="button" class="copy-inline" data-copy="muse plugins marketplace add agentprof-skill 'dreveman/agentprof#ai-agents'&#10;muse plugins install agentprof-skill@agentprof-skill" aria-label="Copy install commands">Copy</button>
+              </div>
+              <div class="skill-install__panel" data-panel="antigravity">
+                <pre><code>agy plugin install https://github.com/dreveman/agentprof/tree/ai-agents/plugins/agentprof-skill</code></pre>
+                <button type="button" class="copy-inline" data-copy="agy plugin install https://github.com/dreveman/agentprof/tree/ai-agents/plugins/agentprof-skill" aria-label="Copy install command">Copy</button>
               </div>
               <div class="skill-install__panel" data-panel="pi">
                 <pre><code>pi install git:github.com/dreveman/agentprof@ai-agents</code></pre>
@@ -642,7 +649,7 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
           <div class="home-item__icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M9 6h6M6 9v6a3 3 0 0 0 3 3h6"/></svg>
           </div>
-          <h3>Native plugins for Pi, Claude Code, Codex &amp; Muse</h3>
+          <h3>Native plugins for Pi, Claude Code, Codex, Muse &amp; Antigravity</h3>
           <p>Capture prompts, streamed TTFT, tool executions, codemode scripts, context composition, and multi-process subagent delegation flows into ordinary <code>.pftrace</code> files.</p>
         </div>
         <div class="home-item">
@@ -741,6 +748,7 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
           <button type="button" class="harness-tab" role="tab" aria-selected="false" data-tab="claude">${harnessBadge('claude')} <span>Claude Code</span></button>
           <button type="button" class="harness-tab" role="tab" aria-selected="false" data-tab="codex">${harnessBadge('codex')} <span>Codex</span></button>
           <button type="button" class="harness-tab" role="tab" aria-selected="false" data-tab="muse">${harnessBadge('muse')} <span>Muse Code</span></button>
+          <button type="button" class="harness-tab" role="tab" aria-selected="false" data-tab="antigravity">${harnessBadge('antigravity')} <span>Antigravity</span></button>
         </div>
 
         <div class="quickstart-panel is-active" data-panel="pi">
@@ -861,6 +869,36 @@ muse plugins approve agentprof</code>
               <h3>Investigate or open UI</h3>
               <p>Native session logs supply response timing, token usage, tools, and subagents—open in <a href="${UI_URL}/" target="_blank" rel="noopener">ui.agentprof.dev</a>.</p>
               <a href="${REPO_URL}/blob/main/packages/muse-tracing/README.md" class="qstep__link" target="_blank" rel="noopener">Muse Code plugin guide →</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="quickstart-panel" data-panel="antigravity">
+          <div class="quickstart-steps">
+            <div class="qstep">
+              <span class="qstep__num">1</span>
+              <h3>Install Antigravity plugins</h3>
+              <div class="qstep__cmd">
+                <code>agy plugin install https://github.com/dreveman/agentprof/tree/main/packages/agy-tracing
+agy plugin install https://github.com/dreveman/agentprof/tree/ai-agents/plugins/agentprof-skill</code>
+                <button type="button" class="copy-inline" data-copy="agy plugin install https://github.com/dreveman/agentprof/tree/main/packages/agy-tracing&#10;agy plugin install https://github.com/dreveman/agentprof/tree/ai-agents/plugins/agentprof-skill">Copy</button>
+              </div>
+              <p>Requires Google Antigravity with plugins enabled and Node.js 16.20.2+.</p>
+            </div>
+            <div class="qstep">
+              <span class="qstep__num">2</span>
+              <h3>Record your session</h3>
+              <div class="qstep__cmd">
+                <code>agy</code>
+                <button type="button" class="copy-inline" data-copy="agy">Copy</button>
+              </div>
+              <p>Type <code>tracing start</code>, run your task, then <code>tracing stop</code>—or call the bundled MCP tools.</p>
+            </div>
+            <div class="qstep">
+              <span class="qstep__num">3</span>
+              <h3>Investigate or open UI</h3>
+              <p>Subagents, compactions, context cache reuse, and companion Linux OS traces join one recording—open in <a href="${UI_URL}/" target="_blank" rel="noopener">ui.agentprof.dev</a>.</p>
+              <a href="${REPO_URL}/blob/main/packages/agy-tracing/README.md" class="qstep__link" target="_blank" rel="noopener">Antigravity plugin guide →</a>
             </div>
           </div>
         </div>

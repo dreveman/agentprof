@@ -41,9 +41,12 @@ class PublishTest(unittest.TestCase):
         tree = self.tree("0.3.0")
         marketplace = json.loads((tree / ".claude-plugin/marketplace.json").read_text())
         plugin = tree / marketplace["plugins"][0]["source"]
-        for directory in (".claude-plugin", ".codex-plugin"):
+        for directory in (".claude-plugin", ".codex-plugin", ".antigravity-plugin"):
             manifest = json.loads((plugin / directory / "plugin.json").read_text())
             self.assertEqual(("agentprof-skill", "0.3.0"), (manifest["name"], manifest["version"]))
+        agy_manifest = json.loads((plugin / ".antigravity-plugin/plugin.json").read_text())
+        self.assertEqual("https://antigravity.google/schemas/v1/plugin.json", agy_manifest["$schema"])
+        self.assertTrue((plugin / agy_manifest["logo"]).is_file())
         self.assertTrue(os.access(plugin / "skills/agentprof/bin/trace_processor", os.X_OK))
         pi = json.loads((tree / "package.json").read_text())["pi"]
         self.assertTrue((tree / pi["skills"][0] / "agentprof/SKILL.md").is_file())

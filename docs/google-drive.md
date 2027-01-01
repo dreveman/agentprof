@@ -50,7 +50,7 @@ configured) or **More options → Open from Google Drive**.
 ## Automatic trace uploads & Evidence Report deep links
 
 During setup, the `agentprof` skill also offers **optional automatic uploads**
-for local harness plugins (**Pi**, **Claude Code**, **Codex**, and **Muse Code**):
+for local harness plugins (**Pi**, **Claude Code**, **Codex**, **Muse Code**, and **Google Antigravity**):
 
 - Settings are stored privately in `~/.config/agentprof/drive.json` (`0600`
   permissions, honoring `XDG_CONFIG_HOME`).
@@ -59,7 +59,7 @@ for local harness plugins (**Pi**, **Claude Code**, **Codex**, and **Muse Code**
   next to the local file path. Override per run with `AGENTPROF_AUTO_UPLOAD=0`.
 - Until Drive is configured, harness plugins show a one-line setup hint at
   startup. Hide it anytime with `/tracing drive dismiss` (Claude Code / Pi) or
-  `tracing drive dismiss` (Codex / Muse Code).
+  `tracing drive dismiss` (Codex / Muse Code / Antigravity).
 - Evidence Reports use the same settings with `--drive-link`, or with
   `--drive-trace-id <id>` for a recording that is in Drive already. All [links in
   the report](evidence-reports.md#links-to-agent-profiler) then open the recording
