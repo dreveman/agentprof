@@ -70,6 +70,22 @@ test('kernels are aggregated over layers and launches name their layer', () => {
   );
 });
 
+test('replayed kernels without a node say why they have no stage', () => {
+  const kernel = {replay: 1n, gpu_ns: 1000n, kernels: 1n};
+  const resolved = {...kernel, stage: 'attention', gap: null};
+  const unresolved = {
+    ...kernel,
+    stage: 'Unattributed',
+    gap: 'unresolved_graph_node',
+  };
+  const reason = 'so they have no stage';
+  const all = mount([resolved, resolved]).root.textContent;
+  expect(all).toContain('2 of 2 linked kernels ran in graph replays');
+  expect(all).not.toContain(reason);
+  const some = mount([resolved, unresolved]).root.textContent;
+  expect(some).toContain(`which graph nodes 1 of them are, ${reason}`);
+});
+
 test('graph nodes list their layer in capture order and show ten at first', () => {
   const rows = Array.from({length: 12}, (_, i): Row => ({
     graph_key: 'decode',

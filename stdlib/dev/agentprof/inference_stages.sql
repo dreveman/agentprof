@@ -38,6 +38,7 @@ SELECT
   extract_arg(s.arg_set_id, 'debug.op') AS op,
   extract_arg(s.arg_set_id, 'debug.layer_id') AS layer_id,
   extract_arg(s.arg_set_id, 'debug.graph_key') AS graph_key,
+  extract_arg(s.arg_set_id, 'debug.segment') AS segment,
   (
     SELECT a.id
     FROM ancestor_slice(s.id) a
@@ -87,6 +88,7 @@ SELECT
   a.op,
   coalesce(a.layer_id, p.layer_id) AS layer_id,
   a.graph_key,
+  a.segment,
   a.dur - coalesce(n.child_ns, 0) AS cpu_self_ns
 FROM _dev_agentprof_stage_annotations a
 LEFT JOIN _dev_agentprof_stage_annotations p
@@ -174,12 +176,38 @@ SELECT
   OR correlation_id IS submission_id AS verified
 FROM candidates;
 
--- One row per linked GPU kernel. Replay activity is linked to the host
--- replay, but graph enumeration ordinals alone cannot identify a CUDA node.
+-- Map inventory only. idx is the driver's graph enumeration position and
+-- gpu_idx is the position after filtering non-GPU entries. Neither identifies a
+-- replayed kernel; node_id does, and older recordings don't have it. Do not
+-- multiply counts by the number of replays.
+CREATE PERFETTO TABLE dev_agentprof_graph_nodes AS
+SELECT
+  m.trace_id AS file_id,
+  g.key AS graph_key,
+  json_extract(n.value, '$.seg') AS segment,
+  json_extract(n.value, '$.idx') AS idx,
+  json_extract(n.value, '$.gpu_idx') AS gpu_idx,
+  json_extract(n.value, '$.node') AS node_id,
+  json_extract(n.value, '$.type') AS node_type,
+  json_extract(n.value, '$.stage') AS stage,
+  json_extract(n.value, '$.op') AS op,
+  json_extract(n.value, '$.layer') AS layer_id
+FROM metadata m, json_each(
+  CASE WHEN json_valid(m.str_value) THEN m.str_value END
+) g, json_each(CASE WHEN g.type = 'array' THEN g.value END) n
+WHERE
+  m.name = 'trace_attribute.sglang_graph_map'
+  AND n.type = 'object';
+
+-- One row per linked GPU kernel. One launch replays a whole graph, so a replayed
+-- kernel has the stage that its graph node was captured in. The low 32 bits of
+-- Kineto's graph node ID are the node's number in its graph, and a graph has one
+-- segment unless it is breakable.
 CREATE PERFETTO TABLE dev_agentprof_stage_kernels AS
 WITH
   evidence AS (
     SELECT
+      s.file_id,
       k.step_id,
       k.kernel_id,
       k.launch_id,
@@ -210,45 +238,34 @@ SELECT
   e.scope_id,
   e.graph_id,
   e.graph_node_id,
-  a.stage,
-  a.op,
-  a.layer_id,
+  coalesce(a.stage, n.stage) AS stage,
+  coalesce(a.op, n.op) AS op,
+  coalesce(a.layer_id, n.layer_id) AS layer_id,
   CASE
     WHEN e.rejected IS NOT NULL THEN e.rejected
-    WHEN e.graph_id IS NOT NULL
+    WHEN n.node_id IS NULL
+    AND (e.graph_id IS NOT NULL
     OR e.graph_node_id IS NOT NULL
-    OR (e.scope_id IS NOT NULL AND a.id IS NULL) THEN 'unresolved_graph_node'
-    WHEN e.scope_id IS NULL THEN 'missing_stage_scope'
-    WHEN a.stage IS NULL THEN 'missing_stage_label'
-    WHEN a.op IS NULL THEN 'missing_operation_label'
+    OR (e.scope_id IS NOT NULL AND a.id IS NULL)) THEN 'unresolved_graph_node'
+    WHEN e.scope_id IS NULL
+    OR (n.node_id IS NOT NULL AND n.stage IS NULL) THEN 'missing_stage_scope'
+    WHEN coalesce(a.stage, n.stage) IS NULL THEN 'missing_stage_label'
+    WHEN coalesce(a.op, n.op) IS NULL THEN 'missing_operation_label'
   END AS attribution_gap
 FROM evidence e
 LEFT JOIN dev_agentprof_stage_scopes a
   ON a.id = e.scope_id
   AND a.name != 'sglang.graph_replay'
   AND e.graph_id IS NULL
-  AND e.graph_node_id IS NULL;
-
--- Map inventory only. idx is the driver's graph enumeration position and
--- gpu_idx is the position after filtering non-GPU entries. Neither is the
--- Kineto graph node ID. Do not multiply counts by the number of replays.
-CREATE PERFETTO TABLE dev_agentprof_graph_nodes AS
-SELECT
-  m.trace_id AS file_id,
-  g.key AS graph_key,
-  json_extract(n.value, '$.seg') AS segment,
-  json_extract(n.value, '$.idx') AS idx,
-  json_extract(n.value, '$.gpu_idx') AS gpu_idx,
-  json_extract(n.value, '$.type') AS node_type,
-  json_extract(n.value, '$.stage') AS stage,
-  json_extract(n.value, '$.op') AS op,
-  json_extract(n.value, '$.layer') AS layer_id
-FROM metadata m, json_each(
-  CASE WHEN json_valid(m.str_value) THEN m.str_value END
-) g, json_each(CASE WHEN g.type = 'array' THEN g.value END) n
-WHERE
-  m.name = 'trace_attribute.sglang_graph_map'
-  AND n.type = 'object';
+  AND e.graph_node_id IS NULL
+LEFT JOIN dev_agentprof_stage_scopes r
+  ON r.id = e.scope_id
+  AND r.name = 'sglang.graph_replay'
+LEFT JOIN dev_agentprof_graph_nodes n
+  ON n.file_id = e.file_id
+  AND n.graph_key = r.graph_key
+  AND coalesce(n.segment, 0) = coalesce(r.segment, 0)
+  AND n.node_id = (e.graph_node_id & 4294967295);
 
 -- Replay identity is local to a particular step, CPU replay and launch.
 CREATE PERFETTO VIEW dev_agentprof_stage_replays AS
@@ -360,7 +377,7 @@ SELECT
   min(ts) AS ts,
   name = 'sglang.graph_replay' AS replay,
   CASE
-    WHEN name = 'sglang.graph_replay' THEN 'unresolved_graph_node'
+    WHEN name = 'sglang.graph_replay' THEN 'graph_launch'
     WHEN stage IS NULL THEN 'missing_stage_label'
   END AS gap,
   NULL AS segment,
