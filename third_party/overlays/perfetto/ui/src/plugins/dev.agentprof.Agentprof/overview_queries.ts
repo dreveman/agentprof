@@ -96,6 +96,26 @@ export function inferenceStagesQuery(stepId: number): string {
     SELECT * FROM dev_agentprof_step_evidence WHERE step_id = ${stepId}`;
 }
 
+function kernelOperation(stepId: number, stage: string, op: string): string {
+  validId(stepId);
+  const text = (value: string) => `'${value.replaceAll("'", "''")}'`;
+  return `step_id = ${stepId} AND stage = ${text(stage)} AND op = ${text(op)}`;
+}
+
+/** What each worker of a kernel did in one operation of a step. */
+export function kernelWorkersQuery(stepId: number, stage: string, op: string): string {
+  return `INCLUDE PERFETTO MODULE dev.agentprof.kernel_workers;
+    SELECT worker, work_ns, uneven_wait_ns, handoff_wait_ns, longest_slice_id
+    FROM dev_agentprof_kernel_operation_workers WHERE ${kernelOperation(stepId, stage, op)}
+    ORDER BY worker_index, worker`;
+}
+
+/** How evenly that operation was divided, and why the workers waited after it. */
+export function kernelWaitsQuery(stepId: number, stage: string, op: string): string {
+  return `INCLUDE PERFETTO MODULE dev.agentprof.kernel_workers;
+    SELECT * FROM dev_agentprof_kernel_operation_waits WHERE ${kernelOperation(stepId, stage, op)}`;
+}
+
 export const DETECT_QUERY = `INCLUDE PERFETTO MODULE dev.agentprof.captures;
   SELECT count FROM dev_agentprof_detected`;
 

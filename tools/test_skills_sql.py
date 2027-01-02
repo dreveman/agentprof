@@ -264,6 +264,8 @@ class SkillsSqlTest(unittest.TestCase):
                    AND effective_workers = 3.0 AND busiest_worker = 'CU #1'
                    AND min_work_ns = 200000 AND max_work_ns = 300000
                    AND uneven_wait_ns = 150000 AND handoff_wait_ns = 12500) = 1
+            AND (SELECT count(*) FROM dev_agentprof_kernel_operation_workers w
+                 JOIN slice s ON s.id = w.longest_slice_id AND s.dur = w.work_ns) = 4
             AND (SELECT count(*) FROM dev_agentprof_kernel_workers
                  WHERE worker = 'CU #0' AND operations = 2 AND work_ns = 782000) = 1
             THEN 'WORKERS_OK' ELSE 'FAILED' END FROM dev_agentprof_kernel_worker_operations;

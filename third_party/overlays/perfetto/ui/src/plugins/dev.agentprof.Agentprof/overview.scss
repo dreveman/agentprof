@@ -766,3 +766,37 @@
   .ap-context-row--expanded td { border-bottom: 0; }
   .ap-context-detail > td { padding: 12px 16px 18px; background: var(--pf-color-background-secondary); cursor: default; }
 }
+.ap-worker-chart {
+  margin: 8px 0 16px;
+  > p { margin: 4px 0; }
+}
+.ap-worker-chart__plot {
+  width: 100%;
+  height: auto;
+  display: block;
+  text { font-size: 12px; }
+}
+.ap-worker-chart__bar { cursor: pointer; }
+.ap-worker-chart__bar:focus { outline: none; }
+.ap-worker-chart__bar:focus-visible { outline: 2px solid var(--pf-color-primary); }
+.ap-worker-chart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 6px 0 8px;
+  font-size: var(--pf-font-size-s);
+  > span { display: inline-flex; align-items: center; gap: 6px; }
+  i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
+}
+.ap-worker-chart__detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--pf-color-background-secondary);
+  font-size: var(--pf-font-size-s);
+  font-variant-numeric: tabular-nums;
+}
