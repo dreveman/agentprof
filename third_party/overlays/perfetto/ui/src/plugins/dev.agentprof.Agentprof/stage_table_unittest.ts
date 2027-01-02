@@ -70,48 +70,19 @@ test('kernels are aggregated over layers and launches name their layer', () => {
   );
 });
 
-test('replayed kernels without a node say why they have no stage', () => {
-  const kernel = {replay: 1n, gpu_ns: 1000n, kernels: 1n};
+test('replayed kernels are in the stage table, and say why they have no stage', () => {
+  const kernel = {gpu_ns: 1000n, kernels: 1n};
   const resolved = {...kernel, stage: 'attention', gap: null};
   const unresolved = {
     ...kernel,
     stage: 'Unattributed',
     gap: 'unresolved_graph_node',
   };
-  const reason = 'so they have no stage';
-  const all = mount([resolved, resolved]).root.textContent;
-  expect(all).toContain('2 of 2 linked kernels ran in graph replays');
-  expect(all).not.toContain(reason);
+  const all = mount([resolved, resolved]).root;
+  expect(all.querySelectorAll('.ap-stage-section')).toHaveLength(1);
+  expect(all.textContent).not.toContain('CUDA graphs');
   const some = mount([resolved, unresolved]).root.textContent;
-  expect(some).toContain(`which graph nodes 1 of them are, ${reason}`);
-});
-
-test('graph nodes list their layer in capture order and show ten at first', () => {
-  const rows = Array.from({length: 12}, (_, i): Row => ({
-    graph_key: 'decode',
-    stage: 'attention',
-    op: 'radix_attention',
-    layer_id: BigInt(11 - i),
-    kernels: 1n,
-    idx: BigInt(50 - i),
-    gpu_idx: BigInt(50 - i),
-  }));
-  const {click, column} = mount(rows);
-  click('Show details for Attention');
-  click('Show details for radix_attention');
-  const nodes = '.ap-stage-graph table';
-  const layers = Array.from({length: 12}, (_, i) => String(i));
-  expect(column('Layer', nodes)).toEqual(layers.slice(0, 10));
-  click('Show all 12 nodes');
-  expect(column('Layer', nodes)).toEqual(layers);
-  click('Show first 10 nodes');
-  expect(column('Layer', nodes)).toHaveLength(10);
-
-  // Recordings without layers have no empty column.
-  const plain = mount(rows.map((row) => ({...row, layer_id: null})));
-  plain.click('Show details for Attention');
-  plain.click('Show details for radix_attention');
-  expect(plain.root.textContent).not.toContain('Layer');
+  expect(some).toContain('1 of 2 kernels ran in CUDA graphs');
 });
 
 test('stages and operations default to execution order with Unattributed last, and re-sort by GPU work or First seen', () => {

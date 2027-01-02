@@ -2,8 +2,7 @@
 import m from 'mithril';
 import {disclosureLabel, disclosureRow} from '../../core/embedder/agentprof_disclosure';
 import type {ViewHost} from '../../core/embedder/agentprof_view_host';
-import {isFlag, type ViewState} from '../../core/embedder/agentprof_view_state';
-import {Button} from '../../widgets/button';
+import type {ViewState} from '../../core/embedder/agentprof_view_state';
 import {Duration, Time} from '../../base/time';
 import type {SqlValue} from '../../trace_processor/query_result';
 import {
@@ -13,7 +12,6 @@ import {
 type Row = Record<string, SqlValue>;
 interface Attrs {host: ViewHost; rows: Row[]}
 interface StageAttrs extends Attrs {state: ViewState}
-interface NodeAttrs {rows: Row[]; state: ViewState}
 
 export interface StepStageSegment {
   readonly stage: string;
@@ -81,7 +79,6 @@ export function compareExecutionOrder(
 export function stepStageSegments(evidenceRows: readonly Row[]): {segments: StepStageSegment[]; totalGpuNs: number} {
   const byStage = new Map<string, {gpuNs: number; firstTs?: bigint}>();
   for (const row of evidenceRows) {
-    if (row.graph_key != null) continue;
     const stage = String(row.stage ?? 'Unattributed');
     const entry = byStage.get(stage) ?? {gpuNs: 0};
     if (typeof row.gpu_ns === 'bigint' || typeof row.gpu_ns === 'number') {
@@ -177,34 +174,8 @@ class StepKernels implements m.ClassComponent<StageAttrs> {
   }
 }
 
-const NODE_LIMIT = 10;
-
-// Kernel nodes of a graph definition. They have no timings to aggregate.
-class GraphNodes implements m.ClassComponent<NodeAttrs> {
-  view({attrs: {rows, state}}: m.CVnode<NodeAttrs>) {
-    const showAll = state.value('showAll', isFlag, false);
-    const hasLayer = rows.some(row => row.layer_id != null);
-    const sorted = [...rows].sort((a, b) => Number(a.idx ?? 0) - Number(b.idx ?? 0));
-    const visible = showAll.get() ? sorted : sorted.slice(0, NODE_LIMIT);
-    return m('.pf-pytorch-workload-table-wrap',
-      m('p.ap-muted', 'Kernel nodes in the graph definition. Capture indices are not CUDA node IDs; this recording cannot link them to timed launches.'),
-      m('table.pf-pytorch-session-table.pf-pytorch-session-table--subagents',
-        m('thead', m('tr', m('th', 'Node type'), hasLayer && m('th', 'Layer'), m('th', 'Segment'),
-          m('th', 'Capture index'), m('th', 'GPU index'))),
-        m('tbody', visible.map(row => m('tr.pf-pytorch-session-row.ap-stage-line',
-          m('td', 'Kernel'), hasLayer && m('td', String(row.layer_id ?? '—')), m('td', String(row.segment ?? '—')),
-          m('td', String(row.idx ?? '—')), m('td', String(row.gpu_idx ?? '—'))))),
-      ),
-      rows.length > NODE_LIMIT && m('.pf-pytorch-function__more', m(Button, {
-        label: showAll.get() ? `Show first ${NODE_LIMIT} nodes` : `Show all ${rows.length.toLocaleString()} nodes`,
-        onclick: () => {showAll.set(!showAll.get());},
-      })),
-    );
-  }
-}
-
 // Kernels are aggregated over layers, which mostly repeat the same work.
-// Launches and graph nodes say which layer they belong to.
+// Launches say which layer they belong to.
 const dimensions = ['stage', 'gap', 'op'] as const;
 const headings = ['Stage', 'Attribution gap', 'Operation'];
 const gaps = new Map([
@@ -237,7 +208,7 @@ const isStageSort = (value: unknown): value is StageSort => {
 };
 
 export class StageTable implements m.ClassComponent<StageAttrs> {
-  private table({host, state}: StageAttrs, rows: Row[], graph: string, level = 0, path: string[] = []): m.Children {
+  private table({host, state}: StageAttrs, rows: Row[], level = 0, path: string[] = []): m.Children {
     // Skip unrecorded dimensions rather than inventing intermediate stages.
     while (level < dimensions.length) {
       const column = dimensions[level]!;
@@ -245,31 +216,27 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
       level++;
     }
     const column = dimensions[level];
-    const tableKey = JSON.stringify([graph, ...path]);
-    if (!column) {
-      const own = state.part(tableKey);
-      return graph ? m(GraphNodes, {rows, state: own}) : m(StepKernels, {host, rows, state: own});
-    }
+    // Saved UI states have keys that start with an empty string.
+    const tableKey = JSON.stringify(['', ...path]);
+    if (!column) return m(StepKernels, {host, rows, state: state.part(tableKey)});
     const expanded = state.names('open');
-    const measure = graph ? 'kernels' : 'gpu_ns';
     const orderColumn = column === 'stage' || column === 'op';
-    const orderField = graph ? 'idx' : 'ts';
     const pinUnattributed = orderColumn;
     const defaultSort: StageSort = orderColumn ? {column: 'first', direction: 'asc'} : {column: 'work', direction: 'desc'};
     const sortState = state.part(tableKey).value('sort', isStageSort, defaultSort);
     const activeSort = sortState.get();
-    const total = sum(rows, measure) ?? 0n;
+    const total = sum(rows, 'gpu_ns') ?? 0n;
     const rawGroups = Array.from(group(rows, column), ([key, items]) => {
       const isUnattributed = isUnattributedKey(column, key);
       return {
         key,
         name: nameFor(column, key),
         items,
-        work: sum(items, measure) ?? 0n,
+        work: sum(items, 'gpu_ns') ?? 0n,
         hasGpu: sum(items, 'gpu_ns') !== undefined,
         cpu: sum(items, 'cpu_ns'),
         kernels: sum(items, 'kernels') ?? 0n,
-        first: isUnattributed ? undefined : minBigInt(items, orderField),
+        first: isUnattributed ? undefined : minBigInt(items, 'ts'),
       };
     });
     const origin = rawGroups.reduce<bigint | undefined>(
@@ -296,7 +263,7 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
         if (a.kernels !== b.kernels) return (a.kernels < b.kernels ? -1 : 1) * dir;
         return compareExecutionOrder(a, b, pinUnattributed);
       }
-      // work (GPU share / Summed GPU work / Node share)
+      // work (GPU share / Summed GPU work)
       if (a.work !== b.work) return (a.work < b.work ? -1 : 1) * dir;
       return compareExecutionOrder(a, b, pinUnattributed);
     });
@@ -320,29 +287,25 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
         },
       }, m('span.ap-sortable__label', label));
     };
-    const colCount = (graph ? 3 : 5) + (orderColumn ? 1 : 0);
+    const colCount = orderColumn ? 6 : 5;
     return m('.pf-pytorch-workload-table-wrap',
       m('table.pf-pytorch-session-table', {className: level ? 'pf-pytorch-session-table--subagents' : ''},
         m('thead', m('tr',
           sortableTh('name', headings[level]!),
           orderColumn && sortableTh(
             'first',
-            graph ? 'First index' : 'First seen',
-            graph
-              ? 'Earliest capture index in the graph definition (execution order)'
-              : 'Time offset from the earliest attributed work in this scope (execution order)',
+            'First seen',
+            'Time offset from the earliest attributed work in this scope (execution order)',
           ),
-          sortableTh('share', graph ? 'Node share' : 'GPU share'),
-          !graph && [
-            sortableTh('work', 'Summed GPU work'),
-            sortableTh('cpu', 'CPU annotation'),
-          ],
-          sortableTh('kernels', graph ? 'Nodes' : 'Kernels'),
+          sortableTh('share', 'GPU share'),
+          sortableTh('work', 'Summed GPU work'),
+          sortableTh('cpu', 'CPU annotation'),
+          sortableTh('kernels', 'Kernels'),
         )),
         m('tbody', groups.map(({key, name, items, work, hasGpu, cpu, kernels, first}) => {
           const next = [...path, key];
-          const id = JSON.stringify([graph, ...next]);
-          const expandable = items.some(row => row.idx != null || row.gpu_ns != null ||
+          const id = JSON.stringify(['', ...next]);
+          const expandable = items.some(row => row.gpu_ns != null ||
             dimensions.slice(level + 1).some(d => row[d] != null));
           const open = expanded.has(id);
           const toggle = () => expanded.toggle(id);
@@ -352,7 +315,7 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
                 ? 'Unattributed work may occur at multiple points in this scope'
                 : undefined,
             }, '—')
-            : m('td', graph ? `#${first.toString()}` : (origin !== undefined ? formatOffset(first - origin) : '—'));
+            : m('td', origin !== undefined ? formatOffset(first - origin) : '—');
           return m.fragment({key: id}, [
             m('tr.pf-pytorch-session-row.ap-stage-line', {
               className: open ? 'pf-pytorch-session-row--expanded' : '',
@@ -362,13 +325,13 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
               ? disclosureLabel(open, name, toggle, name)
               : name),
             orderColumn && firstCell,
-            m('td', total ? kernelShareBar(work, total, graph ? 'Share of graph kernel nodes' : 'Share of summed GPU work') : '—'),
-            !graph && [m('td', !hasGpu ? '—' : Duration.humanise(work)),
-              m('td', cpu === undefined ? '—' : Duration.humanise(cpu))],
+            m('td', total ? kernelShareBar(work, total, 'Share of summed GPU work') : '—'),
+            m('td', !hasGpu ? '—' : Duration.humanise(work)),
+            m('td', cpu === undefined ? '—' : Duration.humanise(cpu)),
             m('td', String(kernels)),
             ),
             open && m('tr.pf-pytorch-session-expanded', m('td', {colspan: colCount},
-              this.table({host, state, rows}, items, graph, level + 1, next))),
+              this.table({host, state, rows}, items, level + 1, next))),
           ]);
         })),
       ),
@@ -377,28 +340,18 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
 
   view({attrs}: m.CVnode<StageAttrs>) {
     const {rows} = attrs;
-    const groups = group(rows, 'graph_key');
-    const measured = groups.get('') ?? [];
-    const replay = sum(measured.filter(r => Number(r.replay) === 1), 'kernels');
-    const unresolved = sum(measured.filter(r => r.gap === 'unresolved_graph_node'), 'kernels') ?? 0n;
-    const total = sum(measured, 'gpu_ns') ?? 0n;
-    const attributed = sum(measured.filter(r => r.stage !== 'Unattributed'), 'gpu_ns') ?? 0n;
+    const unresolved = sum(rows.filter(r => r.gap === 'unresolved_graph_node'), 'kernels') ?? 0n;
+    const total = sum(rows, 'gpu_ns') ?? 0n;
+    const attributed = sum(rows.filter(r => r.stage !== 'Unattributed'), 'gpu_ns') ?? 0n;
     const coverage = total > 0n ? 100 * Number(attributed) / Number(total) : 0;
     // A small unlabelled tail should not round up to complete attribution.
     const coverageLabel = attributed < total && coverage >= 99.95 ? '>99.9' : coverage.toFixed(1);
-    groups.delete('');
-    return [
-      m('.ap-stage-section', m('strong', 'Measured batch work'),
-        m('p.ap-muted',
-          total > 0n && `Stage labels cover ${coverageLabel}% of summed GPU work. `,
-          'GPU durations may overlap. CPU annotations count nested work once.'),
-        replay !== undefined && replay > 0n && m('p.ap-muted', `${replay} of ${sum(measured, 'kernels')} linked kernels ran in graph replays. `,
-          unresolved > 0n && `The recording doesn't say which graph nodes ${unresolved} of them are, so they have no stage. Expand Unattributed to inspect them.`),
-        this.table(attrs, measured, '')),
-      Array.from(groups, ([key, nodes]) => m('.ap-stage-section.ap-stage-graph',
-        m('strong', {title: key}, `Graph definition · ${sum(nodes, 'kernels')} kernel nodes`),
-        m('p.ap-muted', 'These are node counts, not timings. Expand stages to inspect operations and captured kernel nodes.'),
-        this.table(attrs, nodes, key))),
-    ];
+    return m('.ap-stage-section', m('strong', 'Measured batch work'),
+      m('p.ap-muted',
+        total > 0n && `Stage labels cover ${coverageLabel}% of summed GPU work. `,
+        'GPU durations may overlap. CPU annotations count nested work once.'),
+      unresolved > 0n && m('p.ap-muted', `${unresolved} of ${sum(rows, 'kernels')} kernels ran in CUDA graphs that this recording can't match to stages. `,
+        'Expand Unattributed to inspect them.'),
+      this.table(attrs, rows));
   }
 }
