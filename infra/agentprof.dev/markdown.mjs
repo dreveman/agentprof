@@ -145,7 +145,14 @@ function renderInline(raw, ctx) {
     }
     const titleAttr = title ? ` title="${title}"` : '';
     const id = safeTags.length;
-    safeTags.push(`<img src="${escapeHtml(resolved)}" alt="${alt}"${titleAttr} loading="lazy">`);
+    if (resolved && typeof resolved === 'object' && resolved.light && resolved.dark) {
+      safeTags.push(
+        `<img class="theme-img theme-img--light" src="${escapeHtml(resolved.light)}" alt="${alt}"${titleAttr} loading="lazy">` +
+        `<img class="theme-img theme-img--dark" src="${escapeHtml(resolved.dark)}" alt="${alt}"${titleAttr} loading="lazy">`,
+      );
+    } else {
+      safeTags.push(`<img src="${escapeHtml(resolved)}" alt="${alt}"${titleAttr} loading="lazy">`);
+    }
     return `<figure class="md-figure">\u0000TAG${id}\u0000${alt ? `<figcaption>${alt}</figcaption>` : ''}</figure>`;
   });
 
