@@ -1375,7 +1375,7 @@ try {
   await iosPage.goto('http://127.0.0.1:10000/?testing=1');
   await iosPage.getByRole('heading', {name: 'Open agent recordings', exact: true}).waitFor();
   assert.equal(await iosPage.locator('.ap-home__shortcuts').count(), 0, 'Touch/iOS hides desktop shortcuts');
-  assert.equal(await iosPage.locator('.ap-home__example').count(), 8, 'iOS home lists all bundled examples directly');
+  assert.equal(await iosPage.locator('.ap-home__example').count(), 9, 'iOS home lists all bundled examples directly');
   assert.equal(await iosPage.locator('.ap-home__example-title').first().textContent(), 'Open end-to-end inference example');
   assert.equal(await iosPage.locator('details.ap-home__cli-details').evaluate(el => el.open), false);
   await iosPage.locator('.ap-home__recent-open').first().click();

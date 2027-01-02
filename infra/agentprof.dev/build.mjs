@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { renderMarkdown } from './markdown.mjs';
 import {
   BUNDLED_EXAMPLES,
+  CASE_STUDIES,
   DOC_SECTIONS,
   REPO_URL,
   SITE_URL,
@@ -22,7 +23,13 @@ import {
   buildDocLinkMap,
   scanStdlibModules,
 } from './pages.mjs';
-import { renderDocsPage, renderExamplesPage, renderHomePage, renderNotFoundPage } from './templates.mjs';
+import {
+  renderCaseStudyPage,
+  renderDocsPage,
+  renderExamplesPage,
+  renderHomePage,
+  renderNotFoundPage,
+} from './templates.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../..');
@@ -185,10 +192,19 @@ export function buildSite(outDir) {
     }
   }
 
-  // 1. Landing page, examples gallery, and branded 404 page
+  // 1. Landing page, examples gallery, case studies, and branded 404 page
   writeOut(outDir, 'index.html', renderHomePage({ brand }));
   writeOut(outDir, 'examples/index.html', renderExamplesPage({ brand }));
   writeOut(outDir, '404.html', renderNotFoundPage({ brand }));
+
+  const sitemapPaths = ['/', '/examples/'];
+  for (const study of CASE_STUDIES) {
+    writeOut(outDir, `examples/${study.slug}/index.html`, renderCaseStudyPage({ brand, study }));
+    sitemapPaths.push(study.url);
+    if (study.reportSource) {
+      copyOut(outDir, `examples/${study.slug}/report.html`, path.join(REPO_ROOT, study.reportSource));
+    }
+  }
 
   // 2. Docs pages + client-side search index
   const flatItems = [];
@@ -200,7 +216,6 @@ export function buildSite(outDir) {
 
   const stdlibPackages = scanStdlibModules(REPO_ROOT);
   const searchDocs = [];
-  const sitemapPaths = ['/', '/examples/'];
 
   for (let idx = 0; idx < flatItems.length; idx++) {
     const item = flatItems[idx];
@@ -258,7 +273,7 @@ export function buildSite(outDir) {
     });
   }
 
-  // Add examples to search index too
+  // Add examples and case studies to search index too
   searchDocs.push({
     url: '/examples/',
     title: 'Bundled Examples',
@@ -266,6 +281,21 @@ export function buildSite(outDir) {
     headings: BUNDLED_EXAMPLES.map((e) => ({ id: '', text: e.title })),
     body: BUNDLED_EXAMPLES.map((e) => `${e.title} ${e.description} ${e.metadata}`).join(' '),
   });
+  for (const study of CASE_STUDIES) {
+    searchDocs.push({
+      url: study.url,
+      title: study.title,
+      section: 'Case Studies',
+      headings: [
+        { id: 'setup', text: 'Setup and autonomous loop' },
+        { id: 'baseline', text: 'What the baseline trace revealed' },
+        { id: 'iterations', text: 'Iteration-by-iteration cost trajectory' },
+        { id: 'winning-setup', text: 'The winning Pi extension and prompt' },
+        { id: 'quality', text: 'Quality verification and limits' },
+      ],
+      body: `${study.title} ${study.subtitle} ${study.metadata} ${study.iterations.map((i) => `${i.run} ${i.label} ${i.decision}`).join(' ')}`,
+    });
+  }
 
   writeOut(outDir, 'assets/search_index.json', JSON.stringify(searchDocs));
 
@@ -295,7 +325,7 @@ export function buildSite(outDir) {
 
   const ms = Date.now() - start;
   console.log(
-    `Built agentprof.dev → ${path.relative(REPO_ROOT, outDir) || outDir} (${flatItems.length + 2} pages, ${copiedImages.size} images, ${ms} ms)`,
+    `Built agentprof.dev → ${path.relative(REPO_ROOT, outDir) || outDir} (${flatItems.length + 2 + CASE_STUDIES.length} pages, ${copiedImages.size} images, ${ms} ms)`,
   );
 }
 

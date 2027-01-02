@@ -27,7 +27,7 @@ With the [AI analysis skill](ai-skills.md) installed, ask your coding agent to i
 > [!NOTE]
 > Even with content stripped, tool names, session IDs, and whatever custom SQL queries select remain in the file. Review a report before sharing it.
 
-See [examples/glimmer/report.html](../examples/glimmer/report.html) for an example source report answering *"Why did this small fix take 76 seconds?"* for the Pi → SGLang → NVIDIA H100 recording.
+See [examples/glimmer/report.html](../examples/glimmer/report.html) for an example source report answering *"Why did this small fix take 76 seconds?"* for the Pi → SGLang → NVIDIA H100 recording, or browse the live hosted [Pi code-review cost Evidence Report](/examples/pi-review-cost/report.html) generated during our [−75.3% autonomous cost optimization case study](/examples/pi-review-cost/).
 
 ## Links to Agent Profiler
 

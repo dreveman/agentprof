@@ -12,6 +12,7 @@
 !examples/codex-coding/*.pftrace
 !examples/muse-coding/*.pftrace
 !examples/antigravity-coding/*.pftrace
+!examples/pi-review-cost/*.pftrace
 !examples/sglang/TP-0.pftrace
 *.perfetto-trace
 *.pftrace.capture/

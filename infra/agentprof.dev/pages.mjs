@@ -148,6 +148,75 @@ export const BUNDLED_EXAMPLES = [
     uiUrl: `${UI_URL}/#!/agentprof?agentprof_example=antigravity`,
     sourcePath: 'examples/antigravity-coding/README.md',
   },
+  {
+    id: 'review-cost',
+    route: '/agentprof',
+    featured: false,
+    category: 'Cost Optimization',
+    title: 'Pi Code-Review Cost Optimization (−75.3%)',
+    shortTitle: 'Pi Code-Review Cost',
+    description:
+      'Real-world autonomous optimization of a Pi code review on OpenAI GPT-6-Sol (medium effort): vanilla Pi ($0.1553, 12 responses, 13 tools) vs. a custom one-shot review-pack extension + flex tier ($0.0383, 1 response, 0 tools) preserving 5/5 baseline findings.',
+    metadata: 'Pi · OpenAI GPT-6-Sol · Medium effort · 2 sessions · $0.1553 → $0.0383',
+    highlights: ['−75.3% cost (−50.7% std)', '12 → 1 response', '5/5 findings + 2 new'],
+    harnesses: ['pi'],
+    screenshot: '/assets/images/review-cost-comparison.png',
+    screenshotAlt: 'Agent Profiler side-by-side summary comparing vanilla Pi against the winning one-shot review-pack configuration',
+    uiUrl: `${UI_URL}/#!/agentprof?agentprof_example=review-cost`,
+    sourcePath: 'examples/pi-review-cost/README.md',
+    caseStudyUrl: '/examples/pi-review-cost/',
+    reportUrl: '/examples/pi-review-cost/report.html',
+  },
+];
+
+// Real-world optimization case studies built from checked-in examples and autonomous Evidence Reports.
+export const CASE_STUDIES = [
+  {
+    slug: 'pi-review-cost',
+    url: '/examples/pi-review-cost/',
+    reportUrl: '/examples/pi-review-cost/report.html',
+    reportSource: 'examples/pi-review-cost/report/report.html',
+    uiUrl: `${UI_URL}/#!/agentprof?agentprof_example=review-cost`,
+    repoDir: 'examples/pi-review-cost',
+    extensionPath: 'examples/pi-review-cost/extensions/review-pack.ts',
+    systemPromptPath: 'examples/pi-review-cost/winner-system-prompt.md',
+    screenshot: '/assets/images/review-cost-comparison.png',
+    screenshotAlt: 'Agent Profiler comparison showing total cost dropping from $0.1553 to $0.0383 (-75%) and wall time dropping 35%',
+    category: 'Real-World Case Study',
+    title: 'Cutting Pi Code-Review Cost by 75% Autonomously',
+    shortTitle: 'Pi Code-Review Cost (−75.3%)',
+    subtitle:
+      'Using Agent Profiler’s AI analysis skill, an autonomous Opus 5.6 optimizer profiled vanilla Pi reviewing a real repository commit with GPT-6-Sol, iterated on custom extensions and settings over 8 runs, and cut cost from $0.1553 to $0.0383 while preserving 5/5 baseline findings.',
+    metadata: 'Target: Pi · OpenAI GPT-6-Sol (medium) · Optimizer: Pi · Opus 5.6 (medium) · Commit 46e3d5a',
+    harnesses: ['pi'],
+    kpis: [
+      { label: 'Recorded Cost', value: '$0.1553 → $0.0383', delta: '−75.3%', note: '$0.0766 (−50.7%) at standard tier · repeat $0.0407' },
+      { label: 'Responses & Tools', value: '12 / 13 → 1 / 0', delta: '−92% calls', note: 'Zero exploratory tool round-trips' },
+      { label: 'Prompt Tokens', value: '249,272 → 29,888', delta: '−88.0%', note: 'Eliminated repeated cache writes & re-reads' },
+      { label: 'Quality Guardrail', value: '5 / 5 Findings', delta: '+2 new bugs', note: '100% verified path:line citations across all 10 runs' },
+    ],
+    iterations: [
+      { run: '00-vanilla', label: 'Baseline (out-of-the-box Pi)', responses: 12, tools: 13, promptTokens: 249272, outputTokens: 1777, cost: 0.155278, deltaPct: 0.0, findings: '5/5', status: 'baseline', decision: 'Baseline: 61% cache writes, 27% cache reads' },
+      { run: '01-batched-prompt', label: 'Prompt asking for batched reads', responses: 5, tools: 10, promptTokens: 188284, outputTokens: 1914, cost: 0.250853, deltaPct: 61.6, findings: '3/5', status: 'rejected', decision: 'Rejected: whole-file reads doubled peak context (84k) & missed High' },
+      { run: '02-pack', label: 'Custom git review-pack extension (with tools)', responses: 2, tools: 1, promptTokens: 73701, outputTokens: 2548, cost: 0.130099, deltaPct: -16.2, findings: '2/5', status: 'rejected', decision: 'Kept extension idea; reverted config (missed 2 Mediums)' },
+      { run: '03-one-shot', label: 'One-shot (no tools, explicit cache off) + checklist', responses: 1, tools: 0, promptTokens: 34444, outputTokens: 1773, cost: 0.086618, deltaPct: -44.2, findings: '5/5', status: 'kept', decision: 'Kept: skipped 25% cache-write premium, found 5/5 + 2 new' },
+      { run: '04-flex', label: 'OpenAI flex service tier (0.5x pricing)', responses: 1, tools: 0, promptTokens: 34444, outputTokens: 1695, cost: 0.042919, deltaPct: -72.4, findings: '5/5', status: 'kept', decision: 'Kept: halved token price with identical coverage' },
+      { run: '05-trimmed-pack', label: 'Trimmed imports, diff context & docs (−13% input)', responses: 1, tools: 0, promptTokens: 30033, outputTokens: 2420, cost: 0.042133, deltaPct: -72.9, findings: '4/5', status: 'kept', decision: 'Kept trimming idea (SPDX filter bug caught in 06)' },
+      { run: '06-concise', label: 'Terse finding format + diff markup clipping', responses: 1, tools: 0, promptTokens: 29869, outputTokens: 2130, cost: 0.040519, deltaPct: -73.9, findings: '5/5*', status: 'rejected', decision: 'Rejected: SPDX regex dropped a code line, causing a false High' },
+      { run: '07-lossless-concise', label: 'Fixed lossless pack (verified on 403 files) + terse', responses: 1, tools: 0, promptTokens: 29903, outputTokens: 1625, cost: 0.038028, deltaPct: -75.5, findings: '4/5', status: 'rejected', decision: 'Rejected: cheapest run, but terse prompt missed 1 Medium' },
+      { run: '08-lossless-full-coverage', label: 'Lossless trimmed pack + full checklist coverage', responses: 1, tools: 0, promptTokens: 29888, outputTokens: 1685, cost: 0.038313, deltaPct: -75.3, findings: '5/5', status: 'winner', decision: 'Winner: −75.3% cost, 13.9 s wall, 5/5 baseline + 2 new' },
+      { run: 'winner-repeat', label: 'Fresh repeat verification of winning setup', responses: 1, tools: 0, promptTokens: 29888, outputTokens: 2155, cost: 0.040663, deltaPct: -73.8, findings: '5/5', status: 'confirmed', decision: 'Confirmed: identical 29,888 prompt tokens, 5/5 + 3 new' },
+    ],
+    findingsTable: [
+      { finding: 'Finalization cannot be retried after link() (record.ts)', baseline: 'High', winner: 'High', repeat: 'High' },
+      { finding: 'Hook appends race with stop (record.ts)', baseline: 'Medium', winner: 'Medium', repeat: 'Medium' },
+      { finding: 'Control deduplication marker skips commands (record.ts)', baseline: 'Medium', winner: 'Medium (alt trigger)', repeat: 'Medium (alt trigger)' },
+      { finding: 'Quadratic conversion over transcript steps (convert.ts)', baseline: 'Medium', winner: 'Medium', repeat: 'Medium' },
+      { finding: 'Offline convert overwrites existing file (main.ts)', baseline: 'Low', winner: 'High', repeat: 'Medium' },
+      { finding: 'Root transcript read failure saved as success (record.ts)', baseline: 'Not reported', winner: 'Medium', repeat: 'High' },
+      { finding: 'Clock sampling throttle never advances (record.ts)', baseline: 'Not reported', winner: 'Medium', repeat: 'Low' },
+    ],
+  },
 ];
 
 // Documentation sidebar & source mapping (single source of truth in docs/*.md).

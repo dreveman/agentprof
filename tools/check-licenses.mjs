@@ -17,7 +17,8 @@ let sources = 0;
 for (const file of files) {
   if (!extensions.has(extname(file)) && file !== 'tools/perfetto') continue;
   const lines = readFileSync(file, 'utf8').split(/\r?\n/);
-  const header = lines[lines[0].startsWith('#!') ? 1 : 0]?.trim();
+  const first = lines[0]?.trim() ?? '';
+  const header = lines[first.startsWith('#!') || first.toLowerCase() === '<!doctype html>' ? 1 : 0]?.trim();
   if (!headers.has(header)) missing.push(file);
   sources++;
 }

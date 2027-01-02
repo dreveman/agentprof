@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildSite } from '../infra/agentprof.dev/build.mjs';
-import { DOC_SECTIONS, SITE_URL } from '../infra/agentprof.dev/pages.mjs';
+import { CASE_STUDIES, DOC_SECTIONS, SITE_URL } from '../infra/agentprof.dev/pages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..');
@@ -55,6 +55,10 @@ function main() {
     'assets/site.js',
     'assets/search_index.json',
     'assets/agentprof-icon.svg',
+    ...CASE_STUDIES.flatMap((s) => [
+      `examples/${s.slug}/index.html`,
+      ...(s.reportSource ? [`examples/${s.slug}/report.html`] : []),
+    ]),
   ];
   for (const rel of requiredFiles) {
     const abs = path.join(outDir, rel);
@@ -71,6 +75,8 @@ function main() {
 
   for (const file of htmlFiles) {
     const relFile = path.relative(outDir, file);
+    // Compiled self-contained Evidence Reports embed runtime JS/data snapshots rather than site HTML.
+    if (relFile.endsWith('/report.html')) continue;
     const html = fs.readFileSync(file, 'utf8');
 
     for (const match of html.matchAll(/\b(?:href|src)="(\/[^"]*)"/g)) {
@@ -99,10 +105,14 @@ function main() {
   assert.deepEqual(deadRefs, [], `Broken internal links/assets:\n  ${deadRefs.join('\n  ')}`);
   assert.deepEqual(doubleEscaped, [], `Double-escaped HTML entities found:\n  ${doubleEscaped.join('\n  ')}`);
 
-  // Verify search index covers all docs pages + examples.
+  // Verify search index covers all docs pages + examples + case studies.
   const searchIndex = JSON.parse(fs.readFileSync(path.join(outDir, 'assets/search_index.json'), 'utf8'));
   const expectedDocCount = DOC_SECTIONS.reduce((n, sec) => n + sec.items.length, 0);
-  assert.equal(searchIndex.length, expectedDocCount + 1, 'Search index should cover all docs pages + examples');
+  assert.equal(
+    searchIndex.length,
+    expectedDocCount + 1 + CASE_STUDIES.length,
+    'Search index should cover all docs pages, examples, and case studies',
+  );
   for (const entry of searchIndex) {
     assert.ok(resolveSiteTarget(outDir, entry.url), `Search index URL does not resolve: ${entry.url}`);
   }
@@ -110,7 +120,11 @@ function main() {
   // Verify sitemap.xml entries all resolve to built pages.
   const sitemap = fs.readFileSync(path.join(outDir, 'sitemap.xml'), 'utf8');
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  assert.equal(locs.length, expectedDocCount + 2, 'sitemap.xml should list home, examples, and every docs page');
+  assert.equal(
+    locs.length,
+    expectedDocCount + 2 + CASE_STUDIES.length,
+    'sitemap.xml should list home, examples, case studies, and every docs page',
+  );
   for (const loc of locs) {
     assert.ok(loc.startsWith(SITE_URL), `Unexpected sitemap origin: ${loc}`);
     const urlPath = loc.slice(SITE_URL.length) || '/';

@@ -61,6 +61,7 @@ import {MUSE_EXAMPLE_TRACE_BASE64} from './muse_example_trace';
 import {ANTIGRAVITY_EXAMPLE_TRACE_BASE64} from './antigravity_example_trace';
 import {SGLANG_EXAMPLE_TRACE_BASE64} from './sglang_example_trace';
 import {GLIMMER_EXAMPLE_TRACE_BASE64} from './glimmer_example_trace';
+import {REVIEW_COST_EXAMPLE_TRACE_BASE64} from './review_cost_example_trace';
 import {registerDrive} from './drive';
 import {registerReportLinks} from './report_links';
 import {EXAMPLE_STATES} from './example_states';
@@ -154,6 +155,7 @@ export default class implements PerfettoPlugin {
       {...EXAMPLES.antigravity, base64: ANTIGRAVITY_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.inference, base64: SGLANG_EXAMPLE_TRACE_BASE64},
       {...EXAMPLES.workflow, base64: EXAMPLE_TRACE_BASE64},
+      {...EXAMPLES.reviewCost, base64: REVIEW_COST_EXAMPLE_TRACE_BASE64},
     ];
     examples.forEach((example, index) => {
       app.commands.registerCommand({
