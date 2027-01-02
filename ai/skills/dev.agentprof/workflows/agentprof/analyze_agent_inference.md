@@ -123,6 +123,26 @@ LIMIT 50;
   and layer of each kernel and annotation, and `dev_agentprof_inference_kernels` all
   kernels of a step.
 
+### A kernel that records its own stages
+
+One kernel can run a whole step, and record its operations on the GPU. Above, its time
+is then split into the operations, a stage `waiting` and the rest (`gap` is
+`in_kernel_events`), which add up to the kernel. To find what the kernel waits for:
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+SELECT * FROM dev_agentprof_kernel_operation_summary
+ORDER BY step_id, wait_ns DESC LIMIT 100;
+```
+
+- No rows means that no kernel recorded its stages. Most don't.
+- `work_ns` is the time a worker of the kernel, such as an SM, spent on the operation on
+  average. `wait_ns` is the time it then waited for the slower ones, so a large value
+  points at an operation that is divided unevenly.
+- `dev_agentprof_kernel_operations` has every operation with its layer. Its `slice_id`
+  is the operation in the timeline, from its first worker's start to its last worker's
+  end.
+
 ## 4. Check replayed graphs
 
 A step that replays a CUDA graph launches many kernels at once. They have the stage

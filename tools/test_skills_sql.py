@@ -220,6 +220,54 @@ class SkillsSqlTest(unittest.TestCase):
         """, fixture)
         self.assertIn('STAGES_OK', out, out)
 
+    def test_operations_recorded_inside_a_kernel(self):
+        fixture = ROOT / 'artifacts/examples/sglang-kernel-operations-synthetic.pftrace'
+        if not fixture.exists():
+            self.skipTest('run npm run trace:fixture for synthetic kernel operations')
+        setup = """
+          CREATE TEMP TABLE metadata(trace_id, machine_id, name, str_value);
+          INSERT INTO metadata VALUES (0,0,'trace_attribute.sglang_steps',
+            '[{"forward_id":1,"stage":"DECODE","bs":1,"reqs":[{"rid":"a"}]}]');
+          CREATE TEMP TABLE flow AS SELECT r.id AS slice_out, g.id AS slice_in
+          FROM slice r JOIN gpu_slice g ON g.ts = r.ts + 20000000
+          WHERE r.category = 'cuda_runtime';
+          INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
+        """
+        # Only the first kernel has operations: no kernel covers one launch, and two
+        # launches claim the second kernel.
+        out = self.query(setup + """
+          SELECT CASE WHEN count(*) = 2 AND count(DISTINCT kernel_id) = 1
+            AND max(kernel_id) = (SELECT kernel_id FROM dev_agentprof_stage_kernels ORDER BY ts LIMIT 1)
+            AND sum(work_ns) = 800000 AND sum(wait_ns) = 100000
+            AND (SELECT count(*) FROM dev_agentprof_kernel_operation_summary
+                 WHERE op = 'qkv' AND operations = 1 AND wait_ns = 100000) = 1
+            AND (SELECT count(*) FROM dev_agentprof_stage_kernels) = 3
+            AND (SELECT count(*) FROM dev_agentprof_stage_kernels
+                 WHERE attribution_gap = 'in_kernel_events') = 1
+            THEN 'STAGES_OK' ELSE 'FAILED' END FROM dev_agentprof_kernel_operations;
+        """, fixture)
+        self.assertIn('STAGES_OK', out, out)
+        # Work, waiting and the rest add up to the duration of the kernel.
+        out = self.query(setup + """
+          WITH rows AS (
+            SELECT e.* FROM dev_agentprof_step_evidence e
+            WHERE kernel_id = (SELECT max(kernel_id) FROM dev_agentprof_kernel_operations)
+          )
+          SELECT CASE WHEN count(*) = 4 AND sum(gpu_ns) = 1000000 AND sum(kernels) = 1
+            AND sum(stage = 'attention' AND op = 'qkv' AND layer_id = 3 AND gpu_ns = 300000) = 1
+            AND sum(stage = 'dense_ffn' AND op = 'up' AND gpu_ns = 500000) = 1
+            AND sum(stage = 'waiting' AND op = 'after qkv' AND gpu_ns = 100000) = 1
+            AND sum(stage = 'Unattributed' AND gap = 'in_kernel_events' AND gpu_ns = 100000
+                    AND event_id = kernel_id) = 1
+            AND sum(stage != 'Unattributed' AND event_id IN (
+              SELECT slice_id FROM dev_agentprof_kernel_operations)) = 3
+            AND (SELECT sum(summed_gpu_ns) FROM dev_agentprof_step_stages) = 3000000
+            AND (SELECT sum(stage = 'attention' AND kernel_count = 1)
+                 FROM dev_agentprof_step_stages) = 1
+            THEN 'STAGES_OK' ELSE 'FAILED' END FROM rows;
+        """, fixture)
+        self.assertIn('STAGES_OK', out, out)
+
     def test_stage_data_absent(self):
         out = self.query("""
           INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;

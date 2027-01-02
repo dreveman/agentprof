@@ -114,3 +114,26 @@ test('stages and operations default to execution order with Unattributed last, a
   expect(column('Operation', opTable)).toEqual(['attn_prepare', 'qkv_projection', 'Unattributed']);
   expect(column('First seen', opTable)).toEqual(['+0.0 ms', '+300µs', '—']);
 });
+
+test('a kernel that recorded its stages counts in each of them, and its operations open their own events', () => {
+  const kernel = {kernel_id: 9n, launch_id: 8n, kernel_name: 'decode_step'};
+  const rows: Row[] = [
+    {...kernel, stage: 'attention', op: 'qkv_projection', layer_id: 0n, gpu_ns: 300n, kernels: 0n, event_id: 20n, ts: 100n},
+    {...kernel, stage: 'waiting', op: 'after qkv_projection', layer_id: 0n, gpu_ns: 100n, kernels: 0n, event_id: 20n, ts: 100n},
+    {...kernel, stage: 'attention', op: 'qkv_projection', layer_id: 1n, gpu_ns: 200n, kernels: 0n, event_id: 21n, ts: 900n},
+    {...kernel, stage: 'dense_ffn', op: 'down_proj', layer_id: 0n, gpu_ns: 350n, kernels: 0n, event_id: 22n, ts: 500n},
+    {...kernel, stage: 'Unattributed', gap: 'in_kernel_events', gpu_ns: 50n, kernels: 1n, event_id: 9n, ts: 90n},
+  ];
+  const {root, draw, click, column} = mount(rows);
+  const stages = '.ap-stage-section > .pf-pytorch-workload-table-wrap > table';
+  expect(column('Stage', stages)).toEqual(['Attention', 'Dense FFN', 'Waiting', 'Unattributed']);
+  expect(column('Kernels', stages)).toEqual(['1', '1', '1', '1']);
+  expect(root.textContent).toContain('average over its workers');
+
+  click('Show details for Attention');
+  click('Show details for qkv_projection');
+  root.querySelector<HTMLElement>('.pf-pytorch-kernel-row')!.click();
+  draw();
+  click('Launch instances');
+  expect(column('Layer', '.pf-pytorch-call-instances table')).toEqual(['0', '1']);
+});

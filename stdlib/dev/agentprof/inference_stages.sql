@@ -199,6 +199,97 @@ WHERE
   m.name = 'trace_attribute.sglang_graph_map'
   AND n.type = 'object';
 
+-- Operations inside a kernel that runs many of them, such as a whole decode step.
+-- The kernel records them on the GPU, and its recorder adds them to the trace as
+-- slices with these arguments: `stage`, `op`, `layer_id`, `launch` (its number),
+-- `work_ns` (what a worker, such as an SM, spent on the operation on average) and
+-- `wait_ns` (what it then waited for other workers). The launch belongs to the only
+-- kernel of its process that covers it. CPU and GPU clocks are matched with an
+-- error of a few microseconds.
+CREATE PERFETTO TABLE dev_agentprof_kernel_operations AS
+WITH
+  operations AS MATERIALIZED (
+    SELECT
+      s.id,
+      s.ts,
+      s.dur,
+      s.track_id,
+      extract_arg(t.dimension_arg_set_id, 'upid') AS upid,
+      extract_arg(s.arg_set_id, 'debug.launch') AS launch,
+      extract_arg(s.arg_set_id, 'debug.stage') AS stage,
+      extract_arg(s.arg_set_id, 'debug.op') AS op,
+      extract_arg(s.arg_set_id, 'debug.layer_id') AS layer_id,
+      a.int_value AS work_ns,
+      coalesce(extract_arg(s.arg_set_id, 'debug.wait_ns'), 0) AS wait_ns
+    FROM args AS a
+    JOIN slice AS s USING (arg_set_id)
+    JOIN track AS t ON t.id = s.track_id
+    WHERE
+      a.key = 'debug.work_ns'
+      AND s.dur >= 0
+  ),
+  launches AS (
+    SELECT track_id, launch, upid, min(ts) AS ts, max(ts + dur) AS end_ts
+    FROM operations
+    GROUP BY
+      track_id,
+      launch
+  ),
+  -- Most kernels are too short to cover a launch. Comparing them all is slow.
+  long_kernels AS MATERIALIZED (
+    SELECT step_id, kernel_id, ts, dur
+    FROM dev_agentprof_inference_kernels
+    WHERE
+      dur >= (SELECT min(end_ts - ts) FROM launches) - 20000
+  ),
+  matches AS (
+    SELECT
+      l.track_id,
+      l.launch,
+      k.step_id,
+      k.kernel_id,
+      count(*) OVER (PARTITION BY l.track_id, l.launch) AS kernels,
+      count(*) OVER (PARTITION BY k.kernel_id) AS launches
+    FROM launches AS l
+    JOIN long_kernels AS k
+      ON k.ts <= l.ts + 10000
+      AND k.ts + k.dur >= l.end_ts - 10000
+    JOIN gpu_slice AS g ON g.id = k.kernel_id AND g.upid = l.upid
+  )
+SELECT
+  m.step_id,
+  m.kernel_id,
+  o.id AS slice_id,
+  o.stage,
+  o.op,
+  o.layer_id,
+  o.ts,
+  o.dur,
+  o.work_ns,
+  o.wait_ns
+FROM matches AS m
+JOIN operations AS o ON o.track_id = m.track_id AND o.launch IS m.launch
+WHERE
+  m.kernels = 1
+  AND m.launches = 1;
+
+-- The operations of each step added up. An operation with much waiting after it is
+-- divided unevenly between the workers.
+CREATE PERFETTO VIEW dev_agentprof_kernel_operation_summary AS
+SELECT
+  step_id,
+  stage,
+  op,
+  count(*) AS operations,
+  sum(work_ns) AS work_ns,
+  sum(wait_ns) AS wait_ns,
+  max(wait_ns) AS max_wait_ns
+FROM dev_agentprof_kernel_operations
+GROUP BY
+  step_id,
+  stage,
+  op;
+
 -- One row per linked GPU kernel. One launch replays a whole graph, so a replayed
 -- kernel has the stage that its graph node was captured in. The low 32 bits of
 -- Kineto's graph node ID are the node's number in its graph, and a graph has one
@@ -243,6 +334,7 @@ SELECT
   coalesce(a.layer_id, n.layer_id) AS layer_id,
   CASE
     WHEN e.rejected IS NOT NULL THEN e.rejected
+    WHEN e.kernel_id IN (SELECT kernel_id FROM dev_agentprof_kernel_operations) THEN 'in_kernel_events'
     WHEN n.node_id IS NULL
     AND (e.graph_id IS NOT NULL
     OR e.graph_node_id IS NOT NULL
@@ -313,6 +405,56 @@ GROUP BY
   n.node_type,
   n.stage;
 
+-- GPU work of each step. A kernel is one row, unless it recorded its operations.
+-- Then it is split into the average time a worker spent on each operation, the
+-- `waiting` after it, and the rest of the kernel, so that the parts add up to the
+-- duration of the kernel. Only the rest counts as a kernel.
+CREATE PERFETTO VIEW _dev_agentprof_stage_gpu_work AS
+WITH
+  recorded AS (
+    SELECT kernel_id, sum(work_ns + wait_ns) AS recorded_ns
+    FROM dev_agentprof_kernel_operations
+    GROUP BY
+      kernel_id
+  )
+SELECT
+  k.step_id,
+  k.kernel_id,
+  k.launch_id,
+  k.kernel_id AS event_id,
+  CASE WHEN r.kernel_id IS NULL THEN k.stage END AS stage,
+  CASE WHEN r.kernel_id IS NULL THEN k.op END AS op,
+  CASE WHEN r.kernel_id IS NULL THEN k.layer_id END AS layer_id,
+  k.ts,
+  CASE WHEN k.dur >= 0 THEN max(k.dur - coalesce(r.recorded_ns, 0), 0) END AS gpu_ns,
+  1 AS kernels,
+  k.attribution_gap
+FROM dev_agentprof_stage_kernels AS k
+LEFT JOIN recorded AS r USING (kernel_id)
+UNION ALL
+SELECT
+  o.step_id,
+  o.kernel_id,
+  k.launch_id,
+  o.slice_id,
+  CASE WHEN w.waits THEN 'waiting' ELSE o.stage END,
+  CASE WHEN w.waits THEN 'after ' || o.op ELSE o.op END,
+  o.layer_id,
+  o.ts,
+  CASE WHEN w.waits THEN o.wait_ns ELSE o.work_ns END,
+  0,
+  NULL
+FROM dev_agentprof_kernel_operations AS o
+JOIN dev_agentprof_stage_kernels AS k USING (step_id, kernel_id)
+CROSS JOIN (
+  SELECT FALSE AS waits
+  UNION ALL
+  SELECT TRUE
+) AS w
+WHERE
+  NOT w.waits
+  OR o.wait_ns > 0;
+
 -- GPU durations are summed work (streams may overlap), never elapsed time.
 -- CPU self time covers explicit annotations only, not gaps between them.
 CREATE PERFETTO VIEW dev_agentprof_stage_work AS
@@ -324,32 +466,25 @@ SELECT
   ts,
   cpu_self_ns,
   NULL AS gpu_ns,
-  0 AS kernels
+  NULL AS kernel_id
 FROM dev_agentprof_stage_scopes
 WHERE
   step_id IS NOT NULL
 UNION ALL
-SELECT
-  step_id,
-  stage,
-  op,
-  layer_id,
-  ts,
-  NULL,
-  CASE WHEN dur >= 0 THEN dur END,
-  1
-FROM dev_agentprof_stage_kernels
+SELECT step_id, stage, op, layer_id, ts, NULL, gpu_ns, kernel_id
+FROM _dev_agentprof_stage_gpu_work
 UNION ALL
-SELECT step_id, NULL, NULL, NULL, NULL, NULL, NULL, 0
+SELECT step_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL
 FROM dev_agentprof_stage_steps;
 
+-- A kernel that recorded its operations counts in every stage it ran.
 CREATE PERFETTO VIEW dev_agentprof_step_stages AS
 SELECT
   step_id,
   coalesce(stage, 'Unattributed') AS stage,
   min(ts) AS first_ts,
   sum(cpu_self_ns) AS cpu_annotation_ns,
-  sum(kernels) AS kernel_count,
+  count(DISTINCT kernel_id) AS kernel_count,
   sum(gpu_ns) AS summed_gpu_ns
 FROM dev_agentprof_stage_work
 GROUP BY
@@ -357,9 +492,10 @@ GROUP BY
   stage;
 
 -- Everything recorded about one step: annotated CPU time per stage and
--- operation, and each linked GPU kernel. Each source keeps its own grain: CPU
--- intervals are never joined to individual kernels. A step without unattributed
--- work has an empty Unattributed row.
+-- operation, and each linked GPU kernel or its recorded operations. `event_id` is the
+-- slice of the kernel or operation. Each source keeps its own grain: CPU intervals
+-- are never joined to individual kernels. A step without unattributed work has an
+-- empty Unattributed row.
 CREATE PERFETTO VIEW dev_agentprof_step_evidence AS
 SELECT
   step_id,
@@ -371,6 +507,7 @@ SELECT
   0 AS kernels,
   NULL AS kernel_id,
   NULL AS launch_id,
+  NULL AS event_id,
   NULL AS kernel_name,
   min(ts) AS ts,
   CASE
@@ -392,14 +529,15 @@ SELECT
   k.op,
   k.layer_id,
   NULL,
-  CASE WHEN k.dur >= 0 THEN k.dur END,
-  1,
+  k.gpu_ns,
+  k.kernels,
   k.kernel_id,
   k.launch_id,
+  k.event_id,
   i.kernel_name,
   k.ts,
   CASE WHEN k.stage IS NULL THEN k.attribution_gap END
-FROM dev_agentprof_stage_kernels AS k
+FROM _dev_agentprof_stage_gpu_work AS k
 JOIN dev_agentprof_inference_kernels AS i USING (step_id, kernel_id)
 UNION ALL
 SELECT
@@ -414,6 +552,7 @@ SELECT
   NULL,
   NULL,
   NULL,
+  NULL,
   NULL
 FROM _dev_agentprof_sglang_steps AS s
 WHERE
@@ -424,5 +563,5 @@ WHERE
     WHERE
       w.step_id = s.step_id
       AND w.stage IS NULL
-      AND (w.kernels > 0 OR w.cpu_self_ns IS NOT NULL)
+      AND (w.kernel_id IS NOT NULL OR w.cpu_self_ns IS NOT NULL)
   );
