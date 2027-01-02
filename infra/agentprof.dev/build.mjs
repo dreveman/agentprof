@@ -151,6 +151,12 @@ function buildImageResolver(sourceFile, copiedImages) {
       if (name.endsWith('.svg')) {
         return { inlineSvg: loadInlineSvg(abs) };
       }
+      const darkAbs = abs.replace(/(\.[a-z]+)$/i, '-dark$1');
+      if (darkAbs !== abs && fs.existsSync(darkAbs)) {
+        const darkName = path.basename(darkAbs);
+        copiedImages.set(`assets/images/${darkName}`, darkAbs);
+        return { light: `/assets/images/${name}`, dark: `/assets/images/${darkName}` };
+      }
       return `/assets/images/${name}`;
     }
     return src;

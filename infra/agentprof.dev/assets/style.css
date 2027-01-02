@@ -1504,7 +1504,7 @@ a {
   max-height: 450px;
   object-fit: contain;
   object-position: top center;
-  background: #ffffff;
+  background: var(--bg-elevated);
 }
 
 .showcase-frame__caption {
@@ -1568,7 +1568,7 @@ a {
 
 .ui-showcase img {
   width: 100%;
-  background: #ffffff;
+  background: var(--bg-elevated);
 }
 
 .ui-showcase__pills {
@@ -1762,7 +1762,7 @@ a {
 .example-card__media {
   display: block;
   border-bottom: 1px solid var(--border-subtle);
-  background: #ffffff;
+  background: var(--bg-elevated);
   overflow: hidden;
 }
 
@@ -2557,7 +2557,7 @@ a {
   display: block;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--bg-elevated);
   overflow: hidden;
   box-shadow: var(--shadow-lg);
   transition: transform 0.18s ease, box-shadow 0.18s ease;
@@ -2806,7 +2806,20 @@ a {
   display: block;
   width: 100%;
   height: auto;
-  background: #ffffff;
+  background: var(--bg-elevated);
+}
+
+/* Light/dark UI screenshot swap */
+.theme-img--dark {
+  display: none !important;
+}
+
+[data-theme="dark"] .theme-img--light {
+  display: none !important;
+}
+
+[data-theme="dark"] .theme-img--dark {
+  display: block !important;
 }
 
 .case-figure figcaption {

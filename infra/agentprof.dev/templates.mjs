@@ -23,6 +23,12 @@ function harnessBadge(key) {
   return `<span class="ap-badge-icon ap-badge-icon--${key}" title="${labels[key] || key}">${svg}</span>`;
 }
 
+function renderThemedImg(src, alt, { loading = 'lazy' } = {}) {
+  const darkSrc = src.replace(/(\.[a-z]+)$/i, '-dark$1');
+  const loadAttr = loading ? ` loading="${loading}"` : '';
+  return `<img class="theme-img theme-img--light" src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"${loadAttr}><img class="theme-img theme-img--dark" src="${escapeHtml(darkSrc)}" alt="${escapeHtml(alt)}"${loadAttr}>`;
+}
+
 function renderHead({ title, description, canonicalPath, brand }) {
   const fullTitle = title === 'Agent Profiler'
     ? 'Agent Profiler — Full-stack profiling for agentic workloads'
@@ -527,10 +533,10 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
                 <button type="button" class="mini-tab" role="tab" aria-selected="false" data-tab="overview">&lt;ap-activity&gt;, &lt;ap-cost&gt; &amp; &lt;ap-context&gt;</button>
               </div>
               <div class="shot-panel is-active" data-panel="stages">
-                <img src="/assets/images/inference-stages.png" alt="Summed GPU work per stage compared between a prefill step and two decode steps">
+                ${renderThemedImg('/assets/images/inference-stages.png', 'Summed GPU work per stage compared between a prefill step and two decode steps')}
               </div>
               <div class="shot-panel" data-panel="overview">
-                <img src="/assets/images/agent-overview.png" alt="Agent activity split, recorded USD cost, and context composition breakdown">
+                ${renderThemedImg('/assets/images/agent-overview.png', 'Agent activity split, recorded USD cost, and context composition breakdown')}
               </div>
             </div>
           </div>
@@ -623,21 +629,21 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
             </div>
           </div>
           <div class="shot-panel is-active" data-panel="kernels">
-            <img src="/assets/images/inference-kernels.png" alt="Model response expanded to its reply, server tokens, prefill step, stages, operations and GPU kernels">
+            ${renderThemedImg('/assets/images/inference-kernels.png', 'Model response expanded to its reply, server tokens, prefill step, stages, operations and GPU kernels')}
             <div class="showcase-frame__caption">
               <span>Pi → SGLang Prefill #5497 → Dense FFN → <code>nvjet_sm90_tst</code></span>
               <a href="${UI_URL}/#!/agentprof?agentprof_example=glimmer" target="_blank" rel="noopener">Open in UI →</a>
             </div>
           </div>
           <div class="shot-panel" data-panel="turns">
-            <img src="/assets/images/recorded-turns.png" alt="Expanded Claude Code turn showing system CPU, runnable delay, D-state I/O, model responses and tool calls">
+            ${renderThemedImg('/assets/images/recorded-turns.png', 'Expanded Claude Code turn showing system CPU, runnable delay, D-state I/O, model responses and tool calls')}
             <div class="showcase-frame__caption">
               <span>Claude Code turn timeline paired with Linux <code>tracebox</code> CPU, runnable &amp; I/O stats</span>
               <a href="${UI_URL}/#!/agentprof?agentprof_example=claude" target="_blank" rel="noopener">Open in UI →</a>
             </div>
           </div>
           <div class="shot-panel" data-panel="sglang">
-            <img src="/assets/images/pytorch-overview.png" alt="Profile timeline showing SGLang scheduler calls and CUDA graph replays alongside GPU activity">
+            ${renderThemedImg('/assets/images/pytorch-overview.png', 'Profile timeline showing SGLang scheduler calls and CUDA graph replays alongside GPU activity')}
             <div class="showcase-frame__caption">
               <span>SGLang scheduler overlapping GPU execution for 69.70 ms of a 74.97 ms window</span>
               <a href="${UI_URL}/#!/pytorch?agentprof_example=sglang" target="_blank" rel="noopener">Open in UI →</a>
@@ -696,7 +702,7 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
             </div>
             <span class="ui-showcase__badge">WASM · In-Browser</span>
           </div>
-          <img src="/assets/images/agent-overview.png" alt="Agent Profiler Summary showing measured activity split and context composition">
+          ${renderThemedImg('/assets/images/agent-overview.png', 'Agent Profiler Summary showing measured activity split and context composition')}
           <div class="ui-showcase__pills">
             <span><strong>Curated Agent Views</strong> &mdash; Summary, Turns, Context, Sessions, Inference &amp; System</span>
             <span><strong>Multi-Trace Workspace</strong> &mdash; merge traces from multiple sources and machines in one view</span>
@@ -946,7 +952,7 @@ function renderExampleCard(ex, detailed = false) {
 
   return `<article class="example-card${detailed ? ' example-card--detailed' : ''}">
   ${detailed ? `<a href="${escapeHtml(ex.uiUrl)}" class="example-card__media" target="_blank" rel="noopener">
-    <img src="${escapeHtml(ex.screenshot)}" alt="${escapeHtml(ex.screenshotAlt)}" loading="lazy">
+    ${renderThemedImg(ex.screenshot, ex.screenshotAlt)}
   </a>` : ''}
   <div class="example-card__body">
     <div class="example-card__top">
@@ -1046,7 +1052,7 @@ function renderCaseStudySpotlight(study) {
     </div>
   </div>
   <a href="${escapeHtml(study.url)}" class="case-spotlight__media">
-    <img src="${escapeHtml(study.screenshot)}" alt="${escapeHtml(study.screenshotAlt)}" loading="lazy">
+    ${renderThemedImg(study.screenshot, study.screenshotAlt)}
   </a>
 </article>`;
 }
@@ -1168,7 +1174,7 @@ ${renderHeader({ section: 'examples', brand })}
           </div>
           <figure class="case-figure">
             <a href="${escapeHtml(study.uiUrl)}" target="_blank" rel="noopener">
-              <img src="${escapeHtml(study.screenshot)}" alt="${escapeHtml(study.screenshotAlt)}" loading="lazy">
+              ${renderThemedImg(study.screenshot, study.screenshotAlt)}
             </a>
             <figcaption>
               Side-by-side comparison in <code>ui.agentprof.dev</code> (<code>00-vanilla</code> pinned as baseline vs. winning <code>08-lossless-full-coverage</code>): total cost −75%, wall time −35%, prompt tokens −88%.
