@@ -65,7 +65,7 @@ agy plugin install https://github.com/dreveman/agentprof/tree/main/packages/agy-
 agy
 ```
 
-Type `tracing start`, run your task, then type `tracing stop` (or exit `agy --no-server`) to save the recording—or let Antigravity call the bundled `tracing_start` / `tracing_stop` MCP tools. Subagents join the same trace automatically. See the [Antigravity plugin guide](../packages/agy-tracing/README.md).
+Type `tracing start`, run your task, then type `tracing stop` to save the recording—or let Antigravity call the bundled `tracing_start` / `tracing_stop` MCP tools. Subagents join the same trace automatically. See the [Antigravity plugin guide](../packages/agy-tracing/README.md).
 
 ## 2. Investigate & review
 

@@ -983,7 +983,7 @@ function renderExampleCard(ex, detailed = false) {
 export function renderExamplesPage({ brand }) {
   return `${renderHead({
     title: 'Examples',
-    description: 'Explore real recorded agentic traces in ui.agentprof.dev: end-to-end SGLang GPU inference, Pi vs Claude Code comparisons, multi-agent workflows, Codex, and Muse Code.',
+    description: 'Explore real recorded agentic traces in ui.agentprof.dev: end-to-end SGLang GPU inference, Pi vs Claude Code comparisons, multi-agent workflows, Codex, Muse Code, and Antigravity.',
     canonicalPath: '/examples/',
     brand,
   })}
