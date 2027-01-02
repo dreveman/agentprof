@@ -21,7 +21,7 @@ export interface StepStageSegment {
 
 const labels = new Map(Object.entries({
   attention: 'Attention', dense_ffn: 'Dense FFN', lm_head: 'LM head', sampling: 'Sampling',
-  embedding: 'Embedding', expert_ffn: 'Expert FFN', moe_routing: 'MoE routing', moe_finalize: 'MoE finalize',
+  embedding: 'Embedding', waiting: 'Waiting', expert_ffn: 'Expert FFN', moe_routing: 'MoE routing', moe_finalize: 'MoE finalize',
 }));
 
 const stageColors = new Map(Object.entries({
@@ -33,6 +33,7 @@ const stageColors = new Map(Object.entries({
   moe_finalize: '#9274ce',
   lm_head: '#d89535',
   sampling: '#bf7959',
+  waiting: '#a3a8b4',
   Unattributed: 'var(--pf-color-border)',
 }));
 const fallbackColors = ['#639bdb', '#9a9d60', '#748bcc', '#76959d', '#8c879f'];
@@ -55,6 +56,11 @@ export function toBigInt(value: SqlValue | undefined): bigint | undefined {
   return undefined;
 }
 
+// Waiting and unattributed work happen all over a step, so they come last.
+function executionRank(key: string): number {
+  return key === 'Unattributed' || key === '' ? 2 : key === 'waiting' ? 1 : 0;
+}
+
 export function compareExecutionOrder(
   a: {key: string; first?: bigint; work: bigint},
   b: {key: string; first?: bigint; work: bigint},
@@ -62,9 +68,8 @@ export function compareExecutionOrder(
   dir = 1,
 ): number {
   if (pinUnattributed) {
-    const au = a.key === 'Unattributed' || a.key === '';
-    const bu = b.key === 'Unattributed' || b.key === '';
-    if (au !== bu) return au ? 1 : -1;
+    const rank = executionRank(a.key) - executionRank(b.key);
+    if (rank !== 0) return rank;
   }
   if (a.first !== undefined && b.first !== undefined) {
     if (a.first !== b.first) return a.first < b.first ? -dir : dir;
@@ -153,7 +158,7 @@ class StepKernels implements m.ClassComponent<StageAttrs> {
     const timed = attrs.rows.filter(row => row.kernel_id != null && row.gpu_ns != null);
     for (const [name, rows] of group(timed, 'kernel_name')) {
       const instances = rows.sort((a, b) => Number(BigInt(String(a.ts)) - BigInt(String(b.ts))))
-        .map((row, i) => ({index: i + 1, id: Number(row.kernel_id), launchId: Number(row.launch_id),
+        .map((row, i) => ({index: i + 1, id: Number(row.event_id ?? row.kernel_id), launchId: Number(row.launch_id),
           layer: row.layer_id == null ? undefined : Number(row.layer_id),
           ts: Time.fromRaw(BigInt(String(row.ts))), duration: BigInt(String(row.gpu_ns))}));
       const first = instances[0];
@@ -183,6 +188,7 @@ const gaps = new Map([
   ['missing_stage_label', 'Missing stage label'],
   ['unresolved_graph_node', 'Unresolved graph node mapping'],
   ['graph_launch', 'Launch of a whole graph'],
+  ['in_kernel_events', 'Start and end of a kernel that recorded its stages'],
   ['unverified_correlation', 'Unverified launch correlation'],
   ['unverified_process', 'Unverified GPU process'],
 ]);
@@ -195,6 +201,11 @@ function nameFor(column: string, key: string) {
 
 function isUnattributedKey(column: string, key: string): boolean {
   return (column === 'stage' && key === 'Unattributed') || (column === 'op' && key === '');
+}
+
+/** Kernels with work in these rows. One that recorded its stages has rows in several. */
+function kernelCount(rows: Row[]): bigint {
+  return BigInt(new Set(rows.filter(row => row.kernel_id != null).map(row => String(row.kernel_id))).size);
 }
 
 type StageSortKey = 'name' | 'first' | 'share' | 'work' | 'cpu' | 'kernels';
@@ -235,8 +246,8 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
         work: sum(items, 'gpu_ns') ?? 0n,
         hasGpu: sum(items, 'gpu_ns') !== undefined,
         cpu: sum(items, 'cpu_ns'),
-        kernels: sum(items, 'kernels') ?? 0n,
-        first: isUnattributed ? undefined : minBigInt(items, 'ts'),
+        kernels: kernelCount(items),
+        first: isUnattributed || (column === 'stage' && key === 'waiting') ? undefined : minBigInt(items, 'ts'),
       };
     });
     const origin = rawGroups.reduce<bigint | undefined>(
@@ -311,8 +322,8 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
           const toggle = () => expanded.toggle(id);
           const firstCell = first === undefined
             ? m('td.ap-muted', {
-              title: isUnattributedKey(column, key)
-                ? 'Unattributed work may occur at multiple points in this scope'
+              title: isUnattributedKey(column, key) || key === 'waiting'
+                ? `${name} may occur at multiple points in this scope`
                 : undefined,
             }, '—')
             : m('td', origin !== undefined ? formatOffset(first - origin) : '—');
@@ -350,6 +361,8 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
       m('p.ap-muted',
         total > 0n && `Stage labels cover ${coverageLabel}% of summed GPU work. `,
         'GPU durations may overlap. CPU annotations count nested work once.'),
+      rows.some(row => row.stage === 'waiting') && m('p.ap-muted', 'A kernel in this step recorded its own stages. ',
+        'Their GPU work is the average over its workers, such as SMs. Waiting is the time they waited for each other.'),
       unresolved > 0n && m('p.ap-muted', `${unresolved} of ${sum(rows, 'kernels')} kernels ran in CUDA graphs that this recording can't match to stages. `,
         'Expand Unattributed to inspect them.'),
       this.table(attrs, rows));

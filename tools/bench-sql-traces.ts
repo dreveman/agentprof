@@ -375,6 +375,8 @@ export function agentTrace(scale: number): Uint8Array {
   const worker = trace.track({thread: {pid: serverPid, tid: serverPid, threadName: 'scheduler'}, parentUuid: server});
   const profiler = trace.track({name: 'PyTorch Profiler', parentUuid: server});
   trace.slice(trace.track({name: 'Spans', parentUuid: profiler}), {category: 'pytorch', name: 'PyTorch Profiler (0)', ts: 50 * MS, dur: end - 100 * MS});
+  // Every fourth step also runs a kernel that records its own operations.
+  const progress = trace.track({name: 'Kernel progress', parentUuid: server});
   const steps: object[] = [];
   const annotate = (name: string, ts: number, dur: number, args: Args) =>
     trace.slice(worker, {category: 'user_annotation', name, ts, dur, args});
@@ -410,6 +412,14 @@ export function agentTrace(scale: number): Uint8Array {
           kineto.operator(worker, 'aten::mm', opStart + 10 * US, 100 * US, layer);
           kineto.launch(worker, 'cudaLaunchKernel', opStart + 20 * US, {...gpu, start: opStart + 60 * US, kernels: [op]});
         }
+      }
+      if (step !== 2) continue;
+      const kernelStart = start + 8_300 * US;
+      kineto.launch(worker, 'cudaLaunchKernel', start + 8_200 * US, {...gpu, start: kernelStart, dur: 500 * US, kernels: [0]});
+      for (let op = 0; op < 24; op++) {
+        trace.slice(progress, {category: 'kernel', name: `op_${op % 3}`, ts: kernelStart + (5 + op * 20) * US, dur: 20 * US, args: {
+          launch: index, stage: op % 6 < 3 ? 'attention' : 'ffn', op: `op_${op % 3}`, layer_id: Math.floor(op / 3),
+          work_ns: 18 * US, wait_ns: op % 3 * US}});
       }
     }
   }

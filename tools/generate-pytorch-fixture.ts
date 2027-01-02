@@ -111,7 +111,7 @@ function buildGpuKernelPacket(
   );
 }
 
-export function buildSyntheticPyTorchTrace(sglang = false): Uint8Array {
+export function buildSyntheticPyTorchTrace(sglang = false, kernelOperations = false): Uint8Array {
   const seqId = 42;
   const pid = 2001;
   const tid = 2001;
@@ -234,6 +234,25 @@ export function buildSyntheticPyTorchTrace(sglang = false): Uint8Array {
       emitSlice(threadUuid, 'cuda_runtime', 'cudaLaunchKernel', ts, ts + 100_000n);
       push(buildGpuKernelPacket(ts + 20_000_000n, 1_000_000n, seqId, 'gemm_bf16', i + 1));
     }
+    if (kernelOperations) {
+      for (const uuid of [1004n, 1005n]) {
+        push(buildTracePacket({
+          timestampNs: 1_000_000n, clockId: CLOCK_BOOTTIME, seqId,
+          trackDescriptor: buildTrackDescriptor({uuid, parentUuid: procUuid, name: `Kernel progress ${uuid}`}),
+        }));
+      }
+      const operation = (track: bigint, launch: number, start: bigint, end: bigint, stage: string, op: string,
+        work: number, wait: number) => emitSlice(track, 'kernel', op, start, end,
+        {launch, stage, op, layer_id: 3, work_ns: work, wait_ns: wait});
+      // The first kernel. Its clock is 2 us behind, so the last operation ends after it.
+      operation(1004n, 0, 34_010_000n, 34_410_000n, 'attention', 'qkv', 300_000, 100_000);
+      operation(1004n, 0, 34_410_000n, 35_002_000n, 'dense_ffn', 'up', 500_000, 0);
+      // No kernel covers this launch.
+      operation(1004n, 1, 36_000_000n, 36_500_000n, 'attention', 'qkv', 1, 1);
+      // Two launches claim the second kernel.
+      operation(1004n, 2, 39_100_000n, 39_500_000n, 'attention', 'qkv', 1, 1);
+      operation(1005n, 0, 39_200_000n, 39_600_000n, 'attention', 'qkv', 1, 1);
+    }
     return toU8(concat(...packets));
   }
 
@@ -309,5 +328,6 @@ if (import.meta.main) {
   const outPath = resolve(outDir, 'pytorch-synthetic.pftrace');
   await writeFile(outPath, buildSyntheticPyTorchTrace());
   await writeFile(resolve(outDir, 'sglang-eager-synthetic.pftrace'), buildSyntheticPyTorchTrace(true));
+  await writeFile(resolve(outDir, 'sglang-kernel-operations-synthetic.pftrace'), buildSyntheticPyTorchTrace(true, true));
   console.log(outPath);
 }
