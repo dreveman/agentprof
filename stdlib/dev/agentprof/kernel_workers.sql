@@ -92,6 +92,20 @@ FROM waits;
 
 -- What each worker did in each operation of a step, added up over the layers.
 CREATE PERFETTO VIEW dev_agentprof_kernel_operation_workers AS
+WITH
+  ranked AS (
+    SELECT
+      *,
+      row_number() OVER (
+        PARTITION BY
+          step_id,
+          stage,
+          op,
+          worker
+        ORDER BY work_ns DESC, position
+      ) AS work_rank
+    FROM dev_agentprof_kernel_worker_operations
+  )
 SELECT
   step_id,
   stage,
@@ -102,8 +116,9 @@ SELECT
   count(*) AS operations,
   sum(work_ns) AS work_ns,
   sum(uneven_wait_ns) AS uneven_wait_ns,
-  sum(handoff_wait_ns) AS handoff_wait_ns
-FROM dev_agentprof_kernel_worker_operations
+  sum(handoff_wait_ns) AS handoff_wait_ns,
+  max(CASE WHEN work_rank = 1 THEN slice_id END) AS longest_slice_id
+FROM ranked
 GROUP BY
   step_id,
   stage,

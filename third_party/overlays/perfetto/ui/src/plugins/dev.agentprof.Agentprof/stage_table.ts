@@ -8,6 +8,7 @@ import type {SqlValue} from '../../trace_processor/query_result';
 import {
   KernelTable, kernelShareBar, type KernelSummary, type CallInstanceRow,
 } from '../org.pytorch.PyTorchProfiler/views';
+import {WorkerChart} from './worker_chart';
 
 type Row = Record<string, SqlValue>;
 interface Attrs {host: ViewHost; rows: Row[]}
@@ -219,6 +220,8 @@ const isStageSort = (value: unknown): value is StageSort => {
 };
 
 export class StageTable implements m.ClassComponent<StageAttrs> {
+  private rows: Row[] = [];
+
   private table({host, state}: StageAttrs, rows: Row[], level = 0, path: string[] = []): m.Children {
     // Skip unrecorded dimensions rather than inventing intermediate stages.
     while (level < dimensions.length) {
@@ -229,7 +232,7 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
     const column = dimensions[level];
     // Saved UI states have keys that start with an empty string.
     const tableKey = JSON.stringify(['', ...path]);
-    if (!column) return m(StepKernels, {host, rows, state: state.part(tableKey)});
+    if (!column) return [this.workers(host, rows, state.part(tableKey)), m(StepKernels, {host, rows, state: state.part(tableKey)})];
     const expanded = state.names('open');
     const orderColumn = column === 'stage' || column === 'op';
     const pinUnattributed = orderColumn;
@@ -349,8 +352,18 @@ export class StageTable implements m.ClassComponent<StageAttrs> {
     );
   }
 
+  /** The cores that a kernel divided an operation between, if it recorded them. */
+  private workers(host: ViewHost, rows: Row[], state: ViewState): m.Children {
+    const inside = rows.find(row => row.event_id != null && row.event_id !== row.kernel_id);
+    // A wait is listed by the operation before it, which has the same event.
+    const operation = inside && this.rows.find(row => row.event_id === inside.event_id && row.stage !== 'waiting');
+    if (operation?.step_id == null || operation.stage == null || operation.op == null) return undefined;
+    return m(WorkerChart, {host, state, stepId: Number(operation.step_id), stage: String(operation.stage), op: String(operation.op)});
+  }
+
   view({attrs}: m.CVnode<StageAttrs>) {
     const {rows} = attrs;
+    this.rows = rows;
     const unresolved = sum(rows.filter(r => r.gap === 'unresolved_graph_node'), 'kernels') ?? 0n;
     const total = sum(rows, 'gpu_ns') ?? 0n;
     const attributed = sum(rows.filter(r => r.stage !== 'Unattributed'), 'gpu_ns') ?? 0n;
