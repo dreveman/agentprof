@@ -7,6 +7,7 @@ import inferenceSql from '../../../../../../../stdlib/dev/agentprof/inference.sq
 import inferenceLinksSql from '../../../../../../../stdlib/dev/agentprof/inference_links.sql?raw';
 import inferenceProfileSql from '../../../../../../../stdlib/dev/agentprof/inference_profile.sql?raw';
 import inferenceStagesSql from '../../../../../../../stdlib/dev/agentprof/inference_stages.sql?raw';
+import kernelWorkersSql from '../../../../../../../stdlib/dev/agentprof/kernel_workers.sql?raw';
 import modelsSql from '../../../../../../../stdlib/dev/agentprof/models.sql?raw';
 import recordingSql from '../../../../../../../stdlib/dev/agentprof/recording.sql?raw';
 import runtimeSql from '../../../../../../../stdlib/dev/agentprof/runtime.sql?raw';
@@ -26,6 +27,7 @@ export const AGENTPROF_SQL_PACKAGE: SqlPackage = {
     {name: 'dev.agentprof.inference_links', sql: inferenceLinksSql},
     {name: 'dev.agentprof.inference_profile', sql: inferenceProfileSql},
     {name: 'dev.agentprof.inference_stages', sql: inferenceStagesSql},
+    {name: 'dev.agentprof.kernel_workers', sql: kernelWorkersSql},
     {name: 'dev.agentprof.models', sql: modelsSql},
     {name: 'dev.agentprof.recording', sql: recordingSql},
     {name: 'dev.agentprof.runtime', sql: runtimeSql},

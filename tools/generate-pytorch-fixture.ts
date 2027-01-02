@@ -235,23 +235,32 @@ export function buildSyntheticPyTorchTrace(sglang = false, kernelOperations = fa
       push(buildGpuKernelPacket(ts + 20_000_000n, 1_000_000n, seqId, 'gemm_bf16', i + 1));
     }
     if (kernelOperations) {
-      for (const uuid of [1004n, 1005n]) {
+      const names = {1004: 'Kernel progress', 1005: 'Other progress', 1006: 'CU #0', 1007: 'CU #1'};
+      for (const [uuid, name] of Object.entries(names)) {
         push(buildTracePacket({
           timestampNs: 1_000_000n, clockId: CLOCK_BOOTTIME, seqId,
-          trackDescriptor: buildTrackDescriptor({uuid, parentUuid: procUuid, name: `Kernel progress ${uuid}`}),
+          trackDescriptor: buildTrackDescriptor({uuid: BigInt(uuid), parentUuid: procUuid, name}),
         }));
       }
-      const operation = (track: bigint, launch: number, start: bigint, end: bigint, stage: string, op: string,
-        work: number, wait: number) => emitSlice(track, 'kernel', op, start, end,
-        {launch, stage, op, layer_id: 3, work_ns: work, wait_ns: wait});
+      const operation = (track: bigint, launch: number, position: number, start: bigint, end: bigint, stage: string,
+        op: string, work: number, wait: number, most: number) => emitSlice(track, 'kernel', op, start, end, {launch,
+        operation: position, stage, op, layer_id: 3, work_ns: work, wait_ns: wait, max_work_ns: most, workers: 4});
       // The first kernel. Its clock is 2 us behind, so the last operation ends after it.
-      operation(1004n, 0, 34_010_000n, 34_410_000n, 'attention', 'qkv', 300_000, 100_000);
-      operation(1004n, 0, 34_410_000n, 35_002_000n, 'dense_ffn', 'up', 500_000, 0);
+      operation(1004n, 0, 0, 34_010_000n, 34_410_000n, 'attention', 'qkv', 300_000, 100_000, 400_000);
+      operation(1004n, 0, 1, 34_420_000n, 35_002_000n, 'dense_ffn', 'up', 500_000, 0, 582_000);
       // No kernel covers this launch.
-      operation(1004n, 1, 36_000_000n, 36_500_000n, 'attention', 'qkv', 1, 1);
+      operation(1004n, 1, 0, 36_000_000n, 36_500_000n, 'attention', 'qkv', 1, 1, 1);
       // Two launches claim the second kernel.
-      operation(1004n, 2, 39_100_000n, 39_500_000n, 'attention', 'qkv', 1, 1);
-      operation(1005n, 0, 39_200_000n, 39_600_000n, 'attention', 'qkv', 1, 1);
+      operation(1004n, 2, 0, 39_100_000n, 39_500_000n, 'attention', 'qkv', 1, 1, 1);
+      operation(1005n, 0, 0, 39_200_000n, 39_600_000n, 'attention', 'qkv', 1, 1, 1);
+      // Two of the four workers. The slowest one of the first operation isn't recorded.
+      const work = (track: bigint, launch: number, position: number, start: bigint, end: bigint) =>
+        emitSlice(track, 'kernel', position === 0 ? 'qkv' : 'up', start, end, {launch, operation: position});
+      work(1006n, 0, 0, 34_010_000n, 34_210_000n);
+      work(1006n, 0, 1, 34_420_000n, 35_002_000n);
+      work(1007n, 0, 0, 34_010_000n, 34_310_000n);
+      work(1007n, 0, 1, 34_425_000n, 34_902_000n);
+      work(1006n, 1, 0, 36_000_000n, 36_500_000n);
     }
     return toU8(concat(...packets));
   }

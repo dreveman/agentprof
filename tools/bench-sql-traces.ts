@@ -377,6 +377,7 @@ export function agentTrace(scale: number): Uint8Array {
   trace.slice(trace.track({name: 'Spans', parentUuid: profiler}), {category: 'pytorch', name: 'PyTorch Profiler (0)', ts: 50 * MS, dur: end - 100 * MS});
   // Every fourth step also runs a kernel that records its own operations.
   const progress = trace.track({name: 'Kernel progress', parentUuid: server});
+  const cores = Array.from({length: 8}, (_, core) => trace.track({name: `Core #${core}`, parentUuid: server}));
   const steps: object[] = [];
   const annotate = (name: string, ts: number, dur: number, args: Args) =>
     trace.slice(worker, {category: 'user_annotation', name, ts, dur, args});
@@ -419,7 +420,11 @@ export function agentTrace(scale: number): Uint8Array {
       for (let op = 0; op < 24; op++) {
         trace.slice(progress, {category: 'kernel', name: `op_${op % 3}`, ts: kernelStart + (5 + op * 20) * US, dur: 20 * US, args: {
           launch: index, stage: op % 6 < 3 ? 'attention' : 'ffn', op: `op_${op % 3}`, layer_id: Math.floor(op / 3),
-          work_ns: 18 * US, wait_ns: op % 3 * US}});
+          work_ns: 18 * US, wait_ns: op % 3 * US, max_work_ns: 20 * US, operation: op, workers: 8, last_worker: 'Core #1'}});
+        for (const [core, track] of cores.entries()) {
+          trace.slice(track, {category: 'kernel', name: `op_${op % 3}`, ts: kernelStart + (5 + op * 20) * US,
+            dur: (core === 1 ? 20 : 10 + core) * US, args: {launch: index, operation: op}});
+        }
       }
     }
   }

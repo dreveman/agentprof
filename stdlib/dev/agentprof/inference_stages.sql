@@ -200,12 +200,15 @@ WHERE
   AND n.type = 'object';
 
 -- Operations inside a kernel that runs many of them, such as a whole decode step.
--- The kernel records them on the GPU, and its recorder adds them to the trace as
--- slices with these arguments: `stage`, `op`, `layer_id`, `launch` (its number),
--- `work_ns` (what a worker, such as an SM, spent on the operation on average) and
--- `wait_ns` (what it then waited for other workers). The launch belongs to the only
--- kernel of its process that covers it. CPU and GPU clocks are matched with an
--- error of a few microseconds.
+-- The kernel divides each between its workers, the cores of the GPU: SMs, CUs or
+-- whatever the hardware has. It records them on the GPU, and its recorder adds them
+-- to the trace as slices with these arguments: `stage`, `op`, `layer_id`, `launch`
+-- (its number), `operation` (the position in the launch), `workers`, `work_ns` and
+-- `max_work_ns` (the average and the most a worker spent on it), `wait_ns` (what a
+-- worker then waited on average) and `last_worker` (the one that was done last).
+-- Recorders can leave out all but `stage`, `op` and `work_ns`. The launch belongs to
+-- the only kernel of its process that covers it. CPU and GPU clocks are matched with
+-- an error of a few microseconds.
 CREATE PERFETTO TABLE dev_agentprof_kernel_operations AS
 WITH
   operations AS MATERIALIZED (
@@ -220,7 +223,11 @@ WITH
       extract_arg(s.arg_set_id, 'debug.op') AS op,
       extract_arg(s.arg_set_id, 'debug.layer_id') AS layer_id,
       a.int_value AS work_ns,
-      coalesce(extract_arg(s.arg_set_id, 'debug.wait_ns'), 0) AS wait_ns
+      coalesce(extract_arg(s.arg_set_id, 'debug.wait_ns'), 0) AS wait_ns,
+      extract_arg(s.arg_set_id, 'debug.operation') AS position,
+      extract_arg(s.arg_set_id, 'debug.workers') AS workers,
+      extract_arg(s.arg_set_id, 'debug.max_work_ns') AS max_work_ns,
+      extract_arg(s.arg_set_id, 'debug.last_worker') AS last_worker
     FROM args AS a
     JOIN slice AS s USING (arg_set_id)
     JOIN track AS t ON t.id = s.track_id
@@ -266,15 +273,22 @@ SELECT
   o.ts,
   o.dur,
   o.work_ns,
-  o.wait_ns
+  o.wait_ns,
+  o.upid,
+  o.launch,
+  o.position,
+  o.workers,
+  o.max_work_ns,
+  o.last_worker
 FROM matches AS m
 JOIN operations AS o ON o.track_id = m.track_id AND o.launch IS m.launch
 WHERE
   m.kernels = 1
   AND m.launches = 1;
 
--- The operations of each step added up. An operation with much waiting after it is
--- divided unevenly between the workers.
+-- The operations of each step added up. `effective_workers` is how many workers
+-- would do the same work in the same time if it was divided evenly: all of them for
+-- an even operation, and 1 if a single worker does everything.
 CREATE PERFETTO VIEW dev_agentprof_kernel_operation_summary AS
 SELECT
   step_id,
@@ -283,7 +297,9 @@ SELECT
   count(*) AS operations,
   sum(work_ns) AS work_ns,
   sum(wait_ns) AS wait_ns,
-  max(wait_ns) AS max_wait_ns
+  max(wait_ns) AS max_wait_ns,
+  max(workers) AS workers,
+  round(1.0 * sum(work_ns * workers) / nullif(sum(max_work_ns), 0), 1) AS effective_workers
 FROM dev_agentprof_kernel_operations
 GROUP BY
   step_id,

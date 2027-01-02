@@ -127,7 +127,9 @@ LIMIT 50;
 
 One kernel can run a whole step, and record its operations on the GPU. Above, its time
 is then split into the operations, a stage `waiting` and the rest (`gap` is
-`in_kernel_events`), which add up to the kernel. To find what the kernel waits for:
+`in_kernel_events`), which add up to the kernel. The kernel divides each operation
+between its workers, the cores of the GPU: SMs on NVIDIA, CUs on AMD. To find what they
+wait for:
 
 ```sql
 INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
@@ -136,12 +138,37 @@ ORDER BY step_id, wait_ns DESC LIMIT 100;
 ```
 
 - No rows means that no kernel recorded its stages. Most don't.
-- `work_ns` is the time a worker of the kernel, such as an SM, spent on the operation on
-  average. `wait_ns` is the time it then waited for the slower ones, so a large value
-  points at an operation that is divided unevenly.
+- `work_ns` is the time a worker spent on the operation on average, and `wait_ns` the time
+  it then waited.
+- `effective_workers` of `workers`: how many would do the same work in the same time if it
+  was divided evenly. 2.5 of 132 means that a few workers do nearly everything.
 - `dev_agentprof_kernel_operations` has every operation with its layer. Its `slice_id`
   is the operation in the timeline, from its first worker's start to its last worker's
   end.
+
+Why they wait, if the recording has events of single workers:
+
+```sql
+INCLUDE PERFETTO MODULE dev.agentprof.kernel_workers;
+SELECT * FROM dev_agentprof_kernel_operation_waits
+ORDER BY step_id, uneven_wait_ns + handoff_wait_ns DESC LIMIT 100;
+SELECT * FROM dev_agentprof_kernel_operation_workers
+ORDER BY step_id, first_position, work_ns DESC LIMIT 200;
+SELECT * FROM dev_agentprof_kernel_workers
+ORDER BY step_id, work_ns DESC LIMIT 200;
+```
+
+- `uneven_wait_ns` is waiting until the last worker is done. Divide the work of the
+  operation better. Workers don't wait after every operation, so the cause can also be
+  one of the operations before it.
+- `handoff_wait_ns` is what follows until the worker goes on: telling all workers, and
+  work that the kernel doesn't record. Hand over less often or faster.
+- A recording can have only some of the workers: compare `recorded_workers` with
+  `workers`, and say how many you saw. The busiest one may be missing then.
+  `effective_workers` always covers all of them, and so does `last_worker` in
+  `dev_agentprof_kernel_operations`.
+- `dev_agentprof_kernel_worker_operations` has every operation of every worker, with its
+  slice in the timeline.
 
 ## 4. Check replayed graphs
 

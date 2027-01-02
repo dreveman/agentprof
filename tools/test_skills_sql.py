@@ -247,6 +247,28 @@ class SkillsSqlTest(unittest.TestCase):
             THEN 'STAGES_OK' ELSE 'FAILED' END FROM dev_agentprof_kernel_operations;
         """, fixture)
         self.assertIn('STAGES_OK', out, out)
+        # Worker times: the wait until the last one is done comes from uneven work, and
+        # what follows from the handoff. Launches without a kernel have no workers.
+        out = self.query(setup + """
+          INCLUDE PERFETTO MODULE dev.agentprof.kernel_workers;
+          SELECT CASE WHEN count(*) = 4 AND count(DISTINCT worker) = 2
+            AND sum(worker = 'CU #0' AND op = 'qkv' AND layer_id = 3 AND work_ns = 200000
+                    AND uneven_wait_ns = 200000 AND handoff_wait_ns = 10000) = 1
+            AND sum(worker = 'CU #1' AND op = 'qkv' AND work_ns = 300000
+                    AND uneven_wait_ns = 100000 AND handoff_wait_ns = 15000) = 1
+            AND sum(worker = 'CU #0' AND op = 'up' AND uneven_wait_ns + handoff_wait_ns = 0) = 1
+            AND sum(worker = 'CU #1' AND op = 'up' AND uneven_wait_ns = 100000
+                    AND handoff_wait_ns = 0) = 1
+            AND (SELECT count(*) FROM dev_agentprof_kernel_operation_waits
+                 WHERE op = 'qkv' AND recorded_workers = 2 AND workers = 4
+                   AND effective_workers = 3.0 AND busiest_worker = 'CU #1'
+                   AND min_work_ns = 200000 AND max_work_ns = 300000
+                   AND uneven_wait_ns = 150000 AND handoff_wait_ns = 12500) = 1
+            AND (SELECT count(*) FROM dev_agentprof_kernel_workers
+                 WHERE worker = 'CU #0' AND operations = 2 AND work_ns = 782000) = 1
+            THEN 'WORKERS_OK' ELSE 'FAILED' END FROM dev_agentprof_kernel_worker_operations;
+        """, fixture)
+        self.assertIn('WORKERS_OK', out, out)
         # Work, waiting and the rest add up to the duration of the kernel.
         out = self.query(setup + """
           WITH rows AS (
