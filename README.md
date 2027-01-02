@@ -31,9 +31,9 @@ timeline.
 
 Open the [end-to-end inference example](https://ui.agentprof.dev/#!/agentprof?agentprof_example=glimmer)
 ([notes](examples/glimmer/README.md)) in [ui.agentprof.dev](https://ui.agentprof.dev/)
-to follow a Pi prompt through five model responses, SGLang prefill and decode
+to follow a Pi prompt through six model responses, SGLang prefill and decode
 steps, and individual NVIDIA H100 CUDA kernels—or jump straight to
-[the server steps behind the first response](https://ui.agentprof.dev/#!/?agentprof_example=glimmer&example_state=first-response-steps)
+[the server steps behind a response](https://ui.agentprof.dev/#!/?agentprof_example=glimmer&example_state=response-steps)
 or [the slowest GPU kernel](https://ui.agentprof.dev/#!/?agentprof_example=glimmer&example_state=slowest-kernel).
 Browse all bundled recordings in [examples/](examples/).
 

@@ -57,11 +57,11 @@ const STATES = [
     },
   },
   {
-    // The recorded server steps behind the first model response.
-    example: 'glimmer', route: 'glimmer', name: 'first-response-steps', page: '/agentprof/turns',
+    // The server steps behind the model response that was profiled.
+    example: 'glimmer', route: 'glimmer', name: 'response-steps', page: '/agentprof/turns',
     setup: async page => {
       await page.locator('.ap-disclosure-toggle').first().click();
-      await page.getByText('Model response', {exact: true}).first().click();
+      await page.getByRole('button', {name: /^Model response, SGLang/}).first().click();
       await page.getByRole('button', {name: /Explore inference for this response/}).first().click();
     },
   },

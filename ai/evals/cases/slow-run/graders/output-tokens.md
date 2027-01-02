@@ -1,7 +1,7 @@
 ---
 type: regex
 flags: i
-pattern: '\b653\b'
+pattern: '\b740\b'
 ---
 Output tokens of that response: the evidence for why it was slow.
 

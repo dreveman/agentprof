@@ -2,33 +2,33 @@
   "format": "agentprof-ui-state",
   "version": 1,
   "trace": {
-    "id": "614991c1439163ed76a8c09b462cd6061593fce1",
+    "id": "e4bc1d2f646db311908134ae003503b176e32769",
     "title": "glimmer-all-traces"
   },
   "page": "/viewer",
   "selectedEvent": {
-    "track": "/track_event_59",
-    "id": 14905,
-    "ts": "118837200296958",
-    "dur": "1319132"
+    "track": "/track_event_58",
+    "id": 4338,
+    "ts": "225666636240316",
+    "dur": "1306141"
   },
   "perfetto": {
     "version": 1,
     "expandedTrackGroups": [
       [
-        "0:uri:/track_event_56"
+        "0:uri:/track_event_55"
       ],
       [
-        "0:uri:/track_event_56",
-        "0:uri:/track_event_57"
+        "0:uri:/track_event_55",
+        "0:uri:/track_event_56"
       ]
     ],
     "pinnedTracks": [
-      "/track_event_59"
+      "/track_event_58"
     ],
     "viewport": {
-      "start": "118837199857247",
-      "end": "118837202055801"
+      "start": "225666635804935",
+      "end": "225666637981838"
     },
     "notes": [],
     "selection": [],

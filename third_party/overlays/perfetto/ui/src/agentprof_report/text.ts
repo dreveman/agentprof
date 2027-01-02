@@ -268,7 +268,7 @@ export function turnTables(
     }] : [],
     ...steps.length > 0 ? [{
       title: 'dev_agentprof_message_steps',
-      queries: [`INCLUDE PERFETTO MODULE dev.agentprof.inference; SELECT * FROM dev_agentprof_message_steps WHERE ${ofTurns(turns)} ORDER BY message_id, forward_id`],
+      queries: [`INCLUDE PERFETTO MODULE dev.agentprof.inference; SELECT * FROM dev_agentprof_message_steps WHERE ${ofTurns(turns)} AND forward_id IS NOT NULL ORDER BY message_id, forward_id`],
       rows: steps.map((row) => choose(row, STEP_COLUMNS)),
     }] : [],
   ];

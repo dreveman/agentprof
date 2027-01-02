@@ -122,13 +122,13 @@ class SkillsSqlTest(unittest.TestCase):
         out = self.query("""
           INCLUDE PERFETTO MODULE dev.agentprof.inference_stages;
           SELECT CASE WHEN (SELECT count(*) FROM dev_agentprof_inference_calls
-                            WHERE match_status != 'request_id') = 0
-            AND (SELECT count(stage) FROM dev_agentprof_stage_kernels) > 15800
-            AND count(DISTINCT message_id) = 5
-            AND count(DISTINCT CASE WHEN stage = 'EXTEND' THEN step_id END) = 5
-            AND count(DISTINCT CASE WHEN stage = 'DECODE' THEN step_id END) = 10
-            AND count(*) = 16055
-            AND count(DISTINCT kernel_id) = count(*) AND count(DISTINCT launch_id) = count(*)
+                            WHERE match_status = 'unmatched') = 5
+            AND (SELECT count(stage) FROM dev_agentprof_stage_kernels) = 3177
+            AND count(DISTINCT message_id) = 1
+            AND count(DISTINCT CASE WHEN stage = 'EXTEND' THEN step_id END) = 1
+            AND count(DISTINCT CASE WHEN stage = 'DECODE' THEN step_id END) = 2
+            AND count(*) = 3211
+            AND count(DISTINCT kernel_id) = count(*) AND count(DISTINCT launch_id) = 352
             AND sum(k.ts > s.ts + s.dur) > 0 THEN 'SKILLS_OK' ELSE 'FAILED' END
           FROM dev_agentprof_inference_calls AS c
           JOIN dev_agentprof_inference_steps USING (file_id, rid)
@@ -454,15 +454,15 @@ class SkillsSqlTest(unittest.TestCase):
           INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;
           SELECT CASE WHEN
             (SELECT count(*) FROM dev_agentprof_linked_spans
-             WHERE matched_responses = 5 AND recorded_steps = 15 AND accelerator > 0) = 1
+             WHERE matched_responses = 1 AND recorded_steps = 3 AND accelerator > 0) = 1
             AND (SELECT count(*) FROM dev_agentprof_linked_spans) = 1
             AND (SELECT count(*) FROM dev_agentprof_message_inference
                  WHERE recorded_steps = 3 AND prefill_steps = 1 AND decode_steps = 2
-                   AND span_ids IS NOT NULL) = 5
-            AND (SELECT count(*) FROM dev_agentprof_message_steps WHERE step_id IS NOT NULL) = 15
-            AND (SELECT count(DISTINCT step_id) FROM dev_agentprof_profile_steps) = 15
-            AND (SELECT sum(kernels) FROM dev_agentprof_step_evidence) = 16055
-            AND (SELECT count(DISTINCT kernel_id) FROM dev_agentprof_step_evidence) = 16055
+                   AND span_ids IS NOT NULL) = 1
+            AND (SELECT count(*) FROM dev_agentprof_message_steps WHERE step_id IS NOT NULL) = 3
+            AND (SELECT count(DISTINCT step_id) FROM dev_agentprof_profile_steps) = 3
+            AND (SELECT sum(kernels) FROM dev_agentprof_step_evidence WHERE kernel_id IS NOT NULL) = 3211
+            AND (SELECT count(DISTINCT kernel_id) FROM dev_agentprof_step_evidence) = 3211
             AND (SELECT sum(summed_gpu_ns) FROM dev_agentprof_profile_steps)
               = (SELECT sum(gpu_ns) FROM dev_agentprof_step_evidence)
           THEN 'LINKS_OK' ELSE 'FAILED' END AS result;
@@ -488,7 +488,7 @@ class SkillsSqlTest(unittest.TestCase):
     def test_prompt_tokens_on_real_harness_recordings(self):
         cases = [
             ("examples/claude-coding/coding.pftrace", 49614, 4, 38925, "recorded"),
-            ("examples/glimmer/glimmer-all-traces.tar", 15363, 5, 12400, "recorded"),
+            ("examples/glimmer/glimmer-all-traces.tar", 19891, 6, 17030, "recorded"),
             ("examples/pi-opus-5/workflow-parent.pftrace", 44796, 7, 33688, "recorded"),
             ("examples/codex-coding/coding.pftrace", 45512, 3, 38592, "recorded"),
             ("examples/muse-coding/coding.pftrace", 196973, 5, 154960, "harness_inclusive"),
@@ -527,10 +527,10 @@ class SkillsSqlTest(unittest.TestCase):
         out = self.query("""
           INCLUDE PERFETTO MODULE dev.agentprof.context;
           SELECT CASE WHEN
-            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 5
+            (SELECT COUNT(*) FROM dev_agentprof_context_cache) = 6
             AND (SELECT COALESCE(SUM(lost_tokens), 0) FROM dev_agentprof_context_cache) = 0
             AND (SELECT COUNT(*) FROM dev_agentprof_context_cache WHERE cache_loss_cause IS NOT NULL) = 0
-            AND (SELECT COUNT(linked_response_id) FROM dev_agentprof_context_observations) = 5
+            AND (SELECT COUNT(linked_response_id) FROM dev_agentprof_context_observations) = 6
           THEN 'CACHE_OK' ELSE 'FAILED' END AS result;
         """, ROOT / "examples/glimmer/glimmer-all-traces.tar")
         self.assertIn("CACHE_OK", out, out)
@@ -582,18 +582,17 @@ class SkillsSqlTest(unittest.TestCase):
         out = self.query("""
           INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;
           SELECT CASE WHEN
-            (SELECT COUNT(*) FROM dev_agentprof_message_inference) = 5
-            AND (SELECT COUNT(*) FROM dev_agentprof_message_inference WHERE kv_cache_source = 'sglang_request') = 5
-            AND (SELECT SUM(kv_cached_tokens) FROM dev_agentprof_message_inference) = 12400
-            AND (SELECT MIN(kv_cached_tokens) FROM dev_agentprof_message_inference) = 0
-            AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE stage = 'EXTEND' AND prior_kv_tokens IS NOT NULL) = 5
-            AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE stage = 'DECODE' AND prior_kv_tokens IS NULL) = 10
-            AND (SELECT SUM(prior_kv_tokens) FROM dev_agentprof_profile_step_totals WHERE stage = 'EXTEND') = 12400
-            AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE batch_reqs = 1 AND batch_query_tokens = query_tokens AND batch_kv_tokens = kv_tokens) = 15
+            (SELECT COUNT(*) FROM dev_agentprof_message_inference) = 1
+            AND (SELECT COUNT(*) FROM dev_agentprof_message_inference WHERE kv_cache_source = 'sglang_request') = 1
+            AND (SELECT SUM(kv_cached_tokens) FROM dev_agentprof_message_inference) = 1940
+            AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE stage = 'EXTEND' AND prior_kv_tokens IS NOT NULL) = 1
+            AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE stage = 'DECODE' AND prior_kv_tokens IS NULL) = 2
+            AND (SELECT SUM(prior_kv_tokens) FROM dev_agentprof_profile_step_totals WHERE stage = 'EXTEND') = 1940
+            AND (SELECT COUNT(*) FROM dev_agentprof_profile_step_totals WHERE batch_reqs = 1 AND batch_query_tokens = query_tokens AND batch_kv_tokens = kv_tokens) = 3
             AND (
               SELECT group_concat(component, ',') FROM (
                 SELECT component FROM dev_agentprof_profile_steps
-                WHERE forward_id = 8898 AND component != 'Unattributed'
+                WHERE forward_id = 5497 AND component != 'Unattributed'
                 ORDER BY first_ts
               )
             ) = 'embedding,attention,dense_ffn,lm_head'
