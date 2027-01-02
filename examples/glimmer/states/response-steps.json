@@ -2,7 +2,7 @@
   "format": "agentprof-ui-state",
   "version": 1,
   "trace": {
-    "id": "614991c1439163ed76a8c09b462cd6061593fce1",
+    "id": "e4bc1d2f646db311908134ae003503b176e32769",
     "title": "glimmer-all-traces"
   },
   "page": "/agentprof/inference/steps",
@@ -15,8 +15,8 @@
     ],
     "pinnedTracks": [],
     "viewport": {
-      "start": "118832929312788",
-      "end": "118917785039103"
+      "start": "225657774733316",
+      "end": "225725219788044"
     },
     "notes": [],
     "selection": [],
@@ -26,15 +26,15 @@
         "state": {
           "agentprof.layout.route": "/agentprof/inference/steps",
           "agentprof.overview.profile": 7,
-          "agentprof.overview.response": 17279,
-          "agentprof.overview.span": 8,
+          "agentprof.overview.response": 4694,
+          "agentprof.overview.span": 21,
           "agentprof.profile.turns.open": [
             2
           ],
           "agentprof.profile.turns.responses": [
-            17279
+            4694
           ],
-          "pytorch.inference.id": 8
+          "pytorch.inference.id": 21
         }
       }
     ],

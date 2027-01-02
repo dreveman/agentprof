@@ -10,17 +10,15 @@ task can be read next to the inference work that produced it. The task files her
 add a license header to the ones Pi worked on.
 
 1. On **Summary**, find **SGLang inference**. The Pi capture has one turn with
-   five responses matched by request ID to 15 server steps: five prefill
-   steps (`EXTEND`) and 10 decode steps. Only the first three steps of each
-   response were recorded.
+   six responses. SGLang was profiled for the first three steps of the second
+   one: a prefill step (`EXTEND`) and two decode steps, matched by request ID.
 2. Choose **Explore in Turns** and expand the turn to see the prompt, tool calls
-   and replies. Expand the first **Model response** marked **SGLang · 3 steps**
-   for its full reply and server steps. Open **Prefill (EXTEND) #8898**
-   and expand a stage and operation to see the recorded GPU kernels.
-   Compare with **DECODE #8899**, or choose **Explore inference for this response**
-   to filter **Inference → Steps** to just that request.
+   and replies. Expand the **Model response** marked **SGLang · 3 steps** for its
+   server steps. Open **Prefill (EXTEND) #5497** and expand a stage and operation
+   to see the recorded GPU kernels. Compare with **DECODE #5498**, or choose
+   **Explore inference for this response** to see them in **Inference → Steps**.
 3. In **Inference → Overview**, compare the distribution of summed GPU work in
-   prefill and decode across the whole profile. These durations add up individual
+   prefill and decode in the recorded steps. These durations add up individual
    kernel times; they are not end-to-end response latency.
 4. In **Timeline**, inspect power, temperature, and utilization tracks for the
    NVIDIA H100 that served the model alongside the agent and inference activity.
@@ -29,21 +27,25 @@ add a license header to the ones Pi worked on.
    process's **CUDA → Device #0** streams.
 
 [report.html](report.html) is the page of an evidence report about this recording: why
-the turn took 76 seconds. See [Evidence reports](../../docs/evidence-reports.md) for how
+the turn took 59 seconds. See [Evidence reports](../../docs/evidence-reports.md) for how
 to make it.
+
+The server ran with CUDA graphs, as SGLang does by default. SGLang replays a whole
+graph with one launch, and its recording says which stage each kernel in the graph
+belongs to. All three recorded steps use graphs. Saving the profile then delayed the
+response by about 50 ms.
 
 The TAR contains three recordings: `pi-agent.pftrace`, `sglang-kineto.pftrace`,
 and `gpu-probes.pftrace`. The SGLang and GPU recordings store their packets with
 Zstandard compression, which Perfetto decompresses on import, so the archive is
-2.4 MiB instead of 17 MiB uncompressed. Each member keeps its original packets and clock
+210 KiB instead of 1.6 MiB uncompressed. Each member keeps its original packets and clock
 metadata. The [manifest](recording.json) records the SHA-256 of each member.
 
 Pi recorded with `AGENTPROF_TOOL_OUTPUT_CHARS=4096` and
 `AGENTPROF_RESPONSE_TEXT_CHARS=4096`. The model's reasoning is not recorded.
 The model ran on our own GPU, so the recorded cost uses made-up example prices per
 million tokens: $0.15 for input, $0.03 for cached input and $0.60 for output.
-Host details and the user name in a directory listing were replaced in the
-published files.
+Host details were replaced in the published files.
 
 ## Saved UI states
 
@@ -52,7 +54,7 @@ published files.
 
 - `slowest-kernel`: the longest GPU kernel, selected in the timeline
 - `slowest-response`: the model response that took longest
-- `first-response-steps`: the recorded server steps behind the first response
+- `response-steps`: the recorded server steps behind the second response
 
 `npm run trace:states` records them with a built UI, and `npm run trace:example`
 bundles them. To make one by hand, run **Agent Profiler: Save UI state** from the

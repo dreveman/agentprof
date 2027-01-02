@@ -32,8 +32,10 @@ SELECT * FROM dev_agentprof_message_inference ORDER BY message_id LIMIT 100;
 - `match_status` is `unmatched` or `ambiguous` when there is no single matching
   request. Report those responses, but leave them out of the analysis.
 - `recorded_steps` is how many steps the profiler kept for a response, not how many
-  ran. Profilers usually record only the first few: compare it with
-  `completion_tokens`. Never add up recorded steps to explain a whole response.
+  ran. Profilers usually record only the first few, often of one response: compare it
+  with the response's `output_tokens` in `dev_agentprof_responses`. The server's
+  `completion_tokens` can stop where the profile stopped. Never add up recorded steps
+  to explain a whole response.
 - `kv_cached_tokens` and `kv_cache_source` attribute confirmed prompt KV cache reuse
   in priority order: `sglang_request` (`exported_cached_tokens` from server metadata,
   ignoring any value larger than `prompt_tokens`), `response_usage` (the agent

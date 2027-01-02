@@ -1,17 +1,17 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<h1>Why did this small fix take 76 seconds?</h1>
+<h1>Why did this small fix take 59 seconds?</h1>
 <p class="report-meta">Pi with muse-glimmer-1.5 on SGLang and one H100 · 1 turn · recording: glimmer-all-traces.tar</p>
-<p class="report-answer">Generating text took almost all of the time. The tools were nearly free, and in the recorded decode steps, GPU work added up to less than half of the step time.</p>
+<p class="report-answer">Generating text took almost all of the time, and the tools were nearly free. In the recorded decode steps, the GPU worked for about as long as one token takes, so the GPU sets the speed.</p>
 
 <h2>1. The model, not the tools</h2>
-<p>Pi fixed an LRU cache in five model responses and six tool calls. Model responses took
+<p>Pi fixed an LRU cache in six model responses and six tool calls. Model responses took
 <ap-value unit=" s" digits="1">INCLUDE PERFETTO MODULE dev.agentprof.activity; SELECT models_only_ms / 1e3 FROM dev_agentprof_activity_summary</ap-value>
 and tools took
 <ap-value unit=" s" digits="1">INCLUDE PERFETTO MODULE dev.agentprof.activity; SELECT tools_only_ms / 1e3 FROM dev_agentprof_activity_summary</ap-value>.</p>
 <ap-turns turn="1" open steps></ap-turns>
 
 <h2>2. Long responses are slow because they are long</h2>
-<p>The two slowest responses are the ones that write the most. Speed stays close to
+<p>The three slowest responses are the ones that write the most. Speed stays close to
 <ap-value unit=" tokens/s" digits="1">INCLUDE PERFETTO MODULE dev.agentprof.sessions; SELECT tokens_per_s FROM dev_agentprof_root_sessions</ap-value> in all of them. <ap-link state="states/slowest-response.json" label="See the slowest response"></ap-link></p>
 <ap-table title="Speed by response" note="Output tokens divided by the full duration of each response." columns="response:Response,tokens:Output tokens:number,duration:Duration:duration_ns,speed:Speed:throughput_tok_s">
 INCLUDE PERFETTO MODULE dev.agentprof.models;
@@ -20,32 +20,38 @@ SELECT 'Response ' || ROW_NUMBER() OVER (ORDER BY ts) AS response, output_tokens
 FROM dev_agentprof_responses ORDER BY ts
 </ap-table>
 
-<h2>3. The GPU waits during decode</h2>
-<p>Each recorded decode step produced one token. The step took
-<ap-value unit=" ms" digits="0">INCLUDE PERFETTO MODULE dev.agentprof.inference_profile; SELECT AVG(dur) / 1e6 FROM slice WHERE id IN (SELECT step_id FROM dev_agentprof_profile_steps WHERE stage = 'DECODE')</ap-value>
-on average, but launched only
-<ap-value unit=" ms" digits="0">INCLUDE PERFETTO MODULE dev.agentprof.inference_profile; SELECT SUM(summed_gpu_ns) / 1e6 / COUNT(DISTINCT step_id) FROM dev_agentprof_profile_steps WHERE stage = 'DECODE'</ap-value>
-of GPU work.
-<ap-link state="states/first-response-steps.json" label="See the steps of the first response"></ap-link></p>
-<ap-compare title="Decode steps: step time and GPU work" columns="label:Step,step:Step time:duration_ns,gpu:GPU work it launched:duration_ns">
+<h2>3. The GPU sets the speed of each token</h2>
+<p>Over the whole run, a token took
+<ap-value unit=" ms" digits="0">INCLUDE PERFETTO MODULE dev.agentprof.sessions; SELECT model_busy_ms / output_tokens FROM dev_agentprof_root_sessions</ap-value>
+on average. A decode step produces one token, and the recorded ones needed
+<ap-value unit=" ms" digits="0">INCLUDE PERFETTO MODULE dev.agentprof.inference_profile; SELECT AVG(summed_gpu_ns) / 1e6 FROM dev_agentprof_profile_step_totals WHERE stage = 'DECODE'</ap-value>
+of GPU work. That leaves the GPU little time to wait.
+<ap-link state="states/response-steps.json" label="See the recorded steps"></ap-link></p>
+<ap-compare title="Time per token and GPU work" note="The time is an average over the response that the steps belong to." columns="label:Recorded step,token:Time per token:duration_ns,gpu:GPU work of the step:duration_ns">
 INCLUDE PERFETTO MODULE dev.agentprof.inference_profile;
-SELECT 'Decode #' || forward_id AS label, s.dur AS step, SUM(summed_gpu_ns) AS gpu
-FROM dev_agentprof_profile_steps p JOIN slice s ON s.id = p.step_id
-WHERE stage = 'DECODE' GROUP BY step_id ORDER BY s.ts
+INCLUDE PERFETTO MODULE dev.agentprof.models;
+SELECT 'Decode #' || t.forward_id AS label,
+  CAST((r.duration_ms - r.first_content_ms) * 1e6 / (r.output_tokens - 1) AS INT) AS token,
+  t.summed_gpu_ns AS gpu
+FROM dev_agentprof_profile_step_totals t
+JOIN dev_agentprof_message_steps s USING (step_id)
+JOIN dev_agentprof_responses r ON r.id = s.message_id
+WHERE t.stage = 'DECODE' ORDER BY t.ts
 </ap-compare>
 <ap-inference></ap-inference>
 <ap-kernels calls></ap-kernels>
 
 <h2>What to try next</h2>
 <ul>
-<li>Ask for shorter output: two long responses took most of the time.</li>
-<li>Record the server with compiled graphs. If launching kernels is the cause, decode steps get shorter and their GPU work stays the same.</li>
+<li>Ask for shorter output: three long responses took most of the time.</li>
+<li>Give the GPU less work per token. The dense feed-forward layers are
+<ap-value unit="%" digits="0">INCLUDE PERFETTO MODULE dev.agentprof.inference_profile; SELECT 100.0 * SUM(summed_gpu_ns) FILTER (WHERE component = 'dense_ffn') / SUM(summed_gpu_ns) FROM dev_agentprof_profile_steps WHERE stage = 'DECODE'</ap-value>
+of a decode step's GPU work, so start there. If it helps, the time per token drops by about as much.</li>
 </ul>
 
 <h2>What this does not show</h2>
 <ul>
-<li>Profiling slows the recorded steps. Over the whole run, a token took
-<ap-value unit=" ms" digits="0">INCLUDE PERFETTO MODULE dev.agentprof.sessions; SELECT model_busy_ms / output_tokens FROM dev_agentprof_root_sessions</ap-value> on average, so the real gap is smaller.</li>
-<li>Only three steps per response were profiled.</li>
-<li>The server ran without compiled graphs. A likely cause of the gap is the CPU launching each kernel separately, but this report does not test that.</li>
+<li>Only the first three steps of one response were profiled. The other responses ran at the same speed, but their GPU work was not recorded.</li>
+<li>Profiling can slow down the recorded steps, and saving the profile paused this response for a moment.</li>
+<li>This is one run with one server setup, so nothing here is a comparison.</li>
 </ul>

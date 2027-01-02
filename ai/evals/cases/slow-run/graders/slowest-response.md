@@ -1,7 +1,7 @@
 ---
 type: regex
 flags: i
-pattern: '28[.,][23]\d*\s*(s|sec)|28[,.]?23\d'
+pattern: '(20[.,]9\d*|21)\s*(s|sec)|20[,.]?91\d'
 ---
 Duration of the slowest response.
 

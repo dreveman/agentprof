@@ -6,4 +6,4 @@ criteria: |
   the speed per token. It fails if it blames tools, the time to the first token or the
   context size instead.
 ---
-All long responses run at about 23 tokens per second, and tools take 0.2 s in total.
+All long responses run at about 35 tokens per second, and tools take 0.2 s in total.

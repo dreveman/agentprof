@@ -31,7 +31,7 @@ export const EXAMPLES = {
     metadata: 'Pi · Muse Glimmer 1.5 · High effort · SGLang · NVIDIA H100 · 1 session',
     harnesses: ['pi'], accelerator: 'nvidia',
     icon: 'account_tree',
-    moments: [['first-response-steps', 'Server steps of a response'], ['slowest-kernel', 'Slowest GPU kernel']],
+    moments: [['response-steps', 'Server steps of a response'], ['slowest-kernel', 'Slowest GPU kernel']],
   },
   comparison: {
     routeId: 'comparison',

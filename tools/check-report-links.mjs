@@ -41,7 +41,7 @@ try {
   await writeFile(path.join(work, 'report.html'), REPORT);
   await writeFile(path.join(work, 'notes.txt'), 'This is not a recording.');
   const response = await readFile('examples/glimmer/states/slowest-response.json', 'utf8');
-  const steps = await readFile('examples/glimmer/states/first-response-steps.json', 'utf8');
+  const steps = await readFile('examples/glimmer/states/response-steps.json', 'utf8');
   const {trace: {id}, selectedEvent: slowest} = JSON.parse(response);
   const recording = {id, file: 'glimmer-all-traces.tar'};
   const errors = [];
@@ -238,9 +238,9 @@ try {
     // Icons go to other events in the same tab.
     const before = await engine(ui);
     await link('Open model response in Agent Profiler').first().click();
-    await seesEvent(ui, 17279);
+    await seesEvent(ui, 9);
     assert.equal(await engine(ui), before);
-    await link('See the steps of the first response').click();
+    await link('See the recorded steps').click();
     await ui.waitForFunction(page => location.hash.split('?')[0] === `#!${page}` && !window.app.isLoadingTrace, JSON.parse(steps).page);
     assert.equal(await ui.getByRole('dialog').count(), 0);
     assert.equal(context.pages().length, 2);
@@ -266,11 +266,11 @@ try {
     assert.match(tools.stdout, /^select_sql_event: [\s\S]*^save_ui_state: /m);
 
     const good = await save({
-      'turn.json': [['navigate', {page: '/agentprof/turns'}], ['click', 'Expand turn 1'], ['click', 'Model response', 5]],
+      'turn.json': [['navigate', {page: '/agentprof/turns'}], ['click', 'Expand turn 1'], ['click', 'Model response, SGLang · 3 steps captured']],
       'slowest.json': [['navigate', {page: '/viewer'}], ['select_sql_event', {table: 'slice', id: slowest.id}]],
     }, views);
     assert.equal(good.status, 0, good.stdout + good.stderr);
-    assert.match(good.stdout, /Shows \/agentprof\/turns\. Saved, with turn\.png[\s\S]*Shows \/viewer, event 114942 selected\. Saved, with slowest\.png/);
+    assert.match(good.stdout, /Shows \/agentprof\/turns\. Saved, with turn\.png[\s\S]*Shows \/viewer, event 4694 selected\. Saved, with slowest\.png/);
     assert.equal((await readFile(path.join(work, 'turn.png'))).subarray(1, 4).toString(), 'PNG');
     // Every view starts from the beginning, so the second has no open turn.
     const rows = async name => JSON.parse(await readFile(path.join(work, name), 'utf8')).perfetto.store[0].state['agentprof.profile.turns.responses'];
@@ -284,8 +284,8 @@ try {
     const [ui] = await Promise.all([context.waitForEvent('page'), report.getByRole('button', {name: 'Its turn'}).click()]);
     ui.setDefaultTimeout(60_000);
     ui.on('pageerror', error => errors.push(error.message));
-    await ui.getByText('653 output tokens').waitFor();
-    await ui.getByText('Prefill (EXTEND) #9982').waitFor();
+    await ui.getByText('740 output tokens').waitFor();
+    await ui.getByText('Prefill (EXTEND) #5497').waitFor();
     await report.getByRole('button', {name: 'The slowest'}).click();
     await seesEvent(ui, slowest.id);
     assert.equal(await ui.getByRole('dialog').count(), 0);

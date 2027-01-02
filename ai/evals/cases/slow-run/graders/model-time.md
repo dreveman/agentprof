@@ -1,7 +1,7 @@
 ---
 type: regex
 flags: i
-pattern: '7[45]([.,]\d+)?\s*(s|sec)|74[,.]?84\d|(98|99)([.,]\d+)?\s*%'
+pattern: '(58[.,][78]\d*|59)\s*(s|sec)|58[,.]?78\d|(98|99)([.,]\d+)?\s*%'
 ---
 Almost all of the time went to model responses. Seconds or a share are both fine.
 

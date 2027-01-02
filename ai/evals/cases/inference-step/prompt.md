@@ -7,6 +7,6 @@ files:
     dst: run.tar
 ---
 ./run.tar has a coding agent's run and a profile of the SGLang server that answered
-it. Look at the inference steps that were recorded. On average, how much GPU work is
-in a decode step, and how much in a prefill step? Which part of the model causes most
-of it? And is the GPU what makes a decode step take as long as it does?
+it. Look at the inference steps that were recorded. How much GPU work is in a decode
+step on average, and how much in the prefill step? Which part of the model causes most
+of it? And is the GPU what limits how fast the response is written?

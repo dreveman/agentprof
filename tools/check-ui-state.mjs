@@ -317,7 +317,7 @@ try {
     button(page, 'Collapse overview').click());
   roundTrip('the steps of one response', '#!/agentprof/turns?agentprof_example=glimmer', async page => {
     await page.locator('.ap-disclosure-toggle').first().click();
-    await page.getByText('Model response', {exact: true}).first().click();
+    await page.getByRole('button', {name: /^Model response, SGLang/}).first().click();
     await page.getByRole('button', {name: /Explore inference for this response/}).first().click();
   });
   roundTrip('a PyTorch Profiler tab next to the timeline', '#!/pytorch?agentprof_example=sglang', async page => {
