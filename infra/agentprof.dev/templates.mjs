@@ -2,7 +2,7 @@
 // HTML templates for agentprof.dev (landing page, docs shell, examples gallery).
 
 import { escapeHtml } from './markdown.mjs';
-import { BUNDLED_EXAMPLES, DOC_SECTIONS, REPO_URL, SITE_URL, UI_URL } from './pages.mjs';
+import { BUNDLED_EXAMPLES, CASE_STUDIES, DOC_SECTIONS, REPO_URL, SITE_URL, UI_URL } from './pages.mjs';
 
 // Official harness & accelerator SVGs matching Agent Profiler UI.
 export const HARNESS_SVGS = {
@@ -563,6 +563,7 @@ muse plugins install agentprof-skill@agentprof-skill</code></pre>
         </div>
         <div class="home-section__cta">
           <a href="/docs/evidence-reports" class="btn btn--primary">How Evidence Reports Work</a>
+          <a href="/examples/pi-review-cost/report.html" class="btn btn--ghost" target="_blank" rel="noopener">View Live Evidence Report ↗</a>
         </div>
       </div>
     </section>
@@ -913,10 +914,12 @@ agy plugin install https://github.com/dreveman/agentprof/tree/ai-agents/plugins/
   <div class="section-wrapper section-wrapper--alt">
     <section class="examples-band">
       <div class="section-heading">
-        <span class="section-kicker">Explore in Profiler UI</span>
-        <h2>Explore real recorded agentic traces in your browser</h2>
-        <p>Every example opens straight in <code>ui.agentprof.dev</code>—no installation or sign-in required.</p>
+        <span class="section-kicker">Real-World Use Case &amp; Live Traces</span>
+        <h2>See autonomous optimization and real traces in action</h2>
+        <p>Start with our end-to-end cost-reduction case study, or open any bundled recording straight in <code>ui.agentprof.dev</code>.</p>
       </div>
+
+      ${CASE_STUDIES.map((study) => renderCaseStudySpotlight(study)).join('\n')}
 
       <div class="example-grid">
         ${featured.map((ex) => renderExampleCard(ex)).join('\n')}
@@ -961,7 +964,8 @@ function renderExampleCard(ex, detailed = false) {
         Open in UI
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>
       </a>
-      <a href="${REPO_URL}/blob/main/${escapeHtml(ex.sourcePath)}" class="btn btn--sm btn--ghost" target="_blank" rel="noopener">Notes</a>
+      ${ex.caseStudyUrl ? `<a href="${escapeHtml(ex.caseStudyUrl)}" class="btn btn--sm btn--secondary">Case Study</a>` : ''}
+      ${ex.reportUrl ? `<a href="${escapeHtml(ex.reportUrl)}" class="btn btn--sm btn--ghost" target="_blank" rel="noopener">Report ↗</a>` : `<a href="${REPO_URL}/blob/main/${escapeHtml(ex.sourcePath)}" class="btn btn--sm btn--ghost" target="_blank" rel="noopener">Notes</a>`}
     </div>
   </div>
 </article>`;
@@ -991,10 +995,351 @@ ${renderHeader({ section: 'examples', brand })}
 
   <div class="section-wrapper">
     <section class="examples-gallery">
+      <div class="examples-section-head">
+        <span class="section-kicker">Real-World Case Study</span>
+        <h2>Autonomous harness &amp; cost optimization</h2>
+      </div>
+      ${CASE_STUDIES.map((study) => renderCaseStudySpotlight(study)).join('\n')}
+
+      <div class="examples-section-head examples-section-head--spaced">
+        <span class="section-kicker">Interactive Recordings</span>
+        <h2>All ${BUNDLED_EXAMPLES.length} bundled traces</h2>
+      </div>
       <div class="example-grid example-grid--gallery">
         ${BUNDLED_EXAMPLES.map((ex) => renderExampleCard(ex, true)).join('\n')}
       </div>
     </section>
+  </div>
+</main>
+
+${renderFooter({ brand })}
+<script src="/assets/site.js" defer></script>
+</body>
+</html>`;
+}
+
+function renderCaseStudySpotlight(study) {
+  const badges = study.harnesses.map((h) => harnessBadge(h)).join('');
+  return `<article class="case-spotlight">
+  <div class="case-spotlight__content">
+    <div class="case-spotlight__top">
+      <span class="case-spotlight__kicker">${escapeHtml(study.category)}</span>
+      <span class="case-spotlight__icons">${badges}</span>
+    </div>
+    <h3><a href="${escapeHtml(study.url)}">${escapeHtml(study.title)}</a></h3>
+    <p>${escapeHtml(study.subtitle)}</p>
+    <div class="case-spotlight__metrics">
+      ${study.kpis
+        .map(
+          (k) => `<div class="case-spotlight__metric">
+        <span class="case-spotlight__metric-label">${escapeHtml(k.label)}</span>
+        <strong>${escapeHtml(k.value)}</strong>
+        <span class="case-spotlight__metric-delta">${escapeHtml(k.delta)}</span>
+      </div>`,
+        )
+        .join('')}
+    </div>
+    <div class="case-spotlight__actions">
+      <a href="${escapeHtml(study.url)}" class="btn btn--primary">Read Case Study →</a>
+      <a href="${escapeHtml(study.reportUrl)}" class="btn btn--secondary" target="_blank" rel="noopener">Open Evidence Report ↗</a>
+      <a href="${escapeHtml(study.uiUrl)}" class="btn btn--ghost" target="_blank" rel="noopener">Compare in Profiler UI ↗</a>
+    </div>
+  </div>
+  <a href="${escapeHtml(study.url)}" class="case-spotlight__media">
+    <img src="${escapeHtml(study.screenshot)}" alt="${escapeHtml(study.screenshotAlt)}" loading="lazy">
+  </a>
+</article>`;
+}
+
+// ---------------------------------------------------------------------------
+// Case Study Detail Page (/examples/<slug>/)
+// ---------------------------------------------------------------------------
+export function renderCaseStudyPage({ brand, study }) {
+  const badges = study.harnesses.map((h) => harnessBadge(h)).join('');
+  const maxCost = Math.max(...study.iterations.map((it) => it.cost));
+  const statusLabel = {
+    baseline: 'Baseline',
+    kept: 'Kept',
+    rejected: 'Reverted',
+    winner: 'Winner',
+    confirmed: 'Repeat OK',
+  };
+
+  return `${renderHead({
+    title: study.title,
+    description: study.subtitle,
+    canonicalPath: study.url,
+    brand,
+  })}
+<body class="page-examples page-case-study">
+${renderHeader({ section: 'examples', brand })}
+
+<main class="site-content">
+  <div class="section-wrapper section-wrapper--subhero">
+    <section class="subhero subhero--case">
+      <nav class="case-breadcrumb" aria-label="Breadcrumb">
+        <a href="/">Home</a>
+        <span aria-hidden="true">/</span>
+        <a href="/examples/">Examples</a>
+        <span aria-hidden="true">/</span>
+        <span>Case Study</span>
+      </nav>
+      <div class="case-hero__meta">
+        <span class="section-kicker">${escapeHtml(study.category)}</span>
+        <span class="case-hero__badges">${badges}</span>
+      </div>
+      <h1>${escapeHtml(study.title)}</h1>
+      <p class="case-hero__subtitle">${escapeHtml(study.subtitle)}</p>
+      <p class="case-hero__spec">${escapeHtml(study.metadata)}</p>
+      <div class="case-hero__actions">
+        <a href="${escapeHtml(study.reportUrl)}" class="btn btn--primary" target="_blank" rel="noopener">
+          Open Autonomous Evidence Report
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>
+        </a>
+        <a href="${escapeHtml(study.uiUrl)}" class="btn btn--secondary" target="_blank" rel="noopener">
+          Compare Traces in Profiler UI ↗
+        </a>
+        <a href="${REPO_URL}/blob/main/${escapeHtml(study.extensionPath)}" class="btn btn--ghost" target="_blank" rel="noopener">
+          View Extension on GitHub ↗
+        </a>
+      </div>
+    </section>
+  </div>
+
+  <div class="section-wrapper">
+    <article class="case-page">
+      <!-- KPI STRIP -->
+      <section class="case-kpis" aria-label="Headline results">
+        ${study.kpis
+          .map(
+            (k) => `<div class="case-kpi">
+          <span class="case-kpi__label">${escapeHtml(k.label)}</span>
+          <div class="case-kpi__value">${escapeHtml(k.value)}</div>
+          <div class="case-kpi__delta">${escapeHtml(k.delta)}</div>
+          <p class="case-kpi__note">${escapeHtml(k.note)}</p>
+        </div>`,
+          )
+          .join('')}
+      </section>
+
+      <!-- 1. SETUP -->
+      <section class="case-section" id="setup">
+        <h2>1. The setup: autonomous harness optimization in a loop</h2>
+        <p>
+          We pointed an autonomous optimizer agent (<strong>Pi + Anthropic Opus 5.6, medium effort</strong>, equipped with the <a href="/docs/ai-skills"><code>agentprof</code> AI analysis skill</a>) at a fixed real-world code-review workload: <strong>vanilla Pi running OpenAI GPT-6-Sol (medium effort)</strong> to review Agent Profiler commit <code>46e3d5a</code>.
+        </p>
+        <div class="case-split">
+          <div class="case-card">
+            <h3>Fixed target review prompt</h3>
+            <blockquote>
+              &ldquo;Review commit 46e3d5a (origin/main..46e3d5a) in this repository as a senior maintainer. Check correctness, edge cases, security/privacy, performance, packaging/CI integration, and test coverage. Report concrete findings grouped by severity (High / Medium / Low) with exact file paths, line references, why each issue matters, and a concise fix. End with an overall verdict (Approve / Request changes).&rdquo;
+            </blockquote>
+          </div>
+          <div class="case-card">
+            <h3>Optimizer rules &amp; guardrails</h3>
+            <ul>
+              <li><strong>Fixed model &amp; prompt:</strong> Keep <code>openai/gpt-6-sol</code> (medium) and the review prompt unchanged—only iterate on Pi configuration, system prompt, and custom extensions.</li>
+              <li><strong>Budget:</strong> 1 baseline run + up to 8 optimization iterations + 1 fresh repeat check.</li>
+              <li><strong>Quality bar:</strong> Every cited path and line range must exist at <code>46e3d5a</code>, and the winner must preserve all <strong>5/5</strong> baseline findings without false positives.</li>
+              <li><strong>Verifiable output:</strong> Every decision backed by PerfettoSQL queries on recorded <code>.pftrace</code> files, compiled into an offline <a href="${escapeHtml(study.reportUrl)}" target="_blank" rel="noopener">Evidence Report</a>.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. BASELINE DIAGNOSIS -->
+      <section class="case-section" id="baseline">
+        <h2>2. What Agent Profiler revealed in the baseline trace</h2>
+        <p>
+          Vanilla Pi completed the review in <strong>21.6 s</strong> across <strong>12 model responses</strong> and <strong>13 tool calls</strong> (file reads and <code>git</code> shell commands), costing <strong>$0.1553</strong>. Querying <code>dev_agentprof_root_sessions</code> immediately exposed where the money went:
+        </p>
+        <div class="case-split case-split--narrow">
+          <div class="case-card">
+            <h3>Baseline cost breakdown ($0.1553)</h3>
+            <ul class="case-breakdown">
+              <li><span>Prompt cache writes (32k tool-result tokens)</span><strong>$0.0952 (61%)</strong></li>
+              <li><span>Prompt cache reads (211k re-read tokens)</span><strong>$0.0422 (27%)</strong></li>
+              <li><span>Output tokens (1,777 tokens)</span><strong>$0.0178 (11%)</strong></li>
+              <li><span>Uncached input tokens</span><strong>$0.0001 (&lt;1%)</strong></li>
+            </ul>
+            <p class="case-card__foot">
+              Cache reuse was already healthy at <strong>84.7%</strong>—the problem wasn&rsquo;t cache misses, it was paying the 25% cache-write premium to store exploratory tool results and re-reading a growing prefix 12 times.
+            </p>
+          </div>
+          <figure class="case-figure">
+            <a href="${escapeHtml(study.uiUrl)}" target="_blank" rel="noopener">
+              <img src="${escapeHtml(study.screenshot)}" alt="${escapeHtml(study.screenshotAlt)}" loading="lazy">
+            </a>
+            <figcaption>
+              Side-by-side comparison in <code>ui.agentprof.dev</code> (<code>00-vanilla</code> pinned as baseline vs. winning <code>08-lossless-full-coverage</code>): total cost −75%, wall time −35%, prompt tokens −88%.
+              <a href="${escapeHtml(study.uiUrl)}" target="_blank" rel="noopener">Open interactive comparison ↗</a>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- 3. ITERATION TRAJECTORY -->
+      <section class="case-section" id="iterations">
+        <h2>3. All 10 recorded runs—including failed hypotheses and reverts</h2>
+        <p>
+          Rather than guessing, the optimizer measured every hypothesis in a fresh Pi trace and reverted changes that inflated cost or dropped review quality.
+        </p>
+
+        <div class="case-bars" role="img" aria-label="Cost per iteration from $0.1553 baseline to $0.0383 winner">
+          ${study.iterations
+            .map((it) => {
+              const pct = Math.max(4, Math.round((it.cost / maxCost) * 100));
+              const sign = it.deltaPct > 0 ? '+' : '';
+              return `<div class="case-bar-row case-bar-row--${it.status}">
+            <div class="case-bar-row__name">
+              <code>${escapeHtml(it.run)}</code>
+              <span class="case-pill case-pill--${it.status}">${statusLabel[it.status]}</span>
+            </div>
+            <div class="case-bar-row__track">
+              <span class="case-bar-row__fill" style="width:${pct}%"></span>
+            </div>
+            <div class="case-bar-row__val">
+              <strong>$${it.cost.toFixed(4)}</strong>
+              <span>${it.run === '00-vanilla' ? 'baseline' : `${sign}${it.deltaPct.toFixed(1)}%`}</span>
+            </div>
+          </div>`;
+            })
+            .join('')}
+        </div>
+
+        <div class="case-table-wrap">
+          <table class="case-table">
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>Change</th>
+                <th class="num">Resp / Tools</th>
+                <th class="num">Prompt tok</th>
+                <th class="num">Cost</th>
+                <th class="num">vs. Vanilla</th>
+                <th>Findings</th>
+                <th>Decision</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${study.iterations
+                .map((it) => {
+                  const sign = it.deltaPct > 0 ? '+' : '';
+                  return `<tr class="case-row--${it.status}">
+                <td><code>${escapeHtml(it.run)}</code></td>
+                <td>${escapeHtml(it.label)}</td>
+                <td class="num">${it.responses} / ${it.tools}</td>
+                <td class="num">${it.promptTokens.toLocaleString('en-US')}</td>
+                <td class="num"><strong>$${it.cost.toFixed(4)}</strong></td>
+                <td class="num">${it.run === '00-vanilla' ? '—' : `${sign}${it.deltaPct.toFixed(1)}%`}</td>
+                <td>${escapeHtml(it.findings)}</td>
+                <td><span class="case-pill case-pill--${it.status}">${statusLabel[it.status]}</span> ${escapeHtml(it.decision)}</td>
+              </tr>`;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="case-split">
+          <div class="case-card case-card--good">
+            <h3>What drove the −75.3% savings</h3>
+            <ul>
+              <li><strong>Pre-built change package in code (<code>02 → 03</code>):</strong> A Pi extension parses the git range in the prompt and injects new source files, diffs, and test case names directly—skipping lockfiles, bundles, licenses, and images.</li>
+              <li><strong>One response, zero tools, no cache writes (<code>03</code>):</strong> Turning off tools and setting <code>prompt_cache_options.mode = "explicit"</code> eliminated both multi-turn re-reads and the 25% cache-write surcharge (<strong>−44.2%</strong> before any tier change).</li>
+              <li><strong>OpenAI flex service tier (<code>04</code>):</strong> Halved token pricing (<code>$0.0866 → $0.0429</code>); standard-tier equivalent of the final winner is <strong>$0.0766 (−50.7%)</strong>.</li>
+              <li><strong>Lossless input trimming (<code>05 → 08</code>):</strong> Compacting imports, diff context, and line numbers removed another <strong>13%</strong> of input tokens (<code>34,444 → 29,888</code>).</li>
+            </ul>
+          </div>
+          <div class="case-card case-card--warn">
+            <h3>What failed—and why traces + guardrails mattered</h3>
+            <ul>
+              <li><strong>Asking the model to batch reads (<code>01</code>) backfired (+61.6%):</strong> Calling <code>cat -n</code> on whole files ballooned peak context from 38k to 84k tokens (<code>$0.2509</code>) and missed vanilla&rsquo;s High defect.</li>
+              <li><strong>A trimming bug caused a false High (<code>06</code>):</strong> An overly broad SPDX filter stripped a real code line that contained a license string. The optimizer caught it, tightened the regex, and verified <strong>0 lost lines across 403 repo files (96,373 lines)</strong>.</li>
+              <li><strong>Over-terse output prompts dropped recall (<code>07</code>):</strong> Cheapest run (<code>$0.0380</code>), but missed a Medium finding and was reverted in favor of full checklist coverage (<code>08</code>, <code>$0.0383</code>).</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. WINNING SETUP -->
+      <section class="case-section" id="winning-setup">
+        <h2>4. The winning Pi extension &amp; configuration</h2>
+        <p>
+          Everything the optimizer built is checked into <a href="${REPO_URL}/tree/main/${escapeHtml(study.repoDir)}" target="_blank" rel="noopener"><code>${escapeHtml(study.repoDir)}/</code></a>. The winning run invokes Pi with the custom <a href="${REPO_URL}/blob/main/${escapeHtml(study.extensionPath)}" target="_blank" rel="noopener"><code>review-pack.ts</code></a> extension and <a href="${REPO_URL}/blob/main/${escapeHtml(study.systemPromptPath)}" target="_blank" rel="noopener"><code>winner-system-prompt.md</code></a>:
+        </p>
+        <div class="case-code-block">
+          <pre><code>pi --model openai/gpt-6-sol --thinking medium \\
+  --no-tools --no-skills --no-context-files \\
+  -e examples/pi-review-cost/extensions/review-pack.ts \\
+  --review-pack --review-one-shot --review-flex \\
+  --system-prompt "$(cat examples/pi-review-cost/winner-system-prompt.md)" \\
+  -p "$(cat examples/pi-review-cost/prompt.txt)"</code></pre>
+        </div>
+        <div class="case-flags">
+          <div><code>--review-pack</code><span>Parses the git commit/range in the prompt on <code>before_agent_start</code> and injects a compact, lossless package of new sources, diffs, and test names.</span></div>
+          <div><code>--review-one-shot</code><span>Clears active tools and sets <code>prompt_cache_options = { mode: "explicit" }</code> in <code>before_provider_request</code> so a single request never pays cache-write overhead.</span></div>
+          <div><code>--review-flex</code><span>Requests <code>service_tier = "flex"</code> (half-price best-effort tier). Drop this flag for standard-tier SLA while keeping the <strong>−50.7%</strong> harness savings.</span></div>
+        </div>
+      </section>
+
+      <!-- 5. QUALITY & LIMITS -->
+      <section class="case-section" id="quality">
+        <h2>5. Finding parity &amp; honest trade-offs</h2>
+        <p>
+          Every cited path and line range across all 10 runs was verified against commit <code>46e3d5a</code>. Both the winning run (<code>08</code>) and its fresh repeat reported all five baseline findings plus two genuine defects vanilla missed (which we subsequently fixed before merging the Antigravity PR).
+        </p>
+        <div class="case-table-wrap">
+          <table class="case-table">
+            <thead>
+              <tr>
+                <th>Defect at commit 46e3d5a</th>
+                <th>Vanilla (00)</th>
+                <th>Winner (08)</th>
+                <th>Repeat</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${study.findingsTable
+                .map(
+                  (row) => `<tr>
+                <td>${escapeHtml(row.finding)}</td>
+                <td>${escapeHtml(row.baseline)}</td>
+                <td><strong>${escapeHtml(row.winner)}</strong></td>
+                <td>${escapeHtml(row.repeat)}</td>
+              </tr>`,
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="case-callout">
+          <h3>Limits to keep in mind before making this your default</h3>
+          <ul>
+            <li><strong>Small sample size:</strong> Measured on one real commit with one baseline and two winner runs. Validate across a representative set of PRs in your own repo before switching defaults.</li>
+            <li><strong>No tools in one-shot mode:</strong> The winner cannot execute tests or open unchanged files outside the diff. For cross-file architectural reviews, keep tools enabled (dropping <code>--no-tools</code> and <code>--review-one-shot</code>).</li>
+            <li><strong>Flex tier trade-off:</strong> About a third of the total reduction comes from OpenAI&rsquo;s flex tier (which can be slower or capacity-limited under load). At standard tier, the exact same extension still saves <strong>50.7%</strong> (<code>$0.1553 → $0.0766</code>).</li>
+            <li><strong>Checklist provenance:</strong> The general six-angle review checklist was written after reading vanilla&rsquo;s review, which may favor recall on this specific commit.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 6. LIVE EVIDENCE REPORT CTA -->
+      <section class="case-cta-band">
+        <div>
+          <span class="section-kicker">Inspect the Source Evidence</span>
+          <h2>Explore the autonomous Evidence Report &amp; raw traces</h2>
+          <p>
+            Read the exact offline HTML Evidence Report compiled by the optimizer—hover any number to see its PerfettoSQL query—or launch both recordings side by side in <code>ui.agentprof.dev</code>.
+          </p>
+        </div>
+        <div class="case-cta-band__actions">
+          <a href="${escapeHtml(study.reportUrl)}" class="btn btn--primary" target="_blank" rel="noopener">Open Autonomous Evidence Report ↗</a>
+          <a href="${escapeHtml(study.uiUrl)}" class="btn btn--secondary" target="_blank" rel="noopener">Compare in ui.agentprof.dev ↗</a>
+        </div>
+      </section>
+    </article>
   </div>
 </main>
 

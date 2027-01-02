@@ -11,7 +11,7 @@ export const STATES_MODULE = resolve(ROOT,
 const ROUTE_IDS: Readonly<Record<string, string>> = {
   'pi-opus-5': '1', 'harness-comparison': 'comparison', 'claude-coding': 'claude',
   'codex-coding': 'codex', 'glimmer': 'glimmer', 'sglang': 'sglang', 'muse-coding': 'muse',
-  'antigravity-coding': 'antigravity',
+  'antigravity-coding': 'antigravity', 'pi-review-cost': 'review-cost',
 };
 
 export function exampleStatesModule(): string {

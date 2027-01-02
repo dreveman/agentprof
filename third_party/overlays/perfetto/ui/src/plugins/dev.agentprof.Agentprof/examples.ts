@@ -100,6 +100,17 @@ export const EXAMPLES = {
     harnesses: ['pi'],
     icon: 'smart_toy',
   },
+  reviewCost: {
+    routeId: 'review-cost',
+    commandId: 'dev.agentprof.Agentprof.OpenReviewCostExample',
+    title: 'Open code-review cost example',
+    traceName: 'pi-review-cost',
+    description: 'Autonomous Pi code-review optimization cutting cost 75% ($0.1553 → $0.0383) while keeping all baseline findings.',
+    metadata: 'Pi · OpenAI GPT-6-Sol · Medium effort · 2 sessions',
+    harnesses: ['pi'],
+    icon: 'compare_arrows',
+    defaultState: 'compare-summary',
+  },
 } as const satisfies Record<string, Example>;
 
 export function examplesForAgent(agent: RecordingAgent): readonly Example[] {

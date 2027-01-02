@@ -1,0 +1,41 @@
+{
+  "format": "agentprof-ui-state",
+  "version": 1,
+  "trace": {
+    "id": "00000000-0000-0000-4f48-ec51a7d0f61c",
+    "title": "pi-review-cost"
+  },
+  "page": "/agentprof/turns",
+  "perfetto": {
+    "version": 1,
+    "expandedTrackGroups": [
+      [
+        "0:uri:/process_1"
+      ],
+      [
+        "0:uri:/process_2"
+      ]
+    ],
+    "pinnedTracks": [],
+    "viewport": {
+      "start": "574339018344746",
+      "end": "574685388371553"
+    },
+    "notes": [],
+    "selection": [],
+    "store": [
+      {
+        "id": "dev.agentprof.Views",
+        "state": {
+          "agentprof.layout.route": "/agentprof/turns",
+          "agentprof.overview.profile": 1,
+          "agentprof.profile.turns.open": [
+            2
+          ]
+        }
+      }
+    ],
+    "workspaces": [],
+    "currentWorkspace": "default"
+  }
+}

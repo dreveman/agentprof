@@ -1,0 +1,3 @@
+Review commit 46e3d5a (origin/main..46e3d5a) in this repository as a senior maintainer.
+Check correctness, edge cases, security/privacy, performance, packaging/CI integration, and test coverage.
+Report concrete findings grouped by severity (High / Medium / Low) with exact file paths, line references, why each issue matters, and a concise fix. End with an overall verdict (Approve / Request changes).

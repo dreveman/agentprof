@@ -1,0 +1,156 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<h1>Code review cost: vanilla Pi vs. a one-response review package</h1>
+<p class="report-meta">Pi · openai/gpt-6-sol · medium effort · agentprof commit 46e3d5a · recording: pi-review-cost (profile 1 = 00-vanilla, profile 2 = 08-lossless-full-coverage)</p>
+<p class="report-answer">The same review fell from <ap-value format="cost_usd">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT cost_usd FROM b</ap-value> to <ap-value format="cost_usd">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT cost_usd FROM w</ap-value>, which is <ap-value digits="1" unit="%">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT 100*(1-(SELECT cost_usd FROM w)/(SELECT cost_usd FROM b))</ap-value> less, and still reported all five baseline findings. A repeat cost <ap-value format="cost_usd">WITH i(run,responses,tools,prompt_tokens,output_tokens,cost,c_in,c_cw,c_cr,c_out,found,decision) AS (VALUES
+('00-vanilla',12,13,249272,1777,0.155278,7.2e-05,0.095205,0.042231,0.01777,'5/5','Baseline'),
+('01-batched-prompt',5,10,188284,1914,0.250853,0.001222,0.209735,0.020756,0.01914,'3/5','Reject: cost up, High missed'),
+('02-pack',2,1,73701,2548,0.130099,1.2e-05,0.097683,0.006924,0.02548,'2/5','Reject: 2 Mediums missed'),
+('03-one-shot',1,0,34444,1773,0.086618,0.068888,0.0,0.0,0.01773,'5/5','Keep'),
+('04-flex',1,0,34444,1695,0.042919,0.034444,0.0,0.0,0.008475,'5/5','Keep'),
+('05-trimmed-pack',1,0,30033,2420,0.042133,0.030033,0.0,0.0,0.0121,'4/5','Keep idea; filter bug found later'),
+('06-concise',1,0,29869,2130,0.040519,0.029869,0.0,0.0,0.01065,'5/5','Reject: false High'),
+('07-lossless-concise',1,0,29903,1625,0.038028,0.029903,0.0,0.0,0.008125,'4/5','Reject: Medium missed'),
+('08-lossless-full-coverage',1,0,29888,1685,0.038313,0.029888,0.0,0.0,0.008425,'5/5','Winner'),
+('winner-repeat',1,0,29888,2155,0.040663,0.029888,0.0,0.0,0.010775,'5/5','Winner repeated'))
+SELECT cost FROM i WHERE run='winner-repeat'</ap-value>. About a third of the saving comes from OpenAI's half-price flex tier; without it the winner would cost <ap-value format="cost_usd">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT 2*cost_usd FROM w</ap-value>, or <ap-value digits="1" unit="%">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT 100*(1-2*(SELECT cost_usd FROM w)/(SELECT cost_usd FROM b))</ap-value> less than vanilla.</p>
+
+<h2>1. Vanilla paid to store and re-read what it explored</h2>
+<p>Vanilla wrote <ap-value format="cost_usd">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT cost_cache_write_usd FROM b</ap-value> of new context to the prompt cache and spent <ap-value format="cost_usd">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT cost_cache_read_usd FROM b</ap-value> re-reading it over <ap-value digits="0">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT responses FROM b</ap-value> responses. Output was only <ap-value format="cost_usd">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT cost_output_usd FROM b</ap-value>. The winner has neither cache cost: it pays <ap-value format="cost_usd">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT cost_input_usd FROM w</ap-value> for input and <ap-value format="cost_usd">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT cost_output_usd FROM w</ap-value> for output.</p>
+<ap-cost profile="2" baseline="1"></ap-cost>
+<ap-summary profile="2" baseline="1"></ap-summary>
+
+<h2>2. Twelve responses became one</h2>
+<p>Vanilla needed <ap-value digits="0">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT responses FROM b</ap-value> responses and sent <ap-value digits="0">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT prompt_tokens FROM b</ap-value> prompt tokens in total. The winner sends <ap-value digits="0">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT prompt_tokens FROM w</ap-value> tokens once. An extension builds the change package from the git range in the prompt before the model starts, so there is nothing to explore.
+<ap-link state="../states/vanilla-turn.json" label="See vanilla's calls in Agent Profiler"></ap-link></p>
+<h3>Vanilla</h3>
+<ap-turns profile="1" open></ap-turns>
+<h3>Winner</h3>
+<ap-turns profile="2" open></ap-turns>
+<p>Vanilla made <ap-value digits="0">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT tools FROM b</ap-value> tool calls, all of them file reads and shell commands. The winner made <ap-value digits="0">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT tools FROM w</ap-value>, so the table shows vanilla only.</p>
+<ap-tools profile="1"></ap-tools>
+
+<h2>3. The context holds the change, not the search for it</h2>
+<p>Vanilla's context grew with each tool result to a peak of <ap-value digits="0">INCLUDE PERFETTO MODULE dev.agentprof.context;
+SELECT MAX(prompt_tokens) FROM dev_agentprof_context_cache WHERE capture_id = (SELECT MIN(capture_id) FROM dev_agentprof_context_cache)</ap-value> tokens, and it reused <ap-value digits="1" unit="%">INCLUDE PERFETTO MODULE dev.agentprof.sessions;
+WITH b AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%00-vanilla%'), w AS (SELECT * FROM dev_agentprof_root_sessions WHERE session_labels LIKE '%08-lossless%')
+SELECT 100.0*cache_read_tokens/prompt_tokens FROM b</ap-value> of its prompt tokens from cache. Cache use was healthy; the volume was the cost. The winner has no cache reuse by design: with a single request, writing the cache would cost 25% extra for nothing. The recorder labels the injected package “Unattributed”.</p>
+<ap-context profile="2" baseline="1"></ap-context>
+
+<h2>4. What each iteration did</h2>
+<p>Asking for fewer, larger reads (01) cost more than vanilla, at <ap-value format="cost_usd">WITH i(run,responses,tools,prompt_tokens,output_tokens,cost,c_in,c_cw,c_cr,c_out,found,decision) AS (VALUES
+('00-vanilla',12,13,249272,1777,0.155278,7.2e-05,0.095205,0.042231,0.01777,'5/5','Baseline'),
+('01-batched-prompt',5,10,188284,1914,0.250853,0.001222,0.209735,0.020756,0.01914,'3/5','Reject: cost up, High missed'),
+('02-pack',2,1,73701,2548,0.130099,1.2e-05,0.097683,0.006924,0.02548,'2/5','Reject: 2 Mediums missed'),
+('03-one-shot',1,0,34444,1773,0.086618,0.068888,0.0,0.0,0.01773,'5/5','Keep'),
+('04-flex',1,0,34444,1695,0.042919,0.034444,0.0,0.0,0.008475,'5/5','Keep'),
+('05-trimmed-pack',1,0,30033,2420,0.042133,0.030033,0.0,0.0,0.0121,'4/5','Keep idea; filter bug found later'),
+('06-concise',1,0,29869,2130,0.040519,0.029869,0.0,0.0,0.01065,'5/5','Reject: false High'),
+('07-lossless-concise',1,0,29903,1625,0.038028,0.029903,0.0,0.0,0.008125,'4/5','Reject: Medium missed'),
+('08-lossless-full-coverage',1,0,29888,1685,0.038313,0.029888,0.0,0.0,0.008425,'5/5','Winner'),
+('winner-repeat',1,0,29888,2155,0.040663,0.029888,0.0,0.0,0.010775,'5/5','Winner repeated'))
+SELECT cost FROM i WHERE run='01-batched-prompt'</ap-value>, because the model then read whole files. Building the package in code (02), answering in one response (03) and the flex tier (04) made almost all of the saving. Trimming the package (05 to 08) saved about 13% of its tokens.</p>
+<ap-table title="Cost by iteration" note="Each run has its own trace in traces/. Values were read from those traces with configs/collect.py. Runs 04 and later use the flex tier." limit="10" columns="run:Run,responses:Responses:number,prompt_tokens:Prompt tokens:number,output_tokens:Output tokens:number,cost:Cost:cost_usd,change:Change (%):number">WITH i(run,responses,tools,prompt_tokens,output_tokens,cost,c_in,c_cw,c_cr,c_out,found,decision) AS (VALUES
+('00-vanilla',12,13,249272,1777,0.155278,7.2e-05,0.095205,0.042231,0.01777,'5/5','Baseline'),
+('01-batched-prompt',5,10,188284,1914,0.250853,0.001222,0.209735,0.020756,0.01914,'3/5','Reject: cost up, High missed'),
+('02-pack',2,1,73701,2548,0.130099,1.2e-05,0.097683,0.006924,0.02548,'2/5','Reject: 2 Mediums missed'),
+('03-one-shot',1,0,34444,1773,0.086618,0.068888,0.0,0.0,0.01773,'5/5','Keep'),
+('04-flex',1,0,34444,1695,0.042919,0.034444,0.0,0.0,0.008475,'5/5','Keep'),
+('05-trimmed-pack',1,0,30033,2420,0.042133,0.030033,0.0,0.0,0.0121,'4/5','Keep idea; filter bug found later'),
+('06-concise',1,0,29869,2130,0.040519,0.029869,0.0,0.0,0.01065,'5/5','Reject: false High'),
+('07-lossless-concise',1,0,29903,1625,0.038028,0.029903,0.0,0.0,0.008125,'4/5','Reject: Medium missed'),
+('08-lossless-full-coverage',1,0,29888,1685,0.038313,0.029888,0.0,0.0,0.008425,'5/5','Winner'),
+('winner-repeat',1,0,29888,2155,0.040663,0.029888,0.0,0.0,0.010775,'5/5','Winner repeated'))
+SELECT run, responses, prompt_tokens, output_tokens, cost, ROUND(100*(cost/(SELECT cost FROM i WHERE run='00-vanilla')-1),1) AS change FROM i</ap-table>
+<ap-table title="Cost split by iteration" limit="10" columns="run:Run,c_in:Input:cost_usd,c_cw:Cache write:cost_usd,c_cr:Cache read:cost_usd,c_out:Output:cost_usd">WITH i(run,responses,tools,prompt_tokens,output_tokens,cost,c_in,c_cw,c_cr,c_out,found,decision) AS (VALUES
+('00-vanilla',12,13,249272,1777,0.155278,7.2e-05,0.095205,0.042231,0.01777,'5/5','Baseline'),
+('01-batched-prompt',5,10,188284,1914,0.250853,0.001222,0.209735,0.020756,0.01914,'3/5','Reject: cost up, High missed'),
+('02-pack',2,1,73701,2548,0.130099,1.2e-05,0.097683,0.006924,0.02548,'2/5','Reject: 2 Mediums missed'),
+('03-one-shot',1,0,34444,1773,0.086618,0.068888,0.0,0.0,0.01773,'5/5','Keep'),
+('04-flex',1,0,34444,1695,0.042919,0.034444,0.0,0.0,0.008475,'5/5','Keep'),
+('05-trimmed-pack',1,0,30033,2420,0.042133,0.030033,0.0,0.0,0.0121,'4/5','Keep idea; filter bug found later'),
+('06-concise',1,0,29869,2130,0.040519,0.029869,0.0,0.0,0.01065,'5/5','Reject: false High'),
+('07-lossless-concise',1,0,29903,1625,0.038028,0.029903,0.0,0.0,0.008125,'4/5','Reject: Medium missed'),
+('08-lossless-full-coverage',1,0,29888,1685,0.038313,0.029888,0.0,0.0,0.008425,'5/5','Winner'),
+('winner-repeat',1,0,29888,2155,0.040663,0.029888,0.0,0.0,0.010775,'5/5','Winner repeated'))
+SELECT run, c_in, c_cw, c_cr, c_out FROM i</ap-table>
+<ap-table title="Quality decision by iteration" note="Baseline findings reported again, judged by reading each review against the code." limit="10" columns="run:Run,found:Baseline findings,decision:Decision">WITH i(run,responses,tools,prompt_tokens,output_tokens,cost,c_in,c_cw,c_cr,c_out,found,decision) AS (VALUES
+('00-vanilla',12,13,249272,1777,0.155278,7.2e-05,0.095205,0.042231,0.01777,'5/5','Baseline'),
+('01-batched-prompt',5,10,188284,1914,0.250853,0.001222,0.209735,0.020756,0.01914,'3/5','Reject: cost up, High missed'),
+('02-pack',2,1,73701,2548,0.130099,1.2e-05,0.097683,0.006924,0.02548,'2/5','Reject: 2 Mediums missed'),
+('03-one-shot',1,0,34444,1773,0.086618,0.068888,0.0,0.0,0.01773,'5/5','Keep'),
+('04-flex',1,0,34444,1695,0.042919,0.034444,0.0,0.0,0.008475,'5/5','Keep'),
+('05-trimmed-pack',1,0,30033,2420,0.042133,0.030033,0.0,0.0,0.0121,'4/5','Keep idea; filter bug found later'),
+('06-concise',1,0,29869,2130,0.040519,0.029869,0.0,0.0,0.01065,'5/5','Reject: false High'),
+('07-lossless-concise',1,0,29903,1625,0.038028,0.029903,0.0,0.0,0.008125,'4/5','Reject: Medium missed'),
+('08-lossless-full-coverage',1,0,29888,1685,0.038313,0.029888,0.0,0.0,0.008425,'5/5','Winner'),
+('winner-repeat',1,0,29888,2155,0.040663,0.029888,0.0,0.0,0.010775,'5/5','Winner repeated'))
+SELECT run, found, decision FROM i</ap-table>
+
+<h2>5. Review quality against the baseline</h2>
+<table>
+<tr><th>Baseline finding</th><th>Baseline</th><th>Winner</th><th>Repeat</th></tr>
+<tr><td>Finalization cannot be retried after <code>link()</code> (record.ts)</td><td>High</td><td>High</td><td>High</td></tr>
+<tr><td>Hook appends race with stop (record.ts)</td><td>Medium</td><td>Medium</td><td>Medium</td></tr>
+<tr><td>Control deduplication marker skips commands (record.ts)</td><td>Medium</td><td>Medium, different trigger</td><td>Medium, different trigger</td></tr>
+<tr><td>Quadratic conversion (convert.ts)</td><td>Medium</td><td>Medium</td><td>Medium</td></tr>
+<tr><td>Offline convert overwrites a file (main.ts)</td><td>Low</td><td>High</td><td>Medium</td></tr>
+<tr><td>Root transcript read failure saved as success (record.ts)</td><td>Not reported</td><td>Medium</td><td>High</td></tr>
+<tr><td>Clock sampling throttle never advances (record.ts)</td><td>Not reported</td><td>Medium</td><td>Low</td></tr>
+</table>
+<p>For the deduplication marker, the baseline describes two different commands at one step count, and the winner describes a failed command that cannot be retried. Both come from the same code. Every cited path and line range in all ten reviews exists at the reviewed commit. The package gives the model the recorder sources, manifests, SQL and UI diffs and release scripts, but neither the baseline nor the winner reported a defect in the manifests, SQL, UI or release scripts.</p>
+<p><strong>A cheaper run was wrong.</strong> Run 06 reported a High defect that does not exist: the package builder had dropped a source line that contained a licence string. The fix is checked by <code>configs/check-pack.ts</code>, which confirms on every code file of the repository that only imports, blank lines and licence headers are left out. Lines over 160 characters are shortened and marked.</p>
+
+<h2>Reproduce it</h2>
+<p>Run Pi with these flags using the checked-in extension and system prompt in <code>examples/pi-review-cost/</code>:</p>
+<pre><code>--no-tools --no-skills --no-context-files
+-e examples/pi-review-cost/extensions/review-pack.ts --review-pack --review-one-shot --review-flex
+--system-prompt "$(cat examples/pi-review-cost/winner-system-prompt.md)"</code></pre>
+<ul>
+<li><code>--review-pack</code> finds the git range or commit in the prompt and injects complete new source files, diffs of changed files, and the names of new tests. It lists but does not show lockfiles, licences, images and generated bundles.</li>
+<li><code>--review-one-shot</code> removes tools and turns off prompt-cache writes.</li>
+<li><code>--review-flex</code> requests the flex service tier. Leave it out when latency or availability matters.</li>
+</ul>
+
+<h2>What to try next</h2>
+<p>Run the winner on several other commits and compare the findings with vanilla before making it the default. Reviews that depend on code outside the change need tools: drop <code>--no-tools</code> and <code>--review-one-shot</code> for those, as in run 02.</p>
+
+<h2>What this does not show</h2>
+<ul>
+<li>Only one commit was reviewed, with one vanilla run and two winner runs. Findings vary between runs, so parity is an observation, not a proof.</li>
+<li>The checklist in the system prompt is general, but it was written after reading the baseline review of this commit, which may favor it here.</li>
+<li>The winner cannot run tests or open unchanged files, sees only the names of new test cases and the first 700 characters of each documentation change, and must say when a finding depends on code it cannot see.</li>
+<li>Flex is best effort: requests can be slower or refused when capacity is short. That did not happen in these runs.</li>
+<li>The trace of run 01 was kept by the recorder after a merge timeout. All its responses are priced, but its context details are incomplete.</li>
+</ul>

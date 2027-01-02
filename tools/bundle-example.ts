@@ -20,6 +20,7 @@ for (const [directory, output, module, constant] of [
   ['sglang', 'agentprof-sglang-example', 'sglang_example_trace', 'SGLANG_EXAMPLE_TRACE_BASE64'],
   ['muse-coding', 'agentprof-muse-example', 'muse_example_trace', 'MUSE_EXAMPLE_TRACE_BASE64'],
   ['antigravity-coding', 'agentprof-antigravity-example', 'antigravity_example_trace', 'ANTIGRAVITY_EXAMPLE_TRACE_BASE64'],
+  ['pi-review-cost', 'agentprof-review-cost-example', 'review_cost_example_trace', 'REVIEW_COST_EXAMPLE_TRACE_BASE64'],
 ]) {
   const source = resolve(`examples/${directory}`);
   const manifest = JSON.parse(await readFile(resolve(source, 'recording.json'), 'utf8'));

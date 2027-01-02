@@ -77,6 +77,33 @@ const STATES = [
       await page.getByRole('button', {name: 'Zoom in'}).first().click();
     },
   },
+  {
+    // Pi code-review cost winner with vanilla Pi pinned as the comparison baseline.
+    example: 'pi-review-cost', route: 'review-cost', name: 'compare-summary', page: '/agentprof',
+    setup: async page => {
+      const clear = page.getByRole('button', {name: 'Clear baseline'});
+      if (await clear.count()) await clear.click();
+      await page.locator('.ap-profile-trigger').click();
+      await page.getByRole('menuitemradio').nth(0).click();
+      await page.waitForFunction(() => !document.querySelector('.pf-pytorch-loading[role="status"]'));
+      await page.getByRole('button', {name: 'Set as baseline'}).click();
+      await page.locator('.ap-profile-trigger').click();
+      await page.getByRole('menuitemradio').nth(1).click();
+      await page.waitForFunction(() => !document.querySelector('.pf-pytorch-loading[role="status"]'));
+    },
+  },
+  {
+    // Vanilla Pi's 12-response, 13-tool baseline review turn expanded.
+    example: 'pi-review-cost', route: 'review-cost', name: 'vanilla-turn', page: '/agentprof/turns',
+    setup: async page => {
+      const clear = page.getByRole('button', {name: 'Clear baseline'});
+      if (await clear.count()) await clear.click();
+      await page.locator('.ap-profile-trigger').click();
+      await page.getByRole('menuitemradio').nth(0).click();
+      await page.waitForFunction(() => !document.querySelector('.pf-pytorch-loading[role="status"]'));
+      await page.locator('.ap-disclosure-toggle').first().click();
+    },
+  },
 ];
 
 const only = process.argv.slice(2);

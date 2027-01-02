@@ -13,6 +13,8 @@ Hand one or more recordings to your agent:
 >
 > Write a static HTML report I can verify. Use the same Perfetto UI widgets I’d see in the full UI to show the evidence for each key finding. Include deep links to the relevant trace selections so I can explore further. Distinguish what you measured from what you inferred.
 
+For an end-to-end real-world example of an autonomous coding agent running this loop to optimize cost, see the [Pi code-review cost optimization case study](/examples/pi-review-cost/) (`$0.1553 → $0.0383`, `−75.3%` on `openai/gpt-6-sol`).
+
 ## Install the skill
 
 ### Claude Code
